@@ -50,11 +50,11 @@ function escapeHtml(str) {
 
 function setarDatasPadrao() {
   // Default: ultimos 30 dias
-  const hoje = new Date();
-  const trintaAtras = new Date();
-  trintaAtras.setDate(hoje.getDate() - 30);
-  document.getElementById('dataInicio').value = trintaAtras.toISOString().split('T')[0];
-  document.getElementById('dataFim').value = hoje.toISOString().split('T')[0];
+  // 13/12 (Norte 09 · 6.2): o "hoje" e o de Sao Paulo — o toISOString dava o dia de UTC (das 21h a meia-noite, amanha)
+  const diaSP = (ms) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const hoje = diaSP(Date.now());
+  document.getElementById('dataInicio').value = new Date(Date.parse(hoje + 'T12:00:00Z') - 30 * 864e5).toISOString().slice(0, 10);
+  document.getElementById('dataFim').value = hoje;
 }
 
 // ============================================================
