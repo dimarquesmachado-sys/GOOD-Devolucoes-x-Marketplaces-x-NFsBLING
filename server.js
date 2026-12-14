@@ -3967,6 +3967,131 @@ app.post('/api/triagem/problema', requerEstoquista, exigirFotosValidas, async (r
 });
 
 // ============================================================
+// 13/12 (Norte do Codex · passo 06) - PECAS BOAS E COM DEFEITO NA MESMA TRIAGEM (lib/triagem-dividida.js)
+// Voltam 3, 1 com defeito: o modal do Problema pergunta quantas estao BOAS e esta rota grava os DOIS registros numa
+// chamada so — o "problema" (so o defeito, com fotos e local) e o "aprovado" (so as boas) —, ligados por
+// `grupo_triagem`. Os dois num INSERT so (os dois ou nenhum); a mesma chave no reenvio devolve o que ja gravou (antes
+// da checagem de duplicata: o irmao do mesmo grupo nao e "triagem duplicada"). Sem a coluna (o SQL
+// sql/2026-12-13-grupo-triagem.sql nao rodou): 503 e nada gravado — a tela nem oferece (ve o /disponivel).
+// As mesmas portas do /problema (local, recado, 6 fotos ou admin sem fotos) e do /aprovar (origem), porque grava os dois.
+// ============================================================
+const TRIAGEM_DIVIDIDA = require('./lib/triagem-dividida');
+const umaVezPorGrupoGood = TRIAGEM_DIVIDIDA.umaVezPorChave();
+const divisaoDisponivelGood = TRIAGEM_DIVIDIDA.sondaDaColuna(() => supabase.from('devolucoes').select('id, grupo_triagem').limit(1));
+app.get('/api/triagem/dividida/disponivel', requerEstoquista, async (req, res) => {
+  if (!supabase) return res.json({ ok: true, disponivel: false, motivo: 'Supabase nao configurado' });
+  return res.json(Object.assign({ ok: true }, await divisaoDisponivelGood()));
+});
+app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (req, res) => {
+  const dados = req.body || {};
+  if (!String(dados.localizacao || '').trim()) return res.status(400).json({ ok: false, erro: 'Informe ONDE VAI GUARDAR o produto com defeito' });
+  {
+    const pend = await recadoPendente(dados);
+    if (pend) return res.status(409).json({ ok: false, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar. ("' + String(pend.texto).slice(0, 160) + '")' });
+  }
+  if (!supabase) return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
+  {
+    const origem = require('./lib/triagem-tem-origem').conferirOrigem(dados);   // as boas sao um "aprovado" (b459)
+    if (!origem.ok) return res.status(origem.status).json({ ok: false, erro: origem.erro, sem_origem: true });
+  }
+  if (!dados.shipment_id && !dados.nf_chave && !dados.magalu_protocolo) {
+    return res.status(400).json({ ok: false, erro: 'shipment_id, nf_chave ou magalu_protocolo obrigatorio' });
+  }
+  const fotos = Array.isArray(dados.fotos) ? dados.fotos : [];
+  if (fotos.length < 6) {
+    if (dados.sem_fotos === true && !adminOk(req)) return res.status(403).json({ ok: false, erro: 'reportar problema sem fotos e so pro admin' });
+    if (dados.sem_fotos !== true) return res.status(400).json({ ok: false, erro: `Minimo 6 fotos obrigatorias (recebido: ${fotos.length})` });
+  }
+  const chave = TRIAGEM_DIVIDIDA.chaveDoGrupo(dados.grupo_triagem);
+  if (!chave) return res.status(400).json({ ok: false, erro: 'grupo_triagem ausente ou invalido' });
+  const div = TRIAGEM_DIVIDIDA.dividirItens(dados.itens_devolvidos);
+  if (!div.ok) return res.status(div.status).json({ ok: false, erro: div.erro });
+  const par = TRIAGEM_DIVIDIDA.montarPar(dados, div);
+  const shipment = String(dados.shipment_id || dados.nf_chave || dados.magalu_protocolo || '');   // v3.64: o mesmo das outras rotas
+
+  const r = await umaVezPorGrupoGood(chave, async () => {
+   try {
+    // 1. a mesma chave: a resposta do 1o envio se perdeu — devolve o que ja esta gravado (nao grava de novo)
+    const ja = await supabase.from('devolucoes').select('id, tipo').eq('grupo_triagem', chave);
+    if (ja.error) {
+      if (TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(ja.error)) return { status: 503, corpo: { ok: false, sem_coluna: true, erro: 'a divisao boas/defeito ainda nao esta ligada (falta o SQL do grupo_triagem) — nada foi gravado' } };
+      return { status: 500, corpo: { ok: false, erro: ja.error.message } };
+    }
+    if ((ja.data || []).length) {
+      const p = ja.data.find((x) => x.tipo === 'problema') || {}, a = ja.data.find((x) => x.tipo === 'aprovado') || {};
+      return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, aprovado: { id: a.id || null } } };
+    }
+    // 2. a mesma checagem de duplicata do /problema e do /aprovar (outra triagem deste pacote, nao o irmao)
+    if (!dados.forcar) {
+      const { data: existentes, error: errBusca } = await supabase.from('devolucoes')
+        .select('id, created_at, tipo, status, problema_descricao').eq('shipment_id', shipment).limit(1);
+      if (errBusca) console.error('[TRIAGEM] Erro busca duplicata:', errBusca);
+      else if (existentes && existentes.length > 0) return { status: 409, corpo: { ok: false, erro: 'duplicata', mensagem: 'Esta devolucao ja foi triada antes', registro_existente: existentes[0] } };
+    }
+    // 3. os dois, num insert so (b512: o SKU de cada linha passa pelo de-para)
+    const comum = (d) => ({
+      shipment_id: shipment,
+      order_id: d.order_id ? String(d.order_id) : null,
+      pack_id: d.pack_id ? String(d.pack_id) : null,
+      buyer_id: d.buyer_id ? String(d.buyer_id) : null,
+      buyer_nome: d.buyer_nome || null,
+      buyer_nickname: d.buyer_nickname || null,
+      pedido_bling_numero: null,   // preenchido pelo enriquecimento (v4.59)
+      produto_titulo: d.produto_titulo || null,
+      produto_mlb: d.produto_mlb || null,
+      produto_qtd: d.produto_qtd || null,
+      itens_devolvidos: d.itens_devolvidos || null,
+      produto_valor_unit: d.produto_valor_unit || null,
+      nf_numero: d.nf_numero || null,
+      nf_serie: d.nf_serie || null,
+      nf_chave: d.nf_chave || null,
+      nf_valor: d.nf_valor || null,
+      nf_data_emissao: d.nf_data_emissao || null,
+      nf_id_bling: d.nf_id_bling || null,
+      nf_link_danfe: d.nf_link_danfe || null,
+      status: 'pendente',
+      funcionario: req.usuario,
+      grupo_triagem: chave,
+    });
+    const linhaProblema = Object.assign(comum(par.problema), {
+      produto_sku: (await skuAtualGOOD(par.problema.produto_sku)) || null,
+      tipo: 'problema',
+      problema_descricao: ((dados.forcar ? '[RE-BIPE] ' : '') + `[Reportado por ${req.usuario}] ${dados.descricao || ''}`).trim(),
+      problema_fotos: fotos,
+      localizacao: dados.localizacao || null,
+      defeito_qtd: div.qtdDefeito,
+    });
+    const linhaAprovado = Object.assign(comum(par.aprovado), {
+      produto_sku: (await skuAtualGOOD(par.aprovado.produto_sku)) || null,
+      tipo: 'aprovado',
+      problema_descricao: TRIAGEM_DIVIDIDA.descricaoDasBoas(req.usuario, div, !!dados.forcar),
+      problema_fotos: null,
+      nf_itens: null,
+    });
+    const { data, error } = await supabase.from('devolucoes').insert([linhaProblema, linhaAprovado]).select();
+    if (error) {
+      if (TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(error)) return { status: 503, corpo: { ok: false, sem_coluna: true, erro: 'a divisao boas/defeito ainda nao esta ligada (falta o SQL do grupo_triagem) — nada foi gravado' } };
+      if (error.code === '23505') return { status: 409, corpo: { ok: false, erro: 'duplicata', mensagem: 'Esta devolucao ja foi triada antes' } };
+      console.error('[TRIAGEM] Erro Supabase (dividida):', error);
+      return { status: 500, corpo: { ok: false, erro: error.message } };
+    }
+    const p = (data || []).find((x) => x.tipo === 'problema'), a = (data || []).find((x) => x.tipo === 'aprovado');
+    console.log(`[TRIAGEM] DIVIDIDA por ${req.usuario}: shipment=${shipment} defeito=${div.qtdDefeito} boas=${div.qtdBoas} grupo=${chave}`);
+    if (mailer && EMAIL_TO && p) {
+      enviarEmailProblema(p, fotos, req.usuario).catch((err) => console.error('[EMAIL] Erro:', err.message));
+    }
+    if (p) agendarEnriquecimento(p.id, par.problema);
+    if (a) agendarEnriquecimento(a.id, par.aprovado);
+    return { status: 200, corpo: { ok: true, grupo_triagem: chave, id: p ? p.id : null, registro: p || null, problema: { id: p ? p.id : null }, aprovado: { id: a ? a.id : null } } };
+   } catch (err) {
+    console.error('[TRIAGEM] Erro (dividida):', err);
+    return { status: 500, corpo: { ok: false, erro: err.message } };
+   }
+  });
+  return res.status(r.status).json(r.corpo);
+});
+
+// ============================================================
 // v3.18.0 - PRODUTO DIVERGENTE (envio errado do estoque)
 // Quando estoquista bipa devolucao mas o produto que voltou
 // nao e o que estava na NF (ex: cliente comprou A, voltou B).
