@@ -201,12 +201,9 @@ async function triagensDe(identificadores) {
   }
 }
 
-/** Grava uma triagem. Devolve o registro criado. */
-async function registrarTriagem(dados) {
-  const db = conectar();
-  if (!db) return { ok: false, erro: erroInicial };
-
-  const linha = {
+/** As colunas de uma triagem (a mesma linha pro registro comum e pro par da triagem dividida). */
+function linhaDaTriagem(dados) {
+  return {
     marketplace:         dados.marketplace || null,
     order_id:            dados.order_id || null,
     pack_id:             dados.pack_id || null,
@@ -231,6 +228,14 @@ async function registrarTriagem(dados) {
     localizacao:         dados.localizacao || null,
     defeito_qtd:         dados.defeito_qtd != null ? Number(dados.defeito_qtd) : null,
   };
+}
+
+/** Grava uma triagem. Devolve o registro criado. */
+async function registrarTriagem(dados) {
+  const db = conectar();
+  if (!db) return { ok: false, erro: erroInicial };
+
+  const linha = linhaDaTriagem(dados);
 
   try {
     const r = await db.from(T.devolucoes).insert([linha]).select().limit(1);
@@ -239,6 +244,45 @@ async function registrarTriagem(dados) {
   } catch (e) {
     return { ok: false, erro: e.message };
   }
+}
+
+/* 13/12 (Norte do Codex · passo 06) - O PAR DA TRIAGEM DIVIDIDA (lib/triagem-dividida.js): o "problema" (so o defeito) e
+   o "aprovado" (so as boas), ligados por `grupo_triagem`, num INSERT so — os dois ou nenhum. Alem das colunas de
+   sempre vai junto, no mesmo insert, o que decide a NF e a guarda: a lista do que voltou (com a condicao de cada item)
+   e as fotos. O resto (valor, link da DANFE, marketplace...) segue pelo completarRegistro da rota, como nas outras. */
+async function registrarGrupoTriagem(lista, grupo) {
+  const db = conectar();
+  if (!db) return { ok: false, erro: erroInicial };
+  const linhas = (lista || []).map((d) => Object.assign(linhaDaTriagem(d), {
+    itens_devolvidos: d.itens_devolvidos || null,
+    problema_fotos: Array.isArray(d.problema_fotos) && d.problema_fotos.length ? d.problema_fotos : null,
+    grupo_triagem: grupo,
+  }));
+  try {
+    const r = await db.from(T.devolucoes).insert(linhas).select();
+    if (r.error) return { ok: false, erro: r.error.message };
+    return { ok: true, registros: r.data || [] };
+  } catch (e) {
+    return { ok: false, erro: e.message };
+  }
+}
+/** O que ja foi gravado com esta chave de grupo (o reenvio devolve isto em vez de gravar de novo). */
+async function triagensDoGrupo(grupo) {
+  const db = conectar();
+  if (!db) return { ok: false, erro: erroInicial };
+  try {
+    const r = await db.from(T.devolucoes).select('id, status, tipo').eq('grupo_triagem', grupo);
+    if (r.error) return { ok: false, erro: r.error.message };
+    return { ok: true, registros: r.data || [] };
+  } catch (e) {
+    return { ok: false, erro: e.message };
+  }
+}
+/** A tabela ja tem a coluna do grupo? (a tela so oferece a divisao com ela — o SQL roda antes do deploy) */
+async function sondarColunaDoGrupo() {
+  const db = conectar();
+  if (!db) return { error: { message: erroInicial || 'Supabase nao configurado' } };
+  return db.from(T.devolucoes).select('id, grupo_triagem').limit(1);
 }
 
 /** Ultimas triagens, pra tela de acompanhamento. */
@@ -1020,6 +1064,7 @@ return {
   triagensDe,
   conectar, testeDeVida,
   jaTriado, registrarTriagem, listarRecentes, recadoDe, recadoDeQualquer,   // b212
+  registrarGrupoTriagem, triagensDoGrupo, sondarColunaDoGrupo,   // 13/12 (passo 06): a triagem dividida
   resolverSku, salvarDepara, listarDepara, apagarDepara,   // b245 - de-para de SKU
   corrigirSkusAntigos,   // b259
   editarRecado,   // b219

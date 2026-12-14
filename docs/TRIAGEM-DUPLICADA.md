@@ -90,6 +90,19 @@ para aquela coluna.
   o vocabulário da tabela `_amb` (`criado_em`, `tipo` sempre `'devolucao'`)
   para o formato que o front espera
 
+## A triagem dividida NÃO é duplicada (13/12, Norte do Codex · passo 06)
+
+Quando voltam peças boas e com defeito no mesmo pacote, a tela grava **dois**
+registros na mesma chamada (`/api/triagem/dividida`): o "problema" e o
+"aprovado", com a mesma chave em `grupo_triagem`. Os dois são **uma**
+triagem:
+
+- são gravados num insert só, depois da checagem de duplicata (que olha as
+  OUTRAS triagens do pacote, como no ⚠️ e no ✅ de sempre);
+- o reenvio com a mesma chave (a resposta se perdeu) devolve o que já está
+  gravado — não é "triada antes", e não grava de novo;
+- o relatório conta os dois como uma devolução (`lib/rotas-relatorios.js`).
+
 ## Empresa nova
 
 Nada a criar no banco. Só garantir que a rota de status exista naquele

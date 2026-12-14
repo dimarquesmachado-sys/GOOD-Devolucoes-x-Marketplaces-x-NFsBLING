@@ -1287,6 +1287,71 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
     res.json({ ...r, canibalizacao });
   });
 
+  /* 13/12 (Norte do Codex · passo 06) - PECAS BOAS E COM DEFEITO NA MESMA TRIAGEM (lib/triagem-dividida.js; a GOOD tem a
+     mesma rota no server.js). Voltam 3, 1 com defeito: o modal do Problema pergunta quantas estao BOAS e esta rota grava
+     os DOIS registros — o "problema" (so o defeito, com fotos e local) e o "aprovado" (so as boas) — num insert so
+     (db.registrarGrupoTriagem: os dois ou nenhum), ligados por `grupo_triagem`. A mesma chave no reenvio devolve o que ja
+     gravou. Sem a coluna (o SQL sql/2026-12-13-grupo-triagem.sql nao rodou): 503 e nada gravado — a tela nem oferece
+     (pergunta o /disponivel antes). As portas do /problema (fotos, admin sem fotos) e do /aprovar (origem): grava os dois. */
+  const TRIAGEM_DIVIDIDA = require('../../lib/triagem-dividida');
+  const umaVezPorGrupo = TRIAGEM_DIVIDIDA.umaVezPorChave();
+  const divisaoDisponivel = TRIAGEM_DIVIDIDA.sondaDaColuna(() => (typeof db.sondarColunaDoGrupo === 'function'
+    ? db.sondarColunaDoGrupo() : { error: { message: 'esta empresa nao tem a gravacao do par' } }));
+  const SEM_COLUNA = { ok: false, sem_coluna: true, erro: 'a divisao boas/defeito ainda nao esta ligada (falta o SQL do grupo_triagem) — nada foi gravado' };
+  router.get('/api/triagem/dividida/disponivel', auth.requerLogin, async (req, res) => {
+    res.json(Object.assign({ ok: true }, await divisaoDisponivel()));
+  });
+  router.post('/api/triagem/dividida', auth.requerLogin, exigirFotosValidas, minimoDeFotosNoProblema, async (req, res) => {
+    const d = comDescricao(corpo(req));
+    if (!String(d.localizacao || '').trim()) return res.status(400).json({ ok: false, erro: 'Informe ONDE VAI GUARDAR o produto com defeito' });
+    const origem = require('../../lib/triagem-tem-origem').conferirOrigem(d);   // as boas sao um "aprovado" (b459)
+    if (!origem.ok) return res.status(origem.status).json({ ok: false, erro: origem.erro, sem_origem: true });
+    const chave = TRIAGEM_DIVIDIDA.chaveDoGrupo(d.grupo_triagem);
+    if (!chave) return res.status(400).json({ ok: false, erro: 'grupo_triagem ausente ou invalido' });
+    const div = TRIAGEM_DIVIDIDA.dividirItens(d.itens_devolvidos);
+    if (!div.ok) return res.status(div.status).json({ ok: false, erro: div.erro });
+    if (typeof db.registrarGrupoTriagem !== 'function') return res.status(503).json(SEM_COLUNA);
+    const par = TRIAGEM_DIVIDIDA.montarPar(d, div);
+    const fotos = Array.isArray(d.fotos) ? d.fotos : (Array.isArray(d.problema_fotos) ? d.problema_fotos : []);
+    const r = await umaVezPorGrupo(chave, async () => {
+      try {
+        // 1. a mesma chave: a resposta do 1o envio se perdeu — devolve o que ja esta gravado (nao grava de novo)
+        const ja = await db.triagensDoGrupo(chave);
+        if (!ja.ok) return TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(ja.erro) ? { status: 503, corpo: SEM_COLUNA } : { status: 502, corpo: { ok: false, erro: ja.erro } };
+        if (ja.registros.length) {
+          const p = ja.registros.find((x) => x.status === 'problema') || {}, a = ja.registros.find((x) => x.status === 'aprovado') || {};
+          return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, aprovado: { id: a.id || null } } };
+        }
+        // 2. os dois, num insert so
+        const g = await db.registrarGrupoTriagem([
+          Object.assign({}, par.problema, { problema_descricao: TRIAGEM_DIVIDIDA.descricaoDoDefeito(par.problema.problema_descricao, div), problema_fotos: fotos, status: 'problema', funcionario: req.usuario }),
+          Object.assign({}, par.aprovado, { problema_descricao: TRIAGEM_DIVIDIDA.descricaoDasBoas(req.usuario, div, !!d.forcar), status: 'aprovado', funcionario: req.usuario }),
+        ], chave);
+        if (!g.ok) return TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(g.erro) ? { status: 503, corpo: SEM_COLUNA } : { status: 502, corpo: { ok: false, erro: g.erro } };
+        let p = g.registros.find((x) => x.status === 'problema'), a = g.registros.find((x) => x.status === 'aprovado');
+        // 3. o resto (valor, link da DANFE, marketplace...), como nas outras rotas — as fotos e a lista ja foram no insert
+        const semOQueJaFoi = (x) => Object.assign({}, x, { fotos: null, fotos_parcial: null, problema_fotos: null, itens_devolvidos: null });
+        const cp = p ? await completarRegistro({ ok: true, registro: p }, semOQueJaFoi(par.problema)) : null;
+        const ca = a ? await completarRegistro({ ok: true, registro: a }, semOQueJaFoi(par.aprovado)) : null;
+        if (cp && cp.registro) p = cp.registro;
+        if (ca && ca.registro) a = ca.registro;
+        const pendentes = [].concat((cp && cp.pendentes) || [], (ca && ca.pendentes) || []);
+        try { emailAMB.avisarProblema({ ...par.problema, funcionario: req.usuario }); } catch (e) {}
+        let canibalizacao = null;
+        if (par.problema.produto_sku) {
+          const outras = await db.defeitosDoSku(par.problema.produto_sku);
+          if (outras.ok && outras.unidades && outras.unidades.length > 1) canibalizacao = { outras_unidades: outras.unidades.length - 1, unidades: outras.unidades };
+        }
+        const corpoOk = { ok: true, grupo_triagem: chave, id: p ? p.id : null, registro: p || null, problema: { id: p ? p.id : null }, aprovado: { id: a ? a.id : null }, canibalizacao };
+        if (pendentes.length) { corpoOk.pendentes = Array.from(new Set(pendentes)); corpoOk.aviso = (cp && cp.aviso) || (ca && ca.aviso); }
+        return { status: 200, corpo: corpoOk };
+      } catch (e) {
+        return { status: 500, corpo: { ok: false, erro: e.message } };
+      }
+    });
+    res.status(r.status).json(r.corpo);
+  });
+
   /** Veio produto DIFERENTE do que a NF diz. */
   router.post('/api/triagem/divergente', auth.requerLogin, exigirFotosValidas, async (req, res) => {
     const d = descricaoDivergente(corpo(req), req.usuario);

@@ -43,6 +43,7 @@ function abrirModalAprovar() {
     tentativasErro: 0,
     forcado: false,
     observacao: null,
+    busca: ultimaBusca,   // 13/12 (passo 06): de QUAL pacote e esta bipagem (ver montarPayloadTriagem)
   };
 
   // v3.17.0 - reseta flag de fluxo parcial
@@ -246,7 +247,11 @@ function montarPayloadTriagem() {
   // O CONSERTO NAO E ADIVINHAR: o estoquista JA BIPA cada item, e
   // `bipagemEstado.itensEsperados[].bipados` guarda o que ele conferiu de
   // cada um. Uso isso.
-  const esperados = Array.isArray(bipagemEstado?.itensEsperados) ? bipagemEstado.itensEsperados : [];
+  // 13/12 (Norte do Codex · passo 06): a bipagem so vale pro pacote em que foi feita. Ela so era zerada ao abrir o ✅
+  // de OUTRO pacote — quem aprovava um pacote e ia direto no ⚠️ Problema do seguinte gravava a lista (e o SKU) do
+  // anterior. A divisao boas/defeito le esta lista: com a de outro pacote, mandaria pro estoque peca que nem voltou.
+  const daBusca = !!bipagemEstado && bipagemEstado.busca === ultimaBusca;
+  const esperados = daBusca && Array.isArray(bipagemEstado.itensEsperados) ? bipagemEstado.itensEsperados : [];
   const bipadosDeVerdade = esperados.filter((i) => (Number(i.bipados) || 0) > 0);
 
   // um item bipado: e ele, com a quantidade que ele contou
@@ -436,6 +441,7 @@ function abrirModalProblema() {
 
   document.getElementById('modalProblema').classList.add('show');
   consultarDefeitosMesmoSku();
+  prepararDivisao();   // 13/12 (passo 06): voltou mais de uma peca? pergunta quantas estao BOAS
 }
 
 // b778 (pedido do dono 21/11) - o ADMIN pode reportar problema SEM as 6 fotos. So vale com a sessao de admin
@@ -452,8 +458,115 @@ function toggleSemFotos() {
 }
 // o botao do modal: com "Sem fotos" marcado (admin) envia direto; senao abre a camera, como sempre
 function acaoProblema() {
+  const consertando = !!(document.getElementById('chkConsertei') || {}).checked;   // "consegui consertar" segue o fluxo proprio (/consertado), sem a divisao
+  const esc = consertando ? null : divisaoEscolhida();   // 13/12 (passo 06): confere as boas ANTES das fotos
+  if (esc && esc.erro) { toast(esc.erro, 'err'); return; }
   if (semFotosMarcado()) return enviarProblema();   // vai com as fotos que ja tiver subido (0 a 5), sem exigir 6
   return abrirCamera();
+}
+
+// ================ 13/12 (Norte do Codex · passo 06) - AS PECAS BOAS NA MESMA TRIAGEM ================
+// Voltam 3, 1 com defeito: o estoquista fazia "⚠️ Problema" com "Qtd c/ defeito = 1" e as 2 boas ficavam sem registro
+// (pra NF sair certa eram 2 triagens, repetindo a busca). O dono (13/12): "O q daria é pra ficar na mm tela e perguntar
+// pro estoquista isso. E aproveitar a pesquisa ja feita."
+// Com a bipagem dizendo o que voltou (itens_devolvidos), o modal pergunta POR PRODUTO quantas estao BOAS — nada vem
+// marcado: a peca so vai pro estoque de venda quando ele diz. Com 0 boas e o Problema de sempre, sem mudar nada; com
+// boas, UMA chamada (/api/triagem/dividida) grava o "problema" (o defeito, com fotos e local) e o "aprovado" (as boas),
+// ligados. O "Qtd c/ defeito" vira a conta (voltaram − boas). A chave do grupo nasce ao abrir o modal e vai igual no
+// reenvio (a resposta perdida nao grava de novo). Sem a coluna no banco (o SQL nao rodou), avisa e fica o Problema de sempre.
+window._divisao = { chave: null, ativa: false, itens: [] };
+function novaChaveDoGrupo() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+  return 'g' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
+async function prepararDivisao() {
+  const box = document.getElementById('problemaDivisao');
+  const qtd = document.getElementById('problemaQtd');
+  const estado = { chave: novaChaveDoGrupo(), ativa: false, itens: [] };
+  window._divisao = estado;
+  if (qtd) { qtd.readOnly = false; qtd.style.background = '#fff'; }
+  if (!box) return;
+  box.style.display = 'none'; box.innerHTML = '';
+  let itens = null;
+  try { itens = montarPayloadTriagem().itens_devolvidos; } catch (e) { itens = null; }
+  const total = (itens || []).reduce((s, i) => s + (Number(i.qtd) || 0), 0);
+  if (!itens) {
+    // sem a bipagem deste pacote nao da pra saber o que voltou (a NF nao e o que voltou — docs/ITENS-DEVOLVIDOS.md):
+    // fica o Problema de sempre; se a venda tem mais de uma peca, diz como separar
+    const nf = (ultimaBusca && ultimaBusca.nf) || {}, ord = (ultimaBusca && ultimaBusca.order) || {};
+    const naVenda = Array.isArray(nf.itens) && nf.itens.length
+      ? nf.itens.reduce((s, i) => s + (Number(i.quantidade) || 0), 0)
+      : (Array.isArray(ord.order_items) ? ord.order_items.reduce((s, i) => s + (Number(i.quantity) || 0), 0) : 0);
+    if (naVenda >= 2) {
+      box.innerHTML = '<div style="font-size:12px;color:#33691e;">✂️ Voltou peça BOA junto? Bipe as peças em ✅ INCLUIR ESTOQUE antes e volte aqui: dá pra separar.</div>';
+      box.style.display = 'block';
+    }
+    return;
+  }
+  if (total < 2) return;   // uma peca so: o Problema de sempre
+  let disp = null;
+  try {
+    const r = await fetch((window.APP_BASE || '') + '/api/triagem/dividida/disponivel', { credentials: 'same-origin' });
+    disp = await r.json();
+  } catch (e) { disp = null; }
+  if (window._divisao !== estado) return;   // o modal ja foi aberto de novo (outra triagem): esta resposta nao vale
+  if (!disp || !disp.disponivel) {
+    box.innerHTML = '<div style="font-size:12px;color:#5d4037;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:6px 8px;">'
+      + 'ℹ️ Separar as peças boas ainda não está disponível — este registro vai inteiro como problema.</div>';
+    box.style.display = 'block';
+    return;
+  }
+  estado.ativa = true;
+  estado.itens = itens.map((x) => ({ sku: x.sku || null, titulo: x.titulo || null, qtd: Number(x.qtd) || 0, valor_unit: x.valor_unit === undefined ? null : x.valor_unit }));
+  let h = '<div style="border:1px solid #c5e1a5;background:#f1f8e9;border-radius:8px;padding:6px 8px;">'
+    + '<div style="font-size:12px;font-weight:700;color:#33691e;">✂️ Alguma voltou BOA? A boa vai pro estoque, sem fotos.</div>';
+  estado.itens.forEach((it, i) => {
+    h += '<div style="border-top:1px solid #dcedc8;margin-top:4px;padding-top:4px;font-size:12px;">'
+      + '<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>' + escapeHtml(it.sku || '(sem SKU)') + '</b>'
+      + (it.titulo ? ' · ' + escapeHtml(it.titulo) : '') + '</div>'
+      + '<div style="display:flex;align-items:center;gap:6px;">'
+      + '<span style="flex:1;">Das <b>' + it.qtd + '</b> que voltaram, quantas estão <b>BOAS</b>?</span>'
+      + '<input type="number" id="divBoas' + i + '" class="div-boas" value="0" min="0" max="' + it.qtd + '" inputmode="numeric" oninput="atualizarDivisao()"'
+      + ' style="width:56px;box-sizing:border-box;padding:4px 6px;border:1px solid #aed581;border-radius:6px;font-size:16px;text-align:center;">'
+      + '</div></div>';
+  });
+  h += '<div id="divResumo" style="font-size:12px;color:#33691e;margin-top:4px;"></div></div>';
+  box.innerHTML = h;
+  box.style.display = 'block';
+  if (qtd) { qtd.readOnly = true; qtd.style.background = '#f5f5f5'; }
+  atualizarDivisao();
+}
+// o que o estoquista escolheu: null (sem divisao) | { erro } | { boas, defeito, itens: [{..., boas}] }
+function divisaoEscolhida() {
+  const est = window._divisao;
+  if (!est || !est.ativa) return null;
+  const itens = [];
+  let boas = 0, defeito = 0;
+  for (let i = 0; i < est.itens.length; i++) {
+    const it = est.itens[i];
+    const el = document.getElementById('divBoas' + i);
+    const txt = el ? String(el.value).trim() : '0';
+    const b = txt === '' ? 0 : Number(txt);
+    if (!Number.isInteger(b) || b < 0 || b > it.qtd) return { erro: (it.sku || 'item ' + (i + 1)) + ': as boas tem que ser de 0 a ' + it.qtd };
+    itens.push(Object.assign({}, it, { boas: b }));
+    boas += b; defeito += it.qtd - b;
+  }
+  if (defeito === 0) return { erro: 'Se todas estão boas, não é problema: use ✅ INCLUIR ESTOQUE' };
+  return { boas, defeito, itens };
+}
+function atualizarDivisao() {
+  const esc = divisaoEscolhida();
+  const resumo = document.getElementById('divResumo');
+  const qtd = document.getElementById('problemaQtd');
+  if (!esc) return;
+  if (esc.erro) { if (resumo) { resumo.style.color = '#c62828'; resumo.textContent = '⚠️ ' + esc.erro; } return; }
+  if (qtd) qtd.value = String(esc.defeito);
+  if (resumo) {
+    resumo.style.color = '#33691e';
+    resumo.textContent = esc.boas
+      ? '→ ' + esc.boas + ' boa(s) pro estoque · ' + esc.defeito + ' com defeito'
+      : '→ todas com defeito (' + esc.defeito + ')';
+  }
 }
 
 // v3.99 - mostra ao estoquista o que ja existe em defeito deste SKU, com
@@ -499,6 +612,16 @@ async function consultarDefeitosMesmoSku() {
 function toggleConserto() {
   var on = document.getElementById('chkConsertei').checked;
   document.getElementById('boxConserto').style.display = on ? '' : 'none';
+}
+
+// o EAN da etiqueta e o do SKU da peca etiquetada (nunca o do 1o item da NF); sem item com esse SKU, sem EAN
+function eanDoSku(sku) {
+  const itens = (ultimaBusca && ultimaBusca.nf && Array.isArray(ultimaBusca.nf.itens)) ? ultimaBusca.nf.itens : [];
+  if (!itens.length) return null;
+  if (!sku) return itens[0].ean || null;   // sem SKU escolhido: o de sempre
+  const k = String(sku).trim().toUpperCase();
+  const it = itens.find((x) => String(x.sku || x.codigo || '').trim().toUpperCase() === k);
+  return it && it.ean ? it.ean : null;
 }
 
 async function enviarProblema() {
@@ -585,7 +708,16 @@ async function enviarProblema() {
       return;
     }
 
-    const r = await fetch((window.APP_BASE || '') + '/api/triagem/problema', {
+    // 13/12 (passo 06): com peca BOA, grava o par (problema + aprovado) numa chamada so; com 0 boas, o de sempre
+    const esc = divisaoEscolhida();
+    if (esc && esc.erro) { toast(esc.erro, 'err'); return; }
+    const dividida = !!(esc && esc.boas > 0);
+    if (dividida) {
+      payload.itens_devolvidos = esc.itens;
+      payload.grupo_triagem = window._divisao.chave;   // a mesma no reenvio: a resposta perdida nao grava de novo
+      payload.defeito_qtd = esc.defeito;
+    }
+    const r = await fetch((window.APP_BASE || '') + (dividida ? '/api/triagem/dividida' : '/api/triagem/problema'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -593,17 +725,18 @@ async function enviarProblema() {
     const d = await r.json();
     if (d.ok) {
       if (semFotos) fecharModal('modalProblema');   // b778: sem camera, o modal ainda esta aberto
-      toast('Problema enviado!', 'ok');
+      toast(dividida ? 'Problema enviado — e ' + esc.boas + ' boa(s) foram pro estoque!' : 'Problema enviado!', 'ok');
       if (d.aviso) toast('⚠️ ' + d.aviso, 'warn');   // b823: salvo, mas com pendencia — avisa (como o aprovar)
       avisarFotosPendentes(d, payload.fotos);   // b823
       window.fotosUploadadas = [];
+      var defeitoEtq = dividida ? esc.itens.filter(function (x) { return x.qtd - x.boas > 0; })[0] : null;   // 13/12: a etiqueta e da peca com defeito
       var etq = {
         nf: payload.nf_numero || null,
-        sku: payload.produto_sku || null,
-        ean: (Array.isArray(ultimaBusca && ultimaBusca.nf && ultimaBusca.nf.itens) && ultimaBusca.nf.itens[0] ? ultimaBusca.nf.itens[0].ean : null),
-        produto: payload.produto_titulo || null,
+        sku: (defeitoEtq && defeitoEtq.sku) || payload.produto_sku || null,
+        ean: eanDoSku((defeitoEtq && defeitoEtq.sku) || payload.produto_sku),
+        produto: (defeitoEtq && defeitoEtq.titulo) || payload.produto_titulo || null,
         defeito: descricao || '(sem descricao)',
-        qtd: defeitoQtd,
+        qtd: dividida ? esc.defeito : defeitoQtd,
         local: localizacao || null
       };
       var fecharELimpar = function () {
@@ -620,6 +753,15 @@ async function enviarProblema() {
     } else if (r.status === 409 && d.erro === 'duplicata') {
       toast('Esta devolucao ja foi triada antes!', 'err');
       if (ultimaBusca?.shipment?.id) verificarTriagemExistente(ultimaBusca.shipment.id);
+    } else if (dividida && d.sem_coluna) {
+      // 13/12: o banco ainda nao tem a coluna do grupo — nada foi gravado. Volta pro Problema de sempre (as fotos ficam)
+      window._divisao.ativa = false;
+      var boxD = document.getElementById('problemaDivisao');
+      if (boxD) boxD.innerHTML = '<div style="font-size:12px;color:#5d4037;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:6px 8px;">'
+        + 'ℹ️ Separar as peças boas ainda não está disponível — nada foi gravado. Envie de novo: vai inteiro como problema.</div>';
+      var qtdD = document.getElementById('problemaQtd');
+      if (qtdD) { qtdD.readOnly = false; qtdD.style.background = '#fff'; }
+      toast('Separar as boas ainda não está ligado — nada foi gravado. Envie de novo como problema.', 'err');
     } else {
       toast('Erro: ' + (d.erro || 'falha'), 'err');
     }
