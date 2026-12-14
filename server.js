@@ -4056,7 +4056,7 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
     const linhaProblema = Object.assign(comum(par.problema), {
       produto_sku: (await skuAtualGOOD(par.problema.produto_sku)) || null,
       tipo: 'problema',
-      problema_descricao: ((dados.forcar ? '[RE-BIPE] ' : '') + `[Reportado por ${req.usuario}] ${dados.descricao || ''}`).trim(),
+      problema_descricao: TRIAGEM_DIVIDIDA.descricaoDoDefeito((dados.forcar ? '[RE-BIPE] ' : '') + `[Reportado por ${req.usuario}] ${dados.descricao || ''}`, div),
       problema_fotos: fotos,
       localizacao: dados.localizacao || null,
       defeito_qtd: div.qtdDefeito,

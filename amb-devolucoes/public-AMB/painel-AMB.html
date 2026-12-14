@@ -1490,7 +1490,7 @@
       // o que voltou trava; so a ausencia de qualquer sinal de parcial segue liberando (como antes).
       var desc = String((reg && reg.problema_descricao) || '');
       var qOrig = Number(reg && reg.produto_qtd_original), qVolta = Number(reg && reg.produto_qtd);
-      var ehParcial = desc.indexOf('[DEVOLUCAO PARCIAL') === 0 || (qOrig > 0 && qVolta >= 0 && qVolta < qOrig);
+      var ehParcial = desc.indexOf('[DEVOLUCAO PARCIAL') === 0 || desc.indexOf('[DIVIDIDA:') !== -1 || !!(reg && reg.grupo_triagem) || (qOrig > 0 && qVolta >= 0 && qVolta < qOrig);
       if (!voltou.length || !nf.length) {
         if (!ehParcial) return [];
         var mm = desc.match(/Recebido:\s*([\d.,]+)\s*de\s*([\d.,?]+)/);

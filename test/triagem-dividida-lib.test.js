@@ -73,6 +73,10 @@ const J = JSON.stringify;
   const r1 = await sondaRede(), r2 = await sondaRede();
   ok(r1.disponivel === false && /nao deu pra conferir/.test(r1.motivo) && n2 === 2 && r2.disponivel === false, '  erro de rede: indisponivel AGORA, mas nao guarda o "nao" (nao sei != nao existe)');
 
+  const divP = TD.dividirItens([{ sku: 'A', qtd: 3, boas: 2 }]);
+  const dd = TD.descricaoDoDefeito('[Reportado por ana] riscado', divP);
+  ok(dd.indexOf('[Reportado por ana]') === 0 && /\[DIVIDIDA: 1 com defeito aqui; 2 boa\(s\)/.test(dd), '  o card do defeito leva a marca da dividida (o painel trava o "emitir direto" por ela)');
+
   console.log(falhas ? '=== ' + falhas + ' FALHA(S)' : '=== todos passaram');
   process.exit(falhas ? 1 : 0);
 })();

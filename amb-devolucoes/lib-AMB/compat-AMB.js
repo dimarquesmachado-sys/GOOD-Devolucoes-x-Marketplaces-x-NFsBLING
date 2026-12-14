@@ -1324,7 +1324,7 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
         }
         // 2. os dois, num insert so
         const g = await db.registrarGrupoTriagem([
-          Object.assign({}, par.problema, { problema_fotos: fotos, status: 'problema', funcionario: req.usuario }),
+          Object.assign({}, par.problema, { problema_descricao: TRIAGEM_DIVIDIDA.descricaoDoDefeito(par.problema.problema_descricao, div), problema_fotos: fotos, status: 'problema', funcionario: req.usuario }),
           Object.assign({}, par.aprovado, { problema_descricao: TRIAGEM_DIVIDIDA.descricaoDasBoas(req.usuario, div, !!d.forcar), status: 'aprovado', funcionario: req.usuario }),
         ], chave);
         if (!g.ok) return TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(g.erro) ? { status: 503, corpo: SEM_COLUNA } : { status: 502, corpo: { ok: false, erro: g.erro } };

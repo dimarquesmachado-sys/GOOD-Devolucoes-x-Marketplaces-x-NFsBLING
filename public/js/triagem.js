@@ -458,7 +458,8 @@ function toggleSemFotos() {
 }
 // o botao do modal: com "Sem fotos" marcado (admin) envia direto; senao abre a camera, como sempre
 function acaoProblema() {
-  const esc = divisaoEscolhida();   // 13/12 (passo 06): confere as boas ANTES das fotos
+  const consertando = !!(document.getElementById('chkConsertei') || {}).checked;   // "consegui consertar" segue o fluxo proprio (/consertado), sem a divisao
+  const esc = consertando ? null : divisaoEscolhida();   // 13/12 (passo 06): confere as boas ANTES das fotos
   if (esc && esc.erro) { toast(esc.erro, 'err'); return; }
   if (semFotosMarcado()) return enviarProblema();   // vai com as fotos que ja tiver subido (0 a 5), sem exigir 6
   return abrirCamera();
@@ -613,6 +614,16 @@ function toggleConserto() {
   document.getElementById('boxConserto').style.display = on ? '' : 'none';
 }
 
+// o EAN da etiqueta e o do SKU da peca etiquetada (nunca o do 1o item da NF); sem item com esse SKU, sem EAN
+function eanDoSku(sku) {
+  const itens = (ultimaBusca && ultimaBusca.nf && Array.isArray(ultimaBusca.nf.itens)) ? ultimaBusca.nf.itens : [];
+  if (!itens.length) return null;
+  if (!sku) return itens[0].ean || null;   // sem SKU escolhido: o de sempre
+  const k = String(sku).trim().toUpperCase();
+  const it = itens.find((x) => String(x.sku || x.codigo || '').trim().toUpperCase() === k);
+  return it && it.ean ? it.ean : null;
+}
+
 async function enviarProblema() {
   const fotos = window.fotosUploadadas || [];
   const fotosOk = fotos.filter(f => !f.uploading && f.url).map(f => f.url);
@@ -722,7 +733,7 @@ async function enviarProblema() {
       var etq = {
         nf: payload.nf_numero || null,
         sku: (defeitoEtq && defeitoEtq.sku) || payload.produto_sku || null,
-        ean: (Array.isArray(ultimaBusca && ultimaBusca.nf && ultimaBusca.nf.itens) && ultimaBusca.nf.itens[0] ? ultimaBusca.nf.itens[0].ean : null),
+        ean: eanDoSku((defeitoEtq && defeitoEtq.sku) || payload.produto_sku),
         produto: (defeitoEtq && defeitoEtq.titulo) || payload.produto_titulo || null,
         defeito: descricao || '(sem descricao)',
         qtd: dividida ? esc.defeito : defeitoQtd,
