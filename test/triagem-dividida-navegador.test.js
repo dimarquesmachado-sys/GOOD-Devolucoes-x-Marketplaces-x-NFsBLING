@@ -179,17 +179,21 @@ const VENDAS = {
         && JSON.stringify(pb.itens_devolvidos.map((x) => [x.sku, x.qtd])) === JSON.stringify([['ABJ-ESF-01', 3]]),
         '⚠️ 0 boas: vai pro /api/triagem/problema de sempre, sem chave de grupo, com as 3 com defeito');
 
-      // ── 4. todas boas: recusa ANTES da camera ──
+      // ── 4. todas boas: recusa ANTES da camera — menos no "Consegui consertar" (segue como sempre) ──
+      await page.evaluate(() => { window.__camera = 0; window.abrirCamera = () => { window.__camera++; }; });   // a camera de verdade fica de fora
       await buscar('48300000001');
       await bipar([EAN_A, EAN_A, EAN_A]);
       await abrirProblema();
       await boas(0, 3);
       await page.click('#btnProblemaAcao');
       await page.waitForTimeout(200);
-      const camera = await page.evaluate(() => document.getElementById('cameraOverlay').classList.contains('show'));
       const toastTxt = await page.evaluate(() => (document.getElementById('toast') || document.querySelector('.toast') || {}).innerText || '');
-      ok(!camera && /INCLUIR ESTOQUE/.test(toastTxt), '  todas boas: nao abre a camera — "use ✅ INCLUIR ESTOQUE" (' + toastTxt.slice(0, 80) + ')');
-      await page.evaluate(() => { const c = document.getElementById('cameraOverlay'); if (c) c.classList.remove('show'); });
+      ok(await page.evaluate(() => window.__camera) === 0 && /INCLUIR ESTOQUE/.test(toastTxt), '  todas boas: nao abre a camera — "use ✅ INCLUIR ESTOQUE" (' + toastTxt.slice(0, 80) + ')');
+      await page.evaluate(() => { const c = document.getElementById('chkConsertei'); c.checked = true; });
+      await page.click('#btnProblemaAcao');
+      await page.waitForTimeout(200);
+      ok(await page.evaluate(() => window.__camera) === 1, '⚠️ todas boas mas "Consegui consertar" marcado: abre a camera, o conserto segue como sempre (Codex #671)');
+      await page.evaluate(() => { const c = document.getElementById('chkConsertei'); c.checked = false; });
 
       // ── 5. dois produtos: A 2 boas, B 1 com defeito ──
       await buscar('48300000003');
@@ -198,10 +202,13 @@ const VENDAS = {
       st = await estado();
       ok(st.campos === 2 && /Das 2 que voltaram/.test(st.bloco) && /Das 1 que voltaram/.test(st.bloco), '  dois produtos bipados: uma pergunta pra cada');
       await boas(0, 2); await boas(1, 0);
+      await page.evaluate(() => { window.__etq = null; window.abrirPopupEtiquetaDefeito = (etq, depois) => { window.__etq = etq; if (depois) depois(); }; });
       await enviar('dois');
       const d3 = enviados.dividida[enviados.dividida.length - 1] || {};
       ok(JSON.stringify((d3.itens_devolvidos || []).map((x) => [x.sku, x.qtd, x.boas])) === JSON.stringify([['ABJ-ESF-01', 2, 2], ['LUM-PEN-07', 1, 0]]) && d3.defeito_qtd === 1,
         '⚠️ dois produtos: A 2 de 2 boas, B 0 de 1 — cada um com a sua resposta, defeito 1');
+      const etq = await page.evaluate(() => window.__etq) || {};
+      ok(etq.sku === 'LUM-PEN-07' && etq.ean === EAN_B && etq.qtd === 1, '⚠️ a etiqueta do defeito e a do B, com o EAN do B (nao o do 1o item da NF) — ' + JSON.stringify({ sku: etq.sku, ean: etq.ean, qtd: etq.qtd }));
 
       // ── 6. a divisao nao esta ligada (sem a coluna no banco) ──
       cfg.disponivel = false;
