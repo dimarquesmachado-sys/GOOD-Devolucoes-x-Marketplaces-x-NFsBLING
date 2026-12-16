@@ -840,6 +840,8 @@ async function main() {
           if (url.includes('/produtos?codigo=UNICO')) return { ok: true, data: { data: [{ id: 701, codigo: 'UNICO' }] } };
           if (url.includes('/produtos?codigo=')) return { ok: true, data: { data: [] } };
           if (url.includes('/produtos?gtin=')) return { ok: true, data: { data: [{ id: 701, codigo: 'UNICO' }, { id: 701, codigo: 'UNICO' }] } };   // o MESMO produto 2x = um candidato
+          // (16/12, auditoria do Codex A288) o EAN so vale com o CADASTRO do candidato dizendo esse EAN
+          if (/\/produtos\/701$/.test(url)) return { ok: true, data: { data: { id: 701, codigo: 'UNICO', gtin: '7890000000001', estoque: { precoCusto: 5 } } } };
           if (/\/produtos\/\d+$/.test(url)) return { ok: true, data: { data: { estoque: { precoCusto: 5 } } } };
           if (url.endsWith('/estoques')) return { ok: true, data: { data: { id: 11 } } };
           throw new Error('rota Bling inesperada: ' + url);
