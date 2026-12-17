@@ -454,6 +454,26 @@
   <script>
     let dados = { aprovadas: [], problemas: [] };
 
+    // 17/12/2026 (auditoria do Codex A309): a fila que o banco nao entregou NAO e fila vazia — o aviso diz qual faltou e de
+    // quando e a lista mostrada (a ultima boa) ou que ela esta sem dados. Some sozinho quando as filas voltam.
+    function avisarFilasIncompletas(d) {
+      var sec = document.getElementById('secoes');
+      var velho = document.getElementById('avisoFilasIncompletas');
+      if (velho) velho.remove();
+      var faltas = (d && Array.isArray(d.filas_incompletas)) ? d.filas_incompletas : [];
+      if (!faltas.length || !sec) return;
+      var nomes = { aprovado: 'Aprovadas', problema: 'Problemas', divergente: 'Divergentes' };
+      var hora = function (iso) { try { return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+      var linhas = faltas.map(function (f) {
+        return '<b>' + escapeHtml(nomes[f.fila] || f.fila) + '</b>: ' + (f.desde ? 'mostrando a lista de ' + escapeHtml(hora(f.desde)) : 'SEM DADOS (a lista abaixo esta vazia por falha, nao por falta de devolucao)');
+      }).join(' · ');
+      var div = document.createElement('div');
+      div.id = 'avisoFilasIncompletas';
+      div.style.cssText = 'background:#fff5f5;border:1px solid #ef9a9a;border-radius:8px;padding:8px 12px;margin:0 0 10px;font-size:13px;color:#8a1c1c;';
+      div.innerHTML = '⚠ O banco nao entregou todas as filas — ' + linhas + '. Recarregue em instantes.';
+      sec.insertBefore(div, sec.firstChild);
+    }
+
     async function carregar() {
       document.getElementById('loadingArea').style.display = '';
       document.getElementById('secoes').style.display = 'none';
@@ -489,6 +509,7 @@
         }
         dados = d;
         renderizar();
+        avisarFilasIncompletas(d);
       } catch (err) {
         toast('Erro: ' + err.message, 'err');
       } finally {
@@ -555,7 +576,12 @@
           }
         }
         if (!d.ok) return;
+        // 17/12 (Codex A309, revisao do #675): se a fila estava ou fica incompleta, o contador "?" e o total suspenso so o
+        // renderizar() refaz — entao redesenha inteiro (recuperacao e nova falha); o aviso sai/entra junto.
+        const mudouCompleta = ((dados.filas_incompletas || []).length > 0) || ((d.filas_incompletas || []).length > 0);
         dados = d; // mantem o estado global em dia (pra proximas acoes)
+        avisarFilasIncompletas(d);
+        if (mudouCompleta) { renderizar(); return; }
 
         // acha o registro atualizado e a funcao de render da secao dele
         const lista = [].concat(d.aprovadas || [], d.problemas || [], d.divergentes || []);
@@ -642,6 +668,14 @@
       // badge divergente (roxo) - aplica zero se vazio
       document.getElementById('countDivergentes').className = 'badge-count' + (divergentes.length === 0 ? ' zero' : '');
       document.getElementById('countDivergentes').style.background = divergentes.length === 0 ? '#999' : '#7b1fa2';
+      // 17/12 (Codex A309, revisao do #675): fila que o banco nao entregou e SEM lista guardada nao conta "0" — conta "?"
+      const filasFalhas = Array.isArray(dados.filas_incompletas) ? dados.filas_incompletas : [];
+      const badgeDaFila = { aprovado: 'countAprovadas', problema: 'countProblemas', divergente: 'countDivergentes' };
+      Object.keys(badgeDaFila).forEach(function (k) { const b = document.getElementById(badgeDaFila[k]); if (b) b.title = ''; });
+      filasFalhas.forEach(function (f) {
+        const b = document.getElementById(badgeDaFila[f.fila]);
+        if (b && !f.desde) { b.textContent = '?'; b.title = 'O banco nao entregou esta fila — sem dados'; }
+      });
 
       // v3.30.1 - re-render zera os checkboxes: recalcula os contadores dos botões
       atualizarContadorEsteira('aprovadas');
@@ -651,7 +685,10 @@
       const totalGeral = dados.aprovadas.length + dados.problemas.length + (dados.divergentes?.length || 0);
       const totalFiltrado = aprovadas.length + problemas.length + divergentes.length;
       const info = document.getElementById('resultadoInfo');
-      if (busca || dataIni || dataFim) {
+      if (filasFalhas.length) {
+        // o total das filas mostradas nao e o total: uma delas faltou (ou e a lista guardada) — o total fica suspenso
+        info.textContent = 'total suspenso — o banco nao entregou todas as filas';
+      } else if (busca || dataIni || dataFim) {
         info.textContent = `${totalFiltrado} de ${totalGeral} registros`;
       } else {
         info.textContent = `${totalGeral} registros (ultimos 30 dias)`;

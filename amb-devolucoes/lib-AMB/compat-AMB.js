@@ -254,6 +254,7 @@ function eanDoProduto(p) {
 function montar(router, deps) {
   const _marcadoresEstornada = (l) => { try { return require('../../lib/marcadores-estornada').enriquecer(l); } catch (e) { console.warn('[ADMIN] marcadores das estornadas falharam:', e.message || e); return l; } };   // b607
   const { auth, db, bling, cfg, multer } = deps;
+  const _ultimaFilaBoa = new Map();   // (A309) a ultima leitura BOA de cada fila do painel, com a hora — por empresa (deps.chaveDados)
 
   // upload em memoria: a foto vai direto pro Supabase, nao encosta no disco
   // (o servico nao tem disco persistente — ver licao do indice frio).
@@ -1636,8 +1637,23 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
         db.listarFila({ status: 'problema' }),
         db.listarFila({ status: 'divergente' }),
       ]);
-      const lista = (r) => (r && r.ok && Array.isArray(r.registros)) ? r.registros : [];
-      let aprovadas = lista(apr), problemas = lista(prob), divergentes = lista(div);
+      // 17/12/2026 (auditoria do Codex A309: "O painel da fabrica mostra fila vazia quando o Supabase falha"): a fila que NAO
+      // veio nao e fila vazia. Antes a falha de uma das 3 leituras virava lista vazia com sucesso e total menor — o admin via
+      // "nada pra emitir". Agora: a fila que falhou fica identificada (`filas_incompletas`, com o erro), mostra a ULTIMA lista
+      // boa dela com a hora (`desde`) — ou nenhuma, dita como "sem dados" — e o `total` consolidado e suspenso (null) ate as 3
+      // voltarem. Todas falharam e nao ha lista guardada: erro (503), nunca "0".
+      const filasIncompletas = [];
+      const lista = (r, fila) => {
+        const chave = String(deps.chaveDados || '') + '|' + fila;
+        if (r && r.ok && Array.isArray(r.registros)) { _ultimaFilaBoa.set(chave, { registros: r.registros, em: new Date().toISOString() }); return r.registros; }
+        const guardada = _ultimaFilaBoa.get(chave);
+        filasIncompletas.push({ fila, erro: String((r && r.erro) || 'a leitura falhou'), desde: guardada ? guardada.em : null });
+        return guardada ? guardada.registros : [];
+      };
+      let aprovadas = lista(apr, 'aprovado'), problemas = lista(prob, 'problema'), divergentes = lista(div, 'divergente');
+      if (filasIncompletas.length === 3 && filasIncompletas.every((f) => !f.desde)) {
+        return res.status(503).json({ ok: false, filas_incompletas: filasIncompletas, erro: 'nao consegui ler as filas do banco (' + filasIncompletas[0].erro + ') — tente de novo' });
+      }
       // b606 - nivelar por cima (GOOD v4.67): devolucao que volta em VARIAS CAIXAS. Cruza os pedidos com a captura DESTA
       // empresa (devolucoes_capturadas, empresa = chaveDados) e anota `parcial` (CAIXA 1/2 + aviso no card). Falha aqui so
       // deixa sem o selo — a lista sai igual.
@@ -1657,7 +1673,10 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
           const { data: conc, error: errConc } = await cliente.from(db.tabelas.devolucoes)
             .select('*').eq('status', 'concluido').in('order_id', pedidos);
           if (errConc) throw new Error(errConc.message || String(errConc));
-          const todas = abertas.concat(conc || []);
+          // Codex #675: a triagem guardada (fila que falhou) pode ja ter sido concluida — o registro vivo vence, senao a
+          // mesma caixa conta 2x em anotar() e "1 de 2" vira "todas chegaram".
+          const idsConc = new Set((conc || []).map((d) => d.id));
+          const todas = abertas.filter((d) => !idsConc.has(d.id)).concat(conc || []);
           const devParcial = require('../../lib/devolucao-parcial');
           const anotadas = new Map(devParcial.anotar(todas, devParcial.esperadoDeCapturadas(cap || [])).map((d) => [d.id, d]));
           const trocar = (l) => l.map((d) => anotadas.get(d.id) || d);
@@ -1671,7 +1690,8 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
         aprovadas: _marcadoresEstornada(aprovadas.map(corrigirMarketplaceExibido)),   // b658 - canal pelo pedido
         problemas: _marcadoresEstornada(problemas.map(corrigirMarketplaceExibido)),
         divergentes: _marcadoresEstornada(divergentes.map(corrigirMarketplaceExibido)),
-        total: aprovadas.length + problemas.length + divergentes.length,
+        total: filasIncompletas.length ? null : aprovadas.length + problemas.length + divergentes.length,   // (A309) incompleto: sem total
+        filas_incompletas: filasIncompletas,
       });
     } catch (e) {
       res.status(500).json({ ok: false, erro: String(e.message || e) });
