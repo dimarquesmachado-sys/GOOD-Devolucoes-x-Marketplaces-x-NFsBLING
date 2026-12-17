@@ -178,6 +178,13 @@ const EMPRESAS = [
       ok((rel9.cards || {}).total === 5 && ((rel9.rankingProblemas || []).find((x) => x.sku === 'SKU-A9-' + e.nome) || {}).qtde_problema === 1
         && ((rel9.rankingProblemas || []).find((x) => x.sku === 'SKU-B9-' + e.nome) || {}).qtde_problema === 1,
         '⚠️ relatorio: o pacote com 2 fichas conta UMA devolucao (5, nao 7), e cada produto com a peca dele no ranking de problema — ' + JSON.stringify((rel9.cards || {}).total));
+
+      // 10. (Codex #676) o MESMO SKU em duas linhas da NF com precos diferentes (30 e 80), as duas com defeito: cada ficha
+      //     fica com o preco da linha DELA (nao o da primeira linha com aquele SKU nas duas)
+      const itens10 = [{ sku: 'SKU-M10-' + e.nome, titulo: 'Luminaria', qtd: 2, valor_unit: 30, boas: 1 }, { sku: 'SKU-M10-' + e.nome, titulo: 'Luminaria', qtd: 1, valor_unit: 80, boas: 0 }];
+      await s.pedir(e.rota + '/api/triagem/dividida', { metodo: 'POST', cookie: esto, corpo: Object.assign(corpoPar(10, itens10), { produto_sku: 'SKU-M10-' + e.nome }) });
+      const p10 = linhas(`shipment_id = '${base(10).shipment_id}'`).filter((x) => x[D] === 'problema').map((x) => Number(x.produto_valor_unit)).sort((x, y) => x - y);
+      ok(JSON.stringify(p10) === JSON.stringify([30, 80]), '⚠️ mesmo SKU em duas linhas com precos diferentes: cada ficha com o preco da sua linha — ' + JSON.stringify(p10));
     }
   } catch (err) {
     falhas++; console.log('FALHA ' + (err && err.stack || err));

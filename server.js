@@ -4086,7 +4086,8 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
       enviarEmailProblema(p, fotos, req.usuario).catch((err) => console.error('[EMAIL] Erro:', err.message));
     }
     // cada ficha com a busca DELA (o SKU do produto dela) — na ordem em que foram montadas
-    ps.forEach((x) => { const pr = grupo.problemas.find((g) => String(g.dados.produto_sku || '') === String(x.produto_sku || '')) || grupo.problemas[0]; agendarEnriquecimento(x.id, pr.dados); });
+    const livres = grupo.problemas.slice();   // cada ficha serve a UM registro (2 linhas com o mesmo SKU e dados diferentes)
+    ps.forEach((x) => { const i = livres.findIndex((g) => String(g.dados.produto_sku || '') === String(x.produto_sku || '')); const pr = livres.splice(i >= 0 ? i : 0, 1)[0] || grupo.problemas[0]; agendarEnriquecimento(x.id, pr.dados); });
     if (a) agendarEnriquecimento(a.id, par.aprovado);
     return { status: 200, corpo: { ok: true, grupo_triagem: chave, id: p ? p.id : null, registro: p || null, problema: { id: p ? p.id : null }, problemas: ps.map((x) => ({ id: x.id, sku: x.produto_sku || null, qtd: x.defeito_qtd || null })), aprovado: { id: a ? a.id : null } } };
    } catch (err) {

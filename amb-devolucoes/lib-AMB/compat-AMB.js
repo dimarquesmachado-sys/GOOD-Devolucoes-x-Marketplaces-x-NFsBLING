@@ -1337,8 +1337,10 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
         //    Cada ficha com os dados DELA (o SKU do produto dela)
         const semOQueJaFoi = (x) => Object.assign({}, x, { fotos: null, fotos_parcial: null, problema_fotos: null, itens_devolvidos: null });
         const ps = [], cps = [];
+        const livres = grupo.problemas.slice();   // cada ficha serve a UM registro (2 linhas com o mesmo SKU e valores diferentes)
         for (const x of psGravados) {
-          const pr = grupo.problemas.find((gp) => String(gp.dados.produto_sku || '') === String(x.produto_sku || '')) || grupo.problemas[0];
+          const i = livres.findIndex((gp) => String(gp.dados.produto_sku || '') === String(x.produto_sku || ''));
+          const pr = livres.splice(i >= 0 ? i : 0, 1)[0] || grupo.problemas[0];
           const c = await completarRegistro({ ok: true, registro: x }, semOQueJaFoi(pr.dados));
           cps.push(c);
           ps.push((c && c.registro) || x);
