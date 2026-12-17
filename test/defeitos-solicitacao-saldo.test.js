@@ -97,6 +97,30 @@ function pedir(porta, caminho, corpo, papel) {
       const h = await decidir(9031);
       const p9031 = pg.tabela(T_PED).find((p) => p.id === 9031);
       ok(h.status === 200 && p9031.status === 'autorizado' && p9031.estoque_operacao == null, 'A289: o descarte sozinho passa e larga a janela da peca (' + h.status + ', ' + p9031.estoque_operacao + ')');
+      /* (PR #673, Codex) o mesmo envio ao mesmo tempo numa peca de 1 unidade, o 2o lendo o saldo DEPOIS do 1o gravar: o mesmo pedido */
+      pecas(210, 1);
+      let leituras = 0;
+      pg.ganchos.interceptar = ({ metodo, tabela }) => (metodo === 'GET' && tabela === T_DEV && ++leituras === 2 ? { atrasoMs: 250 } : null);
+      const [k1, k2] = await Promise.all([criar(210, 'solicitacao-gggg1'), criar(210, 'solicitacao-gggg1')]);
+      pg.ganchos.interceptar = null;
+      ok(k1.status === 200 && k2.status === 200 && k1.json.pedido.id === k2.json.pedido.id && peds(210).length === 1, '(PR #673) o mesmo envio que chega no saldo ja ocupado por ele mesmo: o mesmo pedido, nao 409 (' + k1.status + ',' + k2.status + ')');
+      /* (PR #673, Codex) a decisao recusada pelo saldo NUNCA fica autorizada — nem quando soltar a marca falha */
+      pecas(211, 1);
+      pg.tabela(T_PED).push({ id: 9041, defeito_id: 211, tipo: 'descarte', status: 'autorizado', sku: 'SKU-S', quantidade: 1, estoque_operacao: null });
+      pg.tabela(T_PED).push({ id: 9042, defeito_id: 211, tipo: 'descarte', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: null });
+      pg.ganchos.interceptar = ({ metodo, tabela, params }) => (metodo === 'PATCH' && tabela === T_PED && /^eq\.DECIDINDO /.test(params.get('estoque_operacao') || '') && !params.get('status') ? { status: 500, corpo: { message: 'timeout' } } : null);
+      const m = await decidir(9042);
+      pg.ganchos.interceptar = null;
+      const p9042 = pg.tabela(T_PED).find((p) => p.id === 9042);
+      ok(m.status === 503 && p9042.status === 'pendente', '(PR #673, Codex) saldo nao cabe e soltar a marca falhou: 503, e o pedido continua PENDENTE (nao autorizado) (' + m.status + ', ' + p9042.status + ')');
+      const concluir = await pedir(porta, '/api/defeitos/pedido/9042/decidir', { acao: 'concluir' }, 'estoquista');
+      ok(concluir.status === 409 && pg.tabela(T_PED).find((p) => p.id === 9042).status === 'pendente', '(PR #673) e nao da pra concluir esse pedido');
+      /* (PR #673, Codex) a quantidade CORRIGIDA (estoque_qtd) e a que ocupa a peca */
+      pecas(212, 5);
+      pg.tabela(T_PED).push({ id: 9051, defeito_id: 212, tipo: 'recuperado', status: 'concluido', sku: 'SKU-S', quantidade: 5, estoque_qtd: 2, estoque_operacao: 'LANCADO x' });
+      pg.tabela(T_PED).push({ id: 9052, defeito_id: 212, tipo: 'descarte', status: 'pendente', sku: 'SKU-S', quantidade: 3, estoque_operacao: null });
+      const q = await decidir(9052);
+      ok(q.status === 200, '(PR #673, Codex) recuperacao corrigida de 5 pra 2 numa peca de 5: o descarte das 3 que sobram passa (' + q.status + ')');
       /* sem a coluna: 503 com o SQL */
       pecas(206, 1);
       pg.ganchos.interceptar = ({ params }) => (params && params.get && params.get('solicitacao') != null ? { status: 400, corpo: { code: '42703', message: 'column ' + T_PED + '.solicitacao does not exist' } } : null);
