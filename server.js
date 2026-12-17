@@ -3,6 +3,13 @@
 // Fase 3.6: Triagem (estoquista), area admin, email, fotos
 // ============================================================
 
+// 17/12/2026 - NENHUM SEGREDO SAI (lib/saida-sem-segredo.js): a rede da saida entra ANTES de qualquer modulo carregar, pra
+// valer tambem pro que cada um escreve no log ao subir. O dono, depois de ver a ADMIN_KEY dele dentro do JSON de uma rota
+// de outro servico: "Jamais pode entregar a admin key ou outras senhas." Corpo e cabecalho de toda resposta e o log trocam
+// por asteriscos o valor das variaveis com nome de segredo (as chaves, os client secret e os tokens das tres empresas, que
+// aqui moram no ambiente); o log, tambem a senha de cada usuario das listas *_USERS. Emergencia: SEGREDOS_SAIDA=desligado.
+const saidaSemSegredo = require('./lib/saida-sem-segredo');
+saidaSemSegredo.instalar();
 const express = require('express');
 const path = require('path');
 const { createClient } = require('@supabase/supabase-js');
@@ -22,6 +29,7 @@ rotaSegura.instalar();
 // nao distinguiria clientes; com 1 salto confiavel, req.ip e o endereco
 // carimbado pelo proxy - nao o X-Forwarded-For cru enviado pelo cliente.
 app.set('trust proxy', 1);
+app.use((req, res, next) => { saidaSemSegredo.protegerResposta(res, req); next(); });   // 17/12: toda resposta (das tres empresas) passa pela rede dos segredos
 const PORT = process.env.PORT || 3000;
 
 // === ML / Bling / Render (Fase 1+2) ===

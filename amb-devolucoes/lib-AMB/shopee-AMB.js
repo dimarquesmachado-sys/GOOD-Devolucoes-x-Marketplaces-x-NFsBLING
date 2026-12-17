@@ -135,13 +135,14 @@ async function buscarDevolucoesProxy(forcar, prazo) {
 // (SHP.chegadaErro -> SHP.chegadaErro — b349)
 
 async function consultarChegada(orderSn) {
-  const url = `${URL_PROXY}/${LOJA}/devolucao?order_sn=${encodeURIComponent(orderSn)}` +
-              `&k=${encodeURIComponent(KEY_PROXY)}`;
+  // 17/12/2026: a chave ia TAMBEM na URL (`&k=`), alem do header. URL vai pra mensagem de erro de rede, log de proxy e
+  // historico; o servico aceita o header nesta rota (x-internal-key). Fica so o header.
+  const url = `${URL_PROXY}/${LOJA}/devolucao?order_sn=${encodeURIComponent(orderSn)}`;
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 30000);          // a rota varre 15d por vez
   try {
     const r = await fetch(url, {
-      headers: { 'x-internal-key': KEY_PROXY },             // aceita as duas formas de auth
+      headers: { 'x-internal-key': KEY_PROXY },             // a chave vai so aqui (17/12)
       signal: ctrl.signal,
     });
     const d = await r.json().catch(() => null);
