@@ -162,6 +162,48 @@ function pedir(porta, caminho, corpo, papel) {
       ok(autNovo.status === 200 && pNovo && pNovo.status === 'concluido' && cri.status === 200 && cri.json.decisao_em_andamento === true, '(PR #673, Codex) a limpeza nao apaga o pedido que o admin ja autorizou (' + autNovo.status + ', ' + (pNovo && pNovo.status) + ', criacao ' + cri.status + ')');
       const velho = await decidir(0);
       ok(velho.status === 409, '(PR #673) e o pedido de antes, que agora passaria do saldo, nao autoriza (' + velho.status + ')');
+      /* (PR #673 acerto, Codex) o REENVIO de um envio que passou do saldo e ainda vai ser apagado: 409, nunca "e o mesmo" */
+      pecas(216, 1);
+      pg.tabela(T_PED).push({ id: 1, defeito_id: 216, tipo: 'recuperado', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: null, solicitacao: 'solicitacao-jjjj0' });
+      pg.tabela(T_PED).push({ id: 9081, defeito_id: 216, tipo: 'recuperado', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: null, solicitacao: 'solicitacao-jjjj1' });
+      const rr = await criar(216, 'solicitacao-jjjj1');
+      ok(rr.status === 409, '(PR #673 acerto, Codex) reenvio do pedido que passou do saldo (ainda intocado): 409, nao "ok, e o mesmo" (' + rr.status + ')');
+      const rr0 = await criar(216, 'solicitacao-jjjj0');
+      ok(rr0.status === 200 && rr0.json.repetido === true && rr0.json.pedido.id === 1, 'e o reenvio do que cabe segue "e o mesmo"');
+      /* (PR #673 acerto, Codex) o pedido que um admin decidiu no meio da conferencia fica — COM os doadores anotados */
+      pecas(217, 1);
+      pg.tabela(T_PED).push({ id: 0, defeito_id: 217, tipo: 'recuperado', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: null });
+      const T_PEC = ficha.tabelas.pecasRetiradas;
+      let lDev2 = 0, lPed2 = 0;
+      pg.ganchos.interceptar = ({ metodo, tabela, params }) => {
+        if (metodo !== 'GET' || !params || params.get('defeito_id') !== 'eq.217' && !(tabela === T_DEV && params.get('id') === 'eq.217')) return null;
+        if (tabela === T_PED && ++lPed2 === 1) return { status: 200, corpo: [] };
+        if (tabela === T_DEV && ++lDev2 === 2) return { atrasoMs: 400 };
+        return null;
+      };
+      const pCriar2 = pedir(porta, '/api/defeitos/pedido', { tipo: 'recuperado', defeito_id: 217, sku: 'SKU-S', quantidade: 1, solicitacao: 'solicitacao-kkkk1', doadores: [{ defeito_id: 299, peca: 'cupula' }] }, 'estoquista');
+      for (let t = 0; t < 40 && peds(217).length < 2; t++) await new Promise((r2) => setTimeout(r2, 10));
+      const novo2 = peds(217).find((p) => p.id !== 0);
+      await decidir(novo2.id);
+      const cri2 = await pCriar2;
+      pg.ganchos.interceptar = null;
+      ok(cri2.status === 200 && cri2.json.decisao_em_andamento === true && pg.tabela(T_PEC).some((x) => x.defeito_id === 299 && new RegExp('#' + novo2.id).test(String(x.usada_em))), '(PR #673 acerto, Codex) o pedido decidido no meio fica, e a retirada do doador e anotada (' + cri2.status + ')');
+      /* (PR #673 acerto, Codex) a marca que ficou num pedido pendente (a soltura falhou) nao trava pra sempre */
+      pecas(218, 1);
+      const velha = 'DECIDINDO ' + (Date.now() - 3 * 60 * 1000).toString(36) + 'abcd';
+      pg.tabela(T_PED).push({ id: 9091, defeito_id: 218, tipo: 'descarte', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: velha });
+      const ret = await decidir(9091);
+      ok(ret.status === 200 && pg.tabela(T_PED).find((p) => p.id === 9091).status === 'autorizado', '(PR #673 acerto, Codex) a marca velha (3 min) num pedido pendente e retomada: a decisao passa (' + ret.status + ')');
+      pecas(219, 1);
+      const nova = 'LANCANDO ' + Date.now().toString(36) + 'abcd';
+      pg.tabela(T_PED).push({ id: 9092, defeito_id: 219, tipo: 'recuperado', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: nova });
+      const jovem = await decidir(9092);
+      ok(jovem.status === 409, 'a marca NOVA (decisao ainda rodando) segura: 409 (' + jovem.status + ')');
+      const recu = await pedir(porta, '/api/defeitos/pedido/9092/decidir', { acao: 'recusar' });
+      ok(recu.status === 200 && pg.tabela(T_PED).find((p) => p.id === 9092).estoque_operacao == null, '(PR #673 acerto, Codex) recusar o pendente solta a marca dele');
+      pg.tabela(T_PED).push({ id: 9093, defeito_id: 219, tipo: 'descarte', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: null });
+      const depois = await decidir(9093);
+      ok(depois.status === 200, '(PR #673 acerto) e o pedido seguinte da peca decide (' + depois.status + ')');
       /* sem a coluna: 503 com o SQL */
       pecas(206, 1);
       pg.ganchos.interceptar = ({ params }) => (params && params.get && params.get('solicitacao') != null ? { status: 400, corpo: { code: '42703', message: 'column ' + T_PED + '.solicitacao does not exist' } } : null);
