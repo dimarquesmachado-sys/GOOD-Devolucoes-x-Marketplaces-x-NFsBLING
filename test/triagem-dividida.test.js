@@ -10,7 +10,8 @@
 //   - 0 boas → nao e divisao (400): a tela manda o Problema de sempre;
 //   - falha no MEIO (o banco recusa a 2a linha) → nenhum gravado;
 //   - os dois chegam como 2 cards na fila do admin (problemas e aprovadas);
-//   - o relatorio conta a devolucao UMA vez, e o ranking de problema so com as pecas com defeito.
+//   - o relatorio conta a devolucao UMA vez, e o ranking de problema so com as pecas com defeito;
+//   - (17/12, A302) dois produtos com defeito = UMA ficha por produto, no mesmo grupo (o relatorio ainda conta uma devolucao).
 // Precisa do PostgreSQL 16 e baixa o PostgREST fixado. Roda com: node test/triagem-dividida.test.js
 const { subirPostgres } = require('./_postgres-descartavel');
 const { subirPostgrestReal } = require('./_postgrest-real');
@@ -153,6 +154,37 @@ const EMPRESAS = [
         '⚠️ ranking de problema so com as pecas com defeito (o par: 1+1; o A, todo bom, fora)');
       const porF = (rel.porFuncionario || []).reduce((acc, x) => acc + x.total, 0), porM = (rel.porMarketplace || []).reduce((acc, x) => acc + x.total, 0);
       ok(porF === 4 && porM === 4, '  por funcionario e por marketplace: 4 devolucoes (' + porF + ', ' + porM + ')');
+
+      // 9. (17/12, Codex A302; o dono: "Uma ficha por produto") DOIS produtos com defeito no mesmo pacote: A voltaram 2,
+      //    1 boa; B voltou 1, com defeito → UMA ficha por produto (A×1 e B×1, cada uma com o SKU e a lista dela) + as boas (A×1)
+      const itens9 = [{ sku: 'SKU-A9-' + e.nome, titulo: 'Luminaria', qtd: 2, valor_unit: 30, boas: 1 }, { sku: 'SKU-B9-' + e.nome, titulo: 'Abajur', qtd: 1, valor_unit: 80, boas: 0 }];
+      const r9 = await s.pedir(e.rota + '/api/triagem/dividida', { metodo: 'POST', cookie: esto, corpo: Object.assign(corpoPar(8, itens9), { produto_sku: 'SKU-A9-' + e.nome }) });
+      const j9 = json(r9) || {};
+      const l9 = linhas(`shipment_id = '${base(8).shipment_id}'`);
+      const p9 = l9.filter((x) => x[D] === 'problema').sort((x, y) => String(x.produto_sku).localeCompare(String(y.produto_sku))), a9 = l9.filter((x) => x[D] === 'aprovado');
+      const resumo9 = (x) => x.produto_sku + ' q' + Number(x.produto_qtd) + ' d' + Number(x.defeito_qtd) + ' ' + JSON.stringify(x.itens_devolvidos.map((i) => i.sku + 'x' + i.qtd + ':' + i.condicao));
+      ok(r9.status === 200 && p9.length === 2 && a9.length === 1 && l9.every((x) => x.grupo_triagem === chaveDe(8))
+        && resumo9(p9[0]) === 'SKU-A9-' + e.nome + ' q1 d1 ' + JSON.stringify(['SKU-A9-' + e.nome + 'x1:defeito'])
+        && resumo9(p9[1]) === 'SKU-B9-' + e.nome + ' q1 d1 ' + JSON.stringify(['SKU-B9-' + e.nome + 'x1:defeito'])
+        && Number(p9[0].produto_valor_unit) === 30 && Number(p9[1].produto_valor_unit) === 80,
+        '⚠️ dois produtos com defeito: DUAS fichas (A×1 e B×1, cada uma so com o que e dela, preco dela), no mesmo grupo — ' + JSON.stringify(p9.map(resumo9)));
+      ok(p9.every((x) => (x.problema_fotos || []).length === 6 && x.localizacao === 'DEF-B2' && /globo trincado/.test(x.problema_descricao || '') && /mais 1 ficha/.test(x.problema_descricao || '')),
+        '  cada ficha com as fotos, o local, a descricao — e diz que o pacote tem outra ficha');
+      ok(a9[0] && resumo9(a9[0]).indexOf('SKU-A9-' + e.nome + ' q1 d0 ') === 0, '  as boas: so o A×1 (' + (a9[0] && resumo9(a9[0])) + ')');
+      ok(Array.isArray(j9.problemas) && j9.problemas.length === 2 && j9.problema.id === j9.problemas[0].id, '  a resposta lista as duas fichas (' + JSON.stringify(j9.problemas) + ')');
+      const r9b = json(await s.pedir(e.rota + '/api/triagem/dividida', { metodo: 'POST', cookie: esto, corpo: Object.assign(corpoPar(8, itens9), { produto_sku: 'SKU-A9-' + e.nome }) })) || {};
+      ok(r9b.ja_gravado === true && (r9b.problemas || []).length === 2 && linhas(`grupo_triagem = '${chaveDe(8)}'`).length === 3, '⚠️ reenvio: devolve as duas fichas ja gravadas — continuam 3 registros, nao 6');
+      const rel9 = json(await s.pedir(e.rota + '/api/admin/relatorios/devolucoes', { cookie: dono })) || {};
+      ok((rel9.cards || {}).total === 5 && ((rel9.rankingProblemas || []).find((x) => x.sku === 'SKU-A9-' + e.nome) || {}).qtde_problema === 1
+        && ((rel9.rankingProblemas || []).find((x) => x.sku === 'SKU-B9-' + e.nome) || {}).qtde_problema === 1,
+        '⚠️ relatorio: o pacote com 2 fichas conta UMA devolucao (5, nao 7), e cada produto com a peca dele no ranking de problema — ' + JSON.stringify((rel9.cards || {}).total));
+
+      // 10. (Codex #676) o MESMO SKU em duas linhas da NF com precos diferentes (30 e 80), as duas com defeito: cada ficha
+      //     fica com o preco da linha DELA (nao o da primeira linha com aquele SKU nas duas)
+      const itens10 = [{ sku: 'SKU-M10-' + e.nome, titulo: 'Luminaria', qtd: 2, valor_unit: 30, boas: 1 }, { sku: 'SKU-M10-' + e.nome, titulo: 'Luminaria', qtd: 1, valor_unit: 80, boas: 0 }];
+      await s.pedir(e.rota + '/api/triagem/dividida', { metodo: 'POST', cookie: esto, corpo: Object.assign(corpoPar(10, itens10), { produto_sku: 'SKU-M10-' + e.nome }) });
+      const p10 = linhas(`shipment_id = '${base(10).shipment_id}'`).filter((x) => x[D] === 'problema').map((x) => Number(x.produto_valor_unit)).sort((x, y) => x - y);
+      ok(JSON.stringify(p10) === JSON.stringify([30, 80]), '⚠️ mesmo SKU em duas linhas com precos diferentes: cada ficha com o preco da sua linha — ' + JSON.stringify(p10));
     }
   } catch (err) {
     falhas++; console.log('FALHA ' + (err && err.stack || err));

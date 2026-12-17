@@ -77,6 +77,17 @@ const J = JSON.stringify;
   const dd = TD.descricaoDoDefeito('[Reportado por ana] riscado', divP);
   ok(dd.indexOf('[Reportado por ana]') === 0 && /\[DIVIDIDA: 1 com defeito aqui; 2 boa\(s\)/.test(dd), '  o card do defeito leva a marca da dividida (o painel trava o "emitir direto" por ela)');
 
+  // ── (17/12, Codex A302; o dono: "Uma ficha por produto") o grupo: UMA ficha por produto com defeito ──
+  const dG = TD.dividirItens([{ sku: 'A', titulo: 'Luminaria', qtd: 2, valor_unit: 30, boas: 1 }, { sku: 'B', titulo: 'Abajur', qtd: 1, valor_unit: 80, boas: 0 }]);
+  const g = TD.montarGrupo(dados, dG);
+  ok(g.problemas.length === 2 && J(g.problemas.map((x) => [x.dados.produto_sku, x.dados.produto_qtd, x.dados.defeito_qtd, x.dados.produto_valor_unit, x.dados.itens_devolvidos.map((i) => i.sku + 'x' + i.qtd)]))
+    === J([['A', 1, 1, 30, ['Ax1']], ['B', 1, 1, 80, ['Bx1']]]) && g.problemas.every((x) => x.dados.localizacao === 'DEF-1' && x.dados.fotos.length === 2),
+    '⚠️ dois produtos com defeito: duas fichas (A×1, B×1), cada uma com o SKU, o preco e a lista DELA, com as fotos e o local');
+  ok(g.aprovado.produto_sku === 'A' && g.aprovado.produto_qtd === 1 && g.aprovado.defeito_qtd === null && g.aprovado.fotos.length === 0, '  as boas: so A×1, sem fotos nem qtd de defeito');
+  ok(/mais 1 ficha/.test(TD.descricaoDoDefeito('x', g.problemas[0].div)) && !/ficha/.test(TD.descricaoDoDefeito('x', TD.montarGrupo(dados, d2).problemas[0].div)),
+    '  a ficha diz que o pacote tem outra — e a unica nao diz nada a mais');
+  ok(J(TD.montarGrupo(dados, d2).problemas[0].dados) === J(Object.assign({}, par.problema, { defeito_qtd: 1 })), '  um produto so com defeito: a mesma ficha que o par montava');
+
   console.log(falhas ? '=== ' + falhas + ' FALHA(S)' : '=== todos passaram');
   process.exit(falhas ? 1 : 0);
 })();

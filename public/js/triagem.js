@@ -729,23 +729,31 @@ async function enviarProblema() {
       if (d.aviso) toast('⚠️ ' + d.aviso, 'warn');   // b823: salvo, mas com pendencia — avisa (como o aprovar)
       avisarFotosPendentes(d, payload.fotos);   // b823
       window.fotosUploadadas = [];
-      var defeitoEtq = dividida ? esc.itens.filter(function (x) { return x.qtd - x.boas > 0; })[0] : null;   // 13/12: a etiqueta e da peca com defeito
-      var etq = {
-        nf: payload.nf_numero || null,
-        sku: (defeitoEtq && defeitoEtq.sku) || payload.produto_sku || null,
-        ean: eanDoSku((defeitoEtq && defeitoEtq.sku) || payload.produto_sku),
-        produto: (defeitoEtq && defeitoEtq.titulo) || payload.produto_titulo || null,
-        defeito: descricao || '(sem descricao)',
-        qtd: dividida ? esc.defeito : defeitoQtd,
-        local: localizacao || null
-      };
+      // 17/12 (Codex A302; o dono: "Uma ficha por produto"): dividida com 2 produtos com defeito = 2 fichas = 2 etiquetas,
+      // cada uma com o SKU e a quantidade DELA (antes era uma so, do 1o SKU, com o total). Uma abre depois da outra.
+      var defeitos = dividida ? esc.itens.filter(function (x) { return x.qtd - x.boas > 0; }) : [null];
+      var etqs = defeitos.map(function (it, i) {
+        return {
+          nf: payload.nf_numero || null,
+          sku: (it && it.sku) || payload.produto_sku || null,
+          ean: eanDoSku((it && it.sku) || payload.produto_sku),
+          produto: (it && it.titulo) || payload.produto_titulo || null,
+          defeito: descricao || '(sem descricao)',
+          qtd: it ? (it.qtd - it.boas) : defeitoQtd,
+          local: localizacao || null,
+          ficha: defeitos.length > 1 ? ((i + 1) + ' de ' + defeitos.length) : null
+        };
+      });
       var fecharELimpar = function () {
         divResultado.classList.remove('show');
         inputCodigo.value = '';
         inputCodigo.focus();
       };
       if (typeof abrirPopupEtiquetaDefeito === 'function') {
-        abrirPopupEtiquetaDefeito(etq, fecharELimpar);
+        var abrirDaVez = function (i) {
+          abrirPopupEtiquetaDefeito(etqs[i], i + 1 < etqs.length ? function () { abrirDaVez(i + 1); } : fecharELimpar);
+        };
+        abrirDaVez(0);
       } else {
         mostrarSucesso('\u26a0\ufe0f Problema reportado!', 'Email enviado pra Diego. Aguarde retorno.');
         limparTelaDepoisDeGravar(2500);

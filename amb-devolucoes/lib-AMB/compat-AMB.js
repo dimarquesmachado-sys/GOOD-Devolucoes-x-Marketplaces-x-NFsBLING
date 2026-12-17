@@ -1311,7 +1311,9 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
     const div = TRIAGEM_DIVIDIDA.dividirItens(d.itens_devolvidos);
     if (!div.ok) return res.status(div.status).json({ ok: false, erro: div.erro });
     if (typeof db.registrarGrupoTriagem !== 'function') return res.status(503).json(SEM_COLUNA);
-    const par = TRIAGEM_DIVIDIDA.montarPar(d, div);
+    // 17/12/2026 (auditoria do Codex A302; o dono: "Uma ficha por produto"): UM registro de problema por produto com defeito
+    const grupo = TRIAGEM_DIVIDIDA.montarGrupo(d, div);
+    const par = { problema: grupo.problemas[0].dados, aprovado: grupo.aprovado };
     const fotos = Array.isArray(d.fotos) ? d.fotos : (Array.isArray(d.problema_fotos) ? d.problema_fotos : []);
     const r = await umaVezPorGrupo(chave, async () => {
       try {
@@ -1319,30 +1321,42 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
         const ja = await db.triagensDoGrupo(chave);
         if (!ja.ok) return TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(ja.erro) ? { status: 503, corpo: SEM_COLUNA } : { status: 502, corpo: { ok: false, erro: ja.erro } };
         if (ja.registros.length) {
-          const p = ja.registros.find((x) => x.status === 'problema') || {}, a = ja.registros.find((x) => x.status === 'aprovado') || {};
-          return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, aprovado: { id: a.id || null } } };
+          const ps = ja.registros.filter((x) => x.status === 'problema'), p = ps[0] || {}, a = ja.registros.find((x) => x.status === 'aprovado') || {};
+          return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, problemas: ps.map((x) => ({ id: x.id })), aprovado: { id: a.id || null } } };
         }
-        // 2. os dois, num insert so
-        const g = await db.registrarGrupoTriagem([
-          Object.assign({}, par.problema, { problema_descricao: TRIAGEM_DIVIDIDA.descricaoDoDefeito(par.problema.problema_descricao, div), problema_fotos: fotos, status: 'problema', funcionario: req.usuario }),
+        // 2. todos (uma ficha por produto com defeito + as boas), num insert so
+        const g = await db.registrarGrupoTriagem(grupo.problemas.map((pr) =>
+          Object.assign({}, pr.dados, { problema_descricao: TRIAGEM_DIVIDIDA.descricaoDoDefeito(pr.dados.problema_descricao, pr.div), problema_fotos: fotos, status: 'problema', funcionario: req.usuario })
+        ).concat([
           Object.assign({}, par.aprovado, { problema_descricao: TRIAGEM_DIVIDIDA.descricaoDasBoas(req.usuario, div, !!d.forcar), status: 'aprovado', funcionario: req.usuario }),
-        ], chave);
+        ]), chave);
         if (!g.ok) return TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(g.erro) ? { status: 503, corpo: SEM_COLUNA } : { status: 502, corpo: { ok: false, erro: g.erro } };
-        let p = g.registros.find((x) => x.status === 'problema'), a = g.registros.find((x) => x.status === 'aprovado');
-        // 3. o resto (valor, link da DANFE, marketplace...), como nas outras rotas — as fotos e a lista ja foram no insert
+        const psGravados = g.registros.filter((x) => x.status === 'problema');
+        let a = g.registros.find((x) => x.status === 'aprovado');
+        // 3. o resto (valor, link da DANFE, marketplace...), como nas outras rotas — as fotos e a lista ja foram no insert.
+        //    Cada ficha com os dados DELA (o SKU do produto dela)
         const semOQueJaFoi = (x) => Object.assign({}, x, { fotos: null, fotos_parcial: null, problema_fotos: null, itens_devolvidos: null });
-        const cp = p ? await completarRegistro({ ok: true, registro: p }, semOQueJaFoi(par.problema)) : null;
+        const ps = [], cps = [];
+        const livres = grupo.problemas.slice();   // cada ficha serve a UM registro (2 linhas com o mesmo SKU e valores diferentes)
+        for (const x of psGravados) {
+          const i = livres.findIndex((gp) => String(gp.dados.produto_sku || '') === String(x.produto_sku || ''));
+          const pr = livres.splice(i >= 0 ? i : 0, 1)[0] || grupo.problemas[0];
+          const c = await completarRegistro({ ok: true, registro: x }, semOQueJaFoi(pr.dados));
+          cps.push(c);
+          ps.push((c && c.registro) || x);
+        }
+        const p = ps[0];
+        const cp = cps.find((c) => c && c.aviso) || cps[0] || null;
         const ca = a ? await completarRegistro({ ok: true, registro: a }, semOQueJaFoi(par.aprovado)) : null;
-        if (cp && cp.registro) p = cp.registro;
         if (ca && ca.registro) a = ca.registro;
-        const pendentes = [].concat((cp && cp.pendentes) || [], (ca && ca.pendentes) || []);
+        const pendentes = [].concat(...cps.map((c) => (c && c.pendentes) || []), (ca && ca.pendentes) || []);
         try { emailAMB.avisarProblema({ ...par.problema, funcionario: req.usuario }); } catch (e) {}
         let canibalizacao = null;
         if (par.problema.produto_sku) {
           const outras = await db.defeitosDoSku(par.problema.produto_sku);
           if (outras.ok && outras.unidades && outras.unidades.length > 1) canibalizacao = { outras_unidades: outras.unidades.length - 1, unidades: outras.unidades };
         }
-        const corpoOk = { ok: true, grupo_triagem: chave, id: p ? p.id : null, registro: p || null, problema: { id: p ? p.id : null }, aprovado: { id: a ? a.id : null }, canibalizacao };
+        const corpoOk = { ok: true, grupo_triagem: chave, id: p ? p.id : null, registro: p || null, problema: { id: p ? p.id : null }, problemas: ps.map((x) => ({ id: x.id, sku: x.produto_sku || null, qtd: x.defeito_qtd || null })), aprovado: { id: a ? a.id : null }, canibalizacao };
         if (pendentes.length) { corpoOk.pendentes = Array.from(new Set(pendentes)); corpoOk.aviso = (cp && cp.aviso) || (ca && ca.aviso); }
         return { status: 200, corpo: corpoOk };
       } catch (e) {
