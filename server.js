@@ -4006,7 +4006,9 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
   if (!chave) return res.status(400).json({ ok: false, erro: 'grupo_triagem ausente ou invalido' });
   const div = TRIAGEM_DIVIDIDA.dividirItens(dados.itens_devolvidos);
   if (!div.ok) return res.status(div.status).json({ ok: false, erro: div.erro });
-  const par = TRIAGEM_DIVIDIDA.montarPar(dados, div);
+  // 17/12/2026 (auditoria do Codex A302; o dono: "Uma ficha por produto"): UM registro de problema por produto com defeito
+  const grupo = TRIAGEM_DIVIDIDA.montarGrupo(dados, div);
+  const par = { problema: grupo.problemas[0].dados, aprovado: grupo.aprovado };
   const shipment = String(dados.shipment_id || dados.nf_chave || dados.magalu_protocolo || '');   // v3.64: o mesmo das outras rotas
 
   const r = await umaVezPorGrupoGood(chave, async () => {
@@ -4018,8 +4020,8 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
       return { status: 500, corpo: { ok: false, erro: ja.error.message } };
     }
     if ((ja.data || []).length) {
-      const p = ja.data.find((x) => x.tipo === 'problema') || {}, a = ja.data.find((x) => x.tipo === 'aprovado') || {};
-      return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, aprovado: { id: a.id || null } } };
+      const ps = ja.data.filter((x) => x.tipo === 'problema'), p = ps[0] || {}, a = ja.data.find((x) => x.tipo === 'aprovado') || {};
+      return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, problemas: ps.map((x) => ({ id: x.id })), aprovado: { id: a.id || null } } };
     }
     // 2. a mesma checagem de duplicata do /problema e do /aprovar (outra triagem deste pacote, nao o irmao)
     if (!dados.forcar) {
@@ -4053,14 +4055,17 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
       funcionario: req.usuario,
       grupo_triagem: chave,
     });
-    const linhaProblema = Object.assign(comum(par.problema), {
-      produto_sku: (await skuAtualGOOD(par.problema.produto_sku)) || null,
-      tipo: 'problema',
-      problema_descricao: TRIAGEM_DIVIDIDA.descricaoDoDefeito((dados.forcar ? '[RE-BIPE] ' : '') + `[Reportado por ${req.usuario}] ${dados.descricao || ''}`, div),
-      problema_fotos: fotos,
-      localizacao: dados.localizacao || null,
-      defeito_qtd: div.qtdDefeito,
-    });
+    const linhasProblema = [];
+    for (const pr of grupo.problemas) {
+      linhasProblema.push(Object.assign(comum(pr.dados), {
+        produto_sku: (await skuAtualGOOD(pr.dados.produto_sku)) || null,
+        tipo: 'problema',
+        problema_descricao: TRIAGEM_DIVIDIDA.descricaoDoDefeito((dados.forcar ? '[RE-BIPE] ' : '') + `[Reportado por ${req.usuario}] ${dados.descricao || ''}`, pr.div),
+        problema_fotos: fotos,
+        localizacao: dados.localizacao || null,
+        defeito_qtd: pr.div.qtdDefeito,
+      }));
+    }
     const linhaAprovado = Object.assign(comum(par.aprovado), {
       produto_sku: (await skuAtualGOOD(par.aprovado.produto_sku)) || null,
       tipo: 'aprovado',
@@ -4068,21 +4073,22 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
       problema_fotos: null,
       nf_itens: null,
     });
-    const { data, error } = await supabase.from('devolucoes').insert([linhaProblema, linhaAprovado]).select();
+    const { data, error } = await supabase.from('devolucoes').insert(linhasProblema.concat([linhaAprovado])).select();
     if (error) {
       if (TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(error)) return { status: 503, corpo: { ok: false, sem_coluna: true, erro: 'a divisao boas/defeito ainda nao esta ligada (falta o SQL do grupo_triagem) — nada foi gravado' } };
       if (error.code === '23505') return { status: 409, corpo: { ok: false, erro: 'duplicata', mensagem: 'Esta devolucao ja foi triada antes' } };
       console.error('[TRIAGEM] Erro Supabase (dividida):', error);
       return { status: 500, corpo: { ok: false, erro: error.message } };
     }
-    const p = (data || []).find((x) => x.tipo === 'problema'), a = (data || []).find((x) => x.tipo === 'aprovado');
-    console.log(`[TRIAGEM] DIVIDIDA por ${req.usuario}: shipment=${shipment} defeito=${div.qtdDefeito} boas=${div.qtdBoas} grupo=${chave}`);
+    const ps = (data || []).filter((x) => x.tipo === 'problema'), p = ps[0], a = (data || []).find((x) => x.tipo === 'aprovado');
+    console.log(`[TRIAGEM] DIVIDIDA por ${req.usuario}: shipment=${shipment} defeito=${div.qtdDefeito} (${ps.length} ficha(s)) boas=${div.qtdBoas} grupo=${chave}`);
     if (mailer && EMAIL_TO && p) {
       enviarEmailProblema(p, fotos, req.usuario).catch((err) => console.error('[EMAIL] Erro:', err.message));
     }
-    if (p) agendarEnriquecimento(p.id, par.problema);
+    // cada ficha com a busca DELA (o SKU do produto dela) — na ordem em que foram montadas
+    ps.forEach((x) => { const pr = grupo.problemas.find((g) => String(g.dados.produto_sku || '') === String(x.produto_sku || '')) || grupo.problemas[0]; agendarEnriquecimento(x.id, pr.dados); });
     if (a) agendarEnriquecimento(a.id, par.aprovado);
-    return { status: 200, corpo: { ok: true, grupo_triagem: chave, id: p ? p.id : null, registro: p || null, problema: { id: p ? p.id : null }, aprovado: { id: a ? a.id : null } } };
+    return { status: 200, corpo: { ok: true, grupo_triagem: chave, id: p ? p.id : null, registro: p || null, problema: { id: p ? p.id : null }, problemas: ps.map((x) => ({ id: x.id, sku: x.produto_sku || null, qtd: x.defeito_qtd || null })), aprovado: { id: a ? a.id : null } } };
    } catch (err) {
     console.error('[TRIAGEM] Erro (dividida):', err);
     return { status: 500, corpo: { ok: false, erro: err.message } };

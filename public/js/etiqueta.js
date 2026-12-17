@@ -388,7 +388,7 @@ function abrirPopupEtiquetaDefeito(etq, aoFechar) {
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;';
   ov.innerHTML =
     '<div style="background:#fff;border-radius:14px;max-width:420px;width:100%;padding:22px;box-shadow:0 10px 40px rgba(0,0,0,0.3);">'
-    + '<div style="font-size:20px;font-weight:800;color:#c62828;text-align:center;">🏷️ Imprimir etiqueta de DEFEITO?</div>'
+    + '<div style="font-size:20px;font-weight:800;color:#c62828;text-align:center;">🏷️ Imprimir etiqueta de DEFEITO?' + (etq.ficha ? ' <span style="font-size:14px;color:#666;">(produto ' + esc(etq.ficha) + ')</span>' : '') + '</div>'
     + '<div style="font-size:13px;color:#666;text-align:center;margin:6px 0 14px;">Cola na caixa pra identificar fácil no estoque.</div>'
     + '<div style="background:#fff5f5;border:2px solid #ef9a9a;border-radius:10px;padding:12px;font-size:13px;line-height:1.5;">'
     + '<b>DEFEITO:</b> ' + esc(etq.defeito) + '<br>'

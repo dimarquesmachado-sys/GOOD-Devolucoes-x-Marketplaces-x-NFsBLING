@@ -8,6 +8,7 @@
 //   - a conexao caiu: o reenvio vai com a MESMA chave (o servidor devolve o que ja gravou);
 //   - 0 boas: o Problema de sempre (/api/triagem/problema), sem chave; todas boas: recusa ANTES da camera;
 //   - dois produtos (A: 2 boas, B: 1 com defeito): cada um com a sua resposta;
+//   - (17/12, A302) dois produtos com defeito: uma etiqueta por produto, uma depois da outra;
 //   - o servidor diz que a divisao nao esta ligada (sem a coluna): avisa, sem os campos; e se a resposta do envio disser
 //     isso, volta pro Problema de sempre;
 //   - a bipagem de OUTRO pacote nao vale: aprovou o pacote A e foi direto no ⚠️ do B — nada de "boas" do A (e o
@@ -209,6 +210,19 @@ const VENDAS = {
         '⚠️ dois produtos: A 2 de 2 boas, B 0 de 1 — cada um com a sua resposta, defeito 1');
       const etq = await page.evaluate(() => window.__etq) || {};
       ok(etq.sku === 'LUM-PEN-07' && etq.ean === EAN_B && etq.qtd === 1, '⚠️ a etiqueta do defeito e a do B, com o EAN do B (nao o do 1o item da NF) — ' + JSON.stringify({ sku: etq.sku, ean: etq.ean, qtd: etq.qtd }));
+      ok(!etq.ficha, '  um produto so com defeito: uma etiqueta, sem "produto 1 de N"');
+
+      // ── 5b. (17/12, Codex A302; o dono: "Uma ficha por produto") A 1 boa de 2, B 0 de 1: DUAS etiquetas, uma por produto ──
+      await buscar('48300000003');
+      await bipar([EAN_A, EAN_A, EAN_B]);
+      await abrirProblema();
+      await boas(0, 1); await boas(1, 0);
+      await page.evaluate(() => { window.__etqs = []; window.abrirPopupEtiquetaDefeito = (etq, depois) => { window.__etqs.push(etq); if (depois) depois(); }; });
+      await enviar('dois com defeito');
+      const etqs = (await page.evaluate(() => window.__etqs)) || [];
+      const vEtq = JSON.stringify(etqs.map((x) => [x.sku, x.ean, x.qtd, x.ficha]));
+      ok(vEtq === JSON.stringify([['ABJ-ESF-01', EAN_A, 1, '1 de 2'], ['LUM-PEN-07', EAN_B, 1, '2 de 2']]),
+        '⚠️ dois produtos com defeito: DUAS etiquetas, uma depois da outra — cada uma com o SKU, o EAN e a quantidade DELA — ' + vEtq);
 
       // ── 6. a divisao nao esta ligada (sem a coluna no banco) ──
       cfg.disponivel = false;
