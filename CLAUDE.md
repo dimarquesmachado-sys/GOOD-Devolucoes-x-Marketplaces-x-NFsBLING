@@ -155,6 +155,16 @@ Este é um ponto frequente de regressão.
   sem estudar os módulos de ritmo e drenagem.
 - Nunca registre tokens, senhas, chaves, cookies ou payloads sensíveis. Rotas admin devem
   manter a proteção existente.
+- **Nenhum segredo sai, nem com autenticação** (17/12/2026 — o dono: "Jamais pode entregar a
+  admin key ou outras senhas"): resposta e log não levam chave, senha nem token, nem um
+  pedaço deles. A rede da saída (`lib/saida-sem-segredo.js`, a mesma dos outros serviços)
+  troca por asteriscos o que escapar, e `test/segredos-nao-saem.test.js` chama toda rota GET
+  e POST pra provar. Token que nasce depois do boot (renovado ou lido do Mover) precisa ser
+  registrado na rede — ver `lib/render-tokens.js` e `lib/token-leitor.js`.
+- **A rede não pode virar oráculo** (Codex, 17/12/2026): quem pede escolhe parte do que volta
+  (o 404 repete o caminho). Na resposta ela só procura VALOR de segredo com 16+ caracteres —
+  nunca começo de chave, nunca senha de usuário — e cobre a chave que a própria requisição
+  trouxe seja ela qual for. A resposta tem que ser a mesma pro palpite certo e pro errado.
 
 ### Banco de dados
 
