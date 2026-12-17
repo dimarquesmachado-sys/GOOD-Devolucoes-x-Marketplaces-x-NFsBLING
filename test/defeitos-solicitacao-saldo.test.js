@@ -141,6 +141,27 @@ function pedir(porta, caminho, corpo, papel) {
       ok(rec.status === 200 && aut.status === 409 && p9061.status === 'recusado' && p9061.estoque_operacao == null, '(PR #673, Codex) a recusa venceu: a autorizacao larga a marca (' + aut.status + ', ' + p9061.status + ', ' + p9061.estoque_operacao + ')');
       const outro = await decidir(9062);
       ok(outro.status === 200, '(PR #673) e a outra decisao da peca passa (' + outro.status + ')');
+      /* (PR #673, Codex) a limpeza da criacao NUNCA apaga um pedido cuja decisao ja comecou: o admin autorizou o pedido novo no
+         meio da conferencia pos-gravacao — ele fica (concluido), e a criacao responde com ele */
+      pecas(215, 1);
+      pg.tabela(T_PED).push({ id: 0, defeito_id: 215, tipo: 'recuperado', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: null });
+      let lDev = 0, lPed = 0;
+      pg.ganchos.interceptar = ({ metodo, tabela, params }) => {
+        if (metodo !== 'GET' || !params || params.get('defeito_id') !== 'eq.215' && !(tabela === T_DEV && params.get('id') === 'eq.215')) return null;
+        if (tabela === T_PED && ++lPed === 1) return { status: 200, corpo: [] };   /* (a conferencia de antes nao ve o pedido 0) */
+        if (tabela === T_DEV && ++lDev === 2) return { atrasoMs: 400 };         /* (a conferencia de depois demora) */
+        return null;
+      };
+      const pCriar = criar(215, 'solicitacao-iiii1');
+      for (let t = 0; t < 40 && peds(215).length < 2; t++) await new Promise((r2) => setTimeout(r2, 10));
+      const novo = peds(215).find((p) => p.id !== 0);
+      const autNovo = await decidir(novo.id);
+      const cri = await pCriar;
+      pg.ganchos.interceptar = null;
+      const pNovo = pg.tabela(T_PED).find((p) => p.id === novo.id);
+      ok(autNovo.status === 200 && pNovo && pNovo.status === 'concluido' && cri.status === 200 && cri.json.decisao_em_andamento === true, '(PR #673, Codex) a limpeza nao apaga o pedido que o admin ja autorizou (' + autNovo.status + ', ' + (pNovo && pNovo.status) + ', criacao ' + cri.status + ')');
+      const velho = await decidir(0);
+      ok(velho.status === 409, '(PR #673) e o pedido de antes, que agora passaria do saldo, nao autoriza (' + velho.status + ')');
       /* sem a coluna: 503 com o SQL */
       pecas(206, 1);
       pg.ganchos.interceptar = ({ params }) => (params && params.get && params.get('solicitacao') != null ? { status: 400, corpo: { code: '42703', message: 'column ' + T_PED + '.solicitacao does not exist' } } : null);
