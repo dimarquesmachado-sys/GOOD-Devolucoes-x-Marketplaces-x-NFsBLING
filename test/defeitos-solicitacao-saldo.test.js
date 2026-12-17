@@ -127,6 +127,22 @@ function pedir(porta, caminho, corpo, papel) {
       const [n1, n2] = await Promise.all([criar(213, 'solicitacao-hhhh1'), criar(213, 'solicitacao-hhhh2')]);
       pg.ganchos.interceptar = null;
       ok([n1.status, n2.status].sort().join(',') === '200,409' && peds(213).length === 1, '(PR #673, Codex) dois envios pela ultima unidade ao mesmo tempo: um 200, um 409 e UM pedido (' + n1.status + ',' + n2.status + ', ' + peds(213).length + ')');
+      /* (PR #673, Codex P1) o admin autoriza o de id maior ANTES da conferencia pos-gravacao dele: a limpeza nao pode apaga-lo */
+      pecas(215, 1);
+      let mexeu = false;
+      pg.ganchos.interceptar = ({ metodo, tabela, params }) => {
+        if (metodo === 'POST' && tabela === T_PED) return { atrasoMs: 150 };
+        if (metodo === 'GET' && tabela === T_PED && !mexeu && peds(215).length === 2 && /estoque_qtd/.test(params.get('select') || '') && params.get('defeito_id')) {
+          mexeu = true;
+          const maior = peds(215).sort((x, y) => y.id - x.id)[0];
+          maior.status = 'autorizado'; maior.estoque_operacao = 'LANCADO x';
+        }
+        return null;
+      };
+      const [s1, s2] = await Promise.all([criar(215, 'solicitacao-iiii1'), criar(215, 'solicitacao-iiii2')]);
+      pg.ganchos.interceptar = null;
+      const maior215 = peds(215).sort((x, y) => y.id - x.id)[0];
+      ok(mexeu && peds(215).length === 2 && maior215.status === 'autorizado' && s1.status === 200 && s2.status === 200, '(PR #673, Codex P1) a limpeza da criacao nao apaga o pedido que um admin ja autorizou (' + s1.status + ',' + s2.status + ', ' + peds(215).length + ', ' + maior215.status + ')');
       /* (PR #673, Codex) outro admin RECUSA no meio da autorizacao: a marca da decisao sai — a peca nao fica travada */
       pecas(214, 1);
       pg.tabela(T_PED).push({ id: 9061, defeito_id: 214, tipo: 'recuperado', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: null });
