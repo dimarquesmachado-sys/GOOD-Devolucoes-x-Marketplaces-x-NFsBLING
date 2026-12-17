@@ -65,7 +65,7 @@ async function montar(chave, pg) {
     let proximo = 1;
     const novoPedido = (qtd, sku) => {
       const id = proximo++;
-      pg.tabela(e.T_DEV).push({ id: 100 + id, tipo: 'problema', status: 'problema', produto_sku: sku || 'SKU-V2', estado_atual: null });
+      pg.tabela(e.T_DEV).push({ id: 100 + id, tipo: 'problema', status: 'problema', produto_sku: sku || 'SKU-V2', defeito_qtd: 10, estado_atual: null });   /* (A289: as unidades da peca) */
       pg.tabela(e.T_PED).push({ id, defeito_id: 100 + id, tipo: 'recuperado', status: 'pendente', sku: sku || 'SKU-V2', quantidade: qtd || 1, estoque_operacao: null });
       return id;
     };

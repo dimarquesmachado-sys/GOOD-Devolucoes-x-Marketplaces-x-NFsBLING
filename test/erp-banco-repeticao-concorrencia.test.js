@@ -98,7 +98,8 @@ async function montar(chave, pg) {
       // 3. Bling confirma, banco recusa fechar a reserva
       {
         const id = novoPedido(); const antes = postsAntes();
-        pg.ganchos.interceptar = ({ metodo, tabela, params }) => (metodo === 'PATCH' && tabela === e.T_PED && /^eq\.LANCANDO /.test(params.get('estoque_operacao') || '') ? { status: 500, corpo: { message: 'canceling statement due to statement timeout', code: '57014' } } : null);
+        // (16/12, A289: a transicao pendente→autorizado tambem filtra pela marca — o fechamento da reserva e o PATCH sem o filtro de status)
+        pg.ganchos.interceptar = ({ metodo, tabela, params }) => (metodo === 'PATCH' && tabela === e.T_PED && /^eq\.LANCANDO /.test(params.get('estoque_operacao') || '') && !params.get('status') ? { status: 500, corpo: { message: 'canceling statement due to statement timeout', code: '57014' } } : null);
         const r = await decidir(id);
         pg.ganchos.interceptar = null;
         const est = (r.json && r.json.pedido && r.json.pedido.estoque_bling) || {};

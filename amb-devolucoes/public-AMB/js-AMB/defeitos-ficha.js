@@ -1682,6 +1682,20 @@
     if (selecionados[id] !== undefined) selecionados[id] = String(v || '').trim();
   };
 
+  // 16/12/2026 (auditoria do Codex A289): cada envio do formulario leva uma IDENTIDADE (`solicitacao`); o reenvio do mesmo
+  // formulario (duplo clique, rede que caiu) manda a mesma e o servidor devolve o MESMO pedido. Ela so troca depois que o
+  // servidor confirmou (ou recusou de vez) — e e por peca.
+  var solicitacoes = {};
+  function solicitacaoDe(chave) {
+    if (!solicitacoes[chave]) {
+      var a = '';
+      try { var b = new Uint8Array(12); (window.crypto || window.msCrypto).getRandomValues(b); for (var i = 0; i < b.length; i++) a += ('0' + b[i].toString(16)).slice(-2); }
+      catch (e) { a = Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); }
+      solicitacoes[chave] = 's' + a.slice(0, 40);
+    }
+    return solicitacoes[chave];
+  }
+  function encerrarSolicitacao(chave) { delete solicitacoes[chave]; }
   window.enviarPedidoBoa = async function (id) {
     var doadores = Object.keys(selecionados).map(function (k) {
       return { defeito_id: k, peca: selecionados[k] };
@@ -1696,6 +1710,7 @@
     var r = await api('/api/defeitos/pedido', {
       method: 'POST',
       body: JSON.stringify({
+        solicitacao: solicitacaoDe('boa:' + id),
         tipo: 'recuperado', defeito_id: id,
         sku: (document.getElementById('boaSku') || {}).value || '',
         titulo: (fichaAberta && fichaAberta.item && fichaAberta.item.titulo) || null,
@@ -1707,7 +1722,8 @@
       }),
     });
     if (!r.ok) { avisoEm('msgBoa', r.erro || 'não consegui enviar'); return; }
-    avisoEm('msgBoa', 'Pedido enviado — o admin vai lançar no estoque.', '#116B4E');
+    encerrarSolicitacao('boa:' + id);
+    avisoEm('msgBoa', r.repetido ? 'Esse pedido já tinha sido enviado — é o mesmo.' : 'Pedido enviado — o admin vai lançar no estoque.', '#116B4E');
     setTimeout(function () { abrirFichaDefeito(id); }, 900);
   };
 
@@ -1717,12 +1733,14 @@
       var r = await api('/api/defeitos/pedido', {
         method: 'POST',
         body: JSON.stringify({
+        solicitacao: solicitacaoDe('descarte:' + id),
         tipo: 'descarte', defeito_id: id, sku: sku, observacao: txt,
         titulo: (fichaAberta && fichaAberta.item && fichaAberta.item.titulo) || null,
         localizacao: (fichaAberta && fichaAberta.item && fichaAberta.item.localizacao) || null,
       }),
       });
       if (!r.ok) { aviso(r.erro || 'não consegui enviar'); return; }
+      encerrarSolicitacao('descarte:' + id);
       abrirFichaDefeito(id);
     });
   };
