@@ -13,7 +13,7 @@ require('./_fonte-fabrica');   // docs/MODULARIZACAO.md: le a fabrica (app-AMB.j
 //     (/api/produto/ean-por-sku/<SKU>, sem o ?ean=1), uma vez por item; o de agora vale JUNTO com o da NF (a caixa antiga
 //     continua valendo); o erro (e a conta dele) so depois da pergunta;
 //   - o Bling com outro EAN (o erro, mostrando o de agora), sem o produto (conclusivo), sem resposta / ok:false / 500 (nao
-//     sei: pergunta de novo no proximo); a grafia do SKU da NF; o SKU repetido pergunta uma vez; achou no 1o, nao pergunta o
+//     sei: pergunta de novo no proximo); a grafia do SKU da NF; o SKU repetido pergunta uma vez; achou no 1o, confere o resto (A307) e o
 //     resto; o item ja todo bipado nao entra; o que nao e codigo de barras (o erro na hora); o bipe enquanto pergunta; outra
 //     triagem no meio.
 //
@@ -30,7 +30,7 @@ const NOVO = '7898680307983', VELHO = '7898680302803';
 const folga = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
 
 const els = {};
-const el = (id) => els[id] || (els[id] = { id, style: {}, value: '', textContent: '', innerHTML: '', disabled: false, focus() {} });
+const el = (id) => els[id] || (els[id] = { id, style: {}, value: '', textContent: '', innerHTML: '', disabled: false, focus() {}, querySelectorAll() { return []; }, remove() {} });
 const sons = [], pedidos = [];
 let responde = () => null;
 const cx = {
@@ -41,6 +41,7 @@ const cx = {
   beepOk: () => sons.push(true), beepErro: () => sons.push(false),
   fetch: async (u) => { pedidos.push(u); const r = await responde(u); if (r instanceof Error) throw r; if (r && r.http500) return { json: async () => ({ ok: false, error: 'Bling 500' }) }; return { json: async () => r }; },
   confirmarAprovar() {}, alert() {},
+  escapeHtml: (t) => String(t == null ? '' : t),   // 17/12 (A307): a pergunta "qual voltou" (o de verdade e o helpers.js)
 };
 vm.createContext(cx);
 vm.runInContext(fs.readFileSync(path.join(RAIZ, 'public', 'js', 'bipagem.js'), 'utf8'), cx);
@@ -101,11 +102,17 @@ const achou = (sku, gtin) => ({ ok: true, encontrado: true, sku, produto: { id: 
   await bipa(NOVO);
   ok(JSON.stringify(pedidos.map((u) => u.split('/').pop())) === JSON.stringify(['10-AE-8F-125mm-g60', 'B-2']) && est().itensEsperados.map((it) => it.eanAgora).join() === '7890000000059,' + NOVO + ',' + NOVO &&
     est().itensEsperados[1].bipados === 1, '  a grafia da NF; o SKU repetido pergunta uma vez; o de agora em todos do SKU');
-  // achou no 1o: nao pergunta o resto
+  // 17/12 (Codex A307): achou no 1o, pergunta o resto mesmo assim (o outro pode ter o MESMO EAN de agora); so ele casou: conta nele
   est = triagem({ sku: 'A-1', ean: '7890000000011' }, { sku: 'B-2', ean: '7890000000028' });
   responde = (u) => (/A-1/.test(u) ? achou('A-1', NOVO) : achou('B-2', '7890000000066'));
   await bipa(NOVO);
-  ok(pedidos.length === 1 && est().itensEsperados[0].bipados === 1, '  achou no 1o: nao pergunta o resto');
+  ok(pedidos.length === 2 && est().itensEsperados[0].bipados === 1 && est().itensEsperados[1].bipados === 0, '  A307: achou no 1o, confere o resto — so o A casou, conta no A');
+  // os dois com o MESMO EAN de agora: nao conta em nenhum, pergunta qual voltou
+  est = triagem({ sku: 'A-1', ean: '7890000000011' }, { sku: 'B-2', ean: '7890000000028' });
+  responde = (u) => (/A-1/.test(u) ? achou('A-1', NOVO) : achou('B-2', NOVO));
+  await bipa(NOVO);
+  ok(pedidos.length === 2 && est().totalBipado === 0 && est().escolhaPendente && est().escolhaPendente.itens.map((x) => x.sku).join() === 'A-1,B-2',
+    '⚠️ A307: os dois com o mesmo EAN de agora — nao conta no 1o, pergunta qual voltou');
   // o item ja todo bipado nao entra; sem nada que falte perguntar: o erro na hora
   est = triagem({ sku: 'A-1', ean: '7890000000011' }, { sku: 'B-2', ean: '7890000000028' });
   est().itensEsperados[0].bipados = 1;

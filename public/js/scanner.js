@@ -369,6 +369,13 @@ async function processarLeituraBipagem(codigo) {
     setTimeout(() => {
       fecharCameraScanner();
     }, 1000);
+  } else if (typeof bipagemEstado !== 'undefined' && bipagemEstado.escolhaPendente) {
+    // 17/12 (Codex A307): o codigo serve pra mais de um produto da nota — a pergunta esta no modal, embaixo da camera
+    status.style.background = 'rgba(245,124,0,0.95)';
+    status.textContent = '⚠️ Esse código serve pra ' + bipagemEstado.escolhaPendente.itens.length + ' produtos — toque no que voltou';
+    setTimeout(() => {
+      fecharCameraScanner();
+    }, 1500);
   } else if (acertou) {
     // Acertou mas ainda falta - libera scanner pra proxima leitura
     status.style.background = 'rgba(46,125,50,0.95)';
