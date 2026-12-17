@@ -576,8 +576,12 @@
           }
         }
         if (!d.ok) return;
+        // 17/12 (Codex A309, revisao do #675): se a fila estava ou fica incompleta, o contador "?" e o total suspenso so o
+        // renderizar() refaz — entao redesenha inteiro (recuperacao e nova falha); o aviso sai/entra junto.
+        const mudouCompleta = ((dados.filas_incompletas || []).length > 0) || ((d.filas_incompletas || []).length > 0);
         dados = d; // mantem o estado global em dia (pra proximas acoes)
-        avisarFilasIncompletas(d);   // 17/12 (Codex A309, revisao do #675): a fila que faltou aqui tambem avisa (e o aviso velho sai)
+        avisarFilasIncompletas(d);
+        if (mudouCompleta) { renderizar(); return; }
 
         // acha o registro atualizado e a funcao de render da secao dele
         const lista = [].concat(d.aprovadas || [], d.problemas || [], d.divergentes || []);

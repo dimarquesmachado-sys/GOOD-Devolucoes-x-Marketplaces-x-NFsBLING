@@ -1659,7 +1659,10 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
           const { data: conc, error: errConc } = await cliente.from(db.tabelas.devolucoes)
             .select('*').eq('status', 'concluido').in('order_id', pedidos);
           if (errConc) throw new Error(errConc.message || String(errConc));
-          const todas = abertas.concat(conc || []);
+          // Codex #675: a triagem guardada (fila que falhou) pode ja ter sido concluida — o registro vivo vence, senao a
+          // mesma caixa conta 2x em anotar() e "1 de 2" vira "todas chegaram".
+          const idsConc = new Set((conc || []).map((d) => d.id));
+          const todas = abertas.filter((d) => !idsConc.has(d.id)).concat(conc || []);
           const devParcial = require('../../lib/devolucao-parcial');
           const anotadas = new Map(devParcial.anotar(todas, devParcial.esperadoDeCapturadas(cap || [])).map((d) => [d.id, d]));
           const trocar = (l) => l.map((d) => anotadas.get(d.id) || d);
