@@ -508,8 +508,7 @@
           throw new Error(d.erro || 'falha');
         }
         dados = d;
-        renderizar();
-        avisarFilasIncompletas(d);
+        renderizar();   // o renderizar() ja atualiza o aviso das filas incompletas
       } catch (err) {
         toast('Erro: ' + err.message, 'err');
       } finally {
@@ -577,6 +576,7 @@
         }
         if (!d.ok) return;
         dados = d; // mantem o estado global em dia (pra proximas acoes)
+        avisarFilasIncompletas(d);   // Codex #675: o aviso acompanha os dados em maos tambem aqui (o card trocado nao passa pelo renderizar)
 
         // acha o registro atualizado e a funcao de render da secao dele
         const lista = [].concat(d.aprovadas || [], d.problemas || [], d.divergentes || []);
@@ -672,7 +672,10 @@
       const totalGeral = dados.aprovadas.length + dados.problemas.length + (dados.divergentes?.length || 0);
       const totalFiltrado = aprovadas.length + problemas.length + divergentes.length;
       const info = document.getElementById('resultadoInfo');
-      if (busca || dataIni || dataFim) {
+      if (Array.isArray(dados.filas_incompletas) && dados.filas_incompletas.length) {
+        // Codex #675 (A309): fila faltando = total suspenso; a soma parcial nao e o total consolidado
+        info.textContent = 'total indisponivel (fila incompleta)' + ((busca || dataIni || dataFim) ? ` — ${totalFiltrado} mostrados` : '');
+      } else if (busca || dataIni || dataFim) {
         info.textContent = `${totalFiltrado} de ${totalGeral} registros`;
       } else {
         info.textContent = `${totalGeral} registros (ultimos 30 dias)`;
@@ -744,6 +747,7 @@
         : '<div class="vazio">Nenhum produto divergente. 🎉</div>';
 
       autoCarregarItens();   // b67 - itens ja abertos, sem clicar
+      avisarFilasIncompletas(dados);   // Codex #675: todo desenho reflete os dados em maos (busca/filtro/refresh tambem)
     }
 
     function limparBusca() {

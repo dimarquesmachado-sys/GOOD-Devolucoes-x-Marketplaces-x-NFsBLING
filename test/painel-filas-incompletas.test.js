@@ -65,7 +65,9 @@ function montar(chaveDados) {
   }
   /* a tela avisa */
   const tela = fs.readFileSync(path.join(__dirname, '..', 'amb-devolucoes', 'public-AMB', 'painel-AMB.html'), 'utf8');
-  ok(/function avisarFilasIncompletas\(d\)/.test(tela) && /renderizar\(\);\s*avisarFilasIncompletas\(d\);/.test(tela), 'o painel mostra o aviso das filas incompletas depois de desenhar');
+  ok(/function avisarFilasIncompletas\(d\)/.test(tela) && /autoCarregarItens\(\);[^\n]*\n\s*avisarFilasIncompletas\(dados\);/.test(tela), 'o painel mostra o aviso das filas incompletas ao fim de todo renderizar()');
+  ok(/dados = d;[^\n]*\n\s*avisarFilasIncompletas\(d\);/.test(tela), 'Codex #675: atualizarUmCard tambem atualiza o aviso');
+  ok(/dados\.filas_incompletas\.length\) \{[^}]*total indisponivel/.test(tela), 'Codex #675: com fila incompleta o resultadoInfo nao mostra a soma parcial como total');
   ok(/SEM DADOS \(a lista abaixo esta vazia por falha, nao por falta de devolucao\)/.test(tela), 'e diz quando a lista vazia e falha');
   console.log(falhas === 0 ? '\n=== TODOS OS CASOS PASSARAM' : '\n=== ' + falhas + ' FALHA(S)');
   process.exit(falhas ? 1 : 0);
