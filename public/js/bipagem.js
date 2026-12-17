@@ -84,6 +84,7 @@ function ativarBipagem() {
   document.getElementById('bipagemContador').style.color = '#2e7d32';
   document.getElementById('bipagemInput').value = '';
   document.getElementById('bipagemErro').style.display = 'none';
+  const qualVelho = document.getElementById('bipagemQual'); if (qualVelho) qualVelho.remove();   // 17/12 (A307): a pergunta de outra triagem
   document.getElementById('bipagemForcar').style.display = 'none';
   document.getElementById('bipagemObservacao').value = '';
   document.getElementById('btnConfirmarAprovar').disabled = true;
@@ -132,7 +133,10 @@ function processarBipagem(codigo, jaNoBling) {
   const cod = String(codigo).trim();
   const codDigitos = cod.replace(/\D/g, '');
   const codUpper = cod.toUpperCase();
-  const itemMatch = bipagemEstado.itensEsperados.find(it => {
+  // 17/12 (auditoria do Codex A307): TODOS os itens que faltam e casam com o codigo — nao o primeiro. Dois produtos da
+  // venda com o mesmo EAN: o bipe nao diz qual voltou, entao a tela PERGUNTA (antes contava sempre o 1o da nota).
+  if (bipagemEstado.escolhaPendente) { beepErro(); mostrarQualProduto(bipagemEstado.escolhaPendente); return; }
+  const candidatos = bipagemEstado.itensEsperados.filter(it => {
     if (it.bipados >= it.quantidade) return false;
     const eanDig = String(it.ean || '').replace(/\D/g, '');
     if (eanDig && codDigitos.length >= 8 && eanDig === codDigitos) return true;
@@ -143,8 +147,64 @@ function processarBipagem(codigo, jaNoBling) {
     if (sku && sku !== '-' && sku === codUpper) return true;
     return false;
   });
+  // um por produto (o mesmo SKU em duas linhas da nota e o mesmo produto: conta no 1o com saldo, como sempre)
+  const porProduto = [];
+  const vistos = new Set();
+  for (const it of candidatos) {
+    const chave = String(it.sku || '').trim().toUpperCase() || ('#' + bipagemEstado.itensEsperados.indexOf(it));
+    if (!vistos.has(chave)) { vistos.add(chave); porProduto.push(it); }
+  }
+  if (porProduto.length > 1) {
+    bipagemEstado.escolhaPendente = { codigo: cod, itens: porProduto };
+    beepErro();
+    mostrarQualProduto(bipagemEstado.escolhaPendente);
+    return;
+  }
+  const itemMatch = porProduto[0] || null;
 
   if (itemMatch) {
+    contarBipe(itemMatch);
+  } else if (!jaNoBling && (pendente = eanTalvezTrocadoNaBipagem(codigo, codDigitos))) {
+    // b818 (V-32): o EAN pode ter sido trocado no Bling depois da venda — pergunta o de agora; o erro (e a conta dele) só depois
+    return pendente;   // a Promise: quem precisa do resultado final (a câmera) espera por ela
+  } else {
+    mostrarBipeErrado(codigo);
+  }
+}
+
+// 17/12 (Codex A307): o codigo serve pra mais de um produto da nota — o estoquista toca no que voltou. Enquanto nao escolhe,
+// o proximo bipe nao conta (repete a pergunta): contar sem saber e o erro que a auditoria achou.
+function mostrarQualProduto(escolha) {
+  const erro = document.getElementById('bipagemErro');
+  let box = document.getElementById('bipagemQual');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'bipagemQual';
+    box.style.cssText = 'margin-top:10px;background:#fff8e1;border:1px solid #ffb300;border-radius:8px;padding:8px 10px;font-size:13px;color:#5d4037;';
+    if (erro && erro.parentNode) erro.parentNode.insertBefore(box, erro); else return;
+  }
+  if (erro) erro.style.display = 'none';
+  box.innerHTML = '<b>Esse código serve pra ' + escolha.itens.length + ' produtos da nota.</b> Qual voltou? <span style="opacity:.8;">(' + escapeHtml(escolha.codigo) + ')</span>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">'
+    + escolha.itens.map(function (it, i) {
+      return '<button type="button" data-qual="' + i + '" style="background:#fff;color:#3e2723;border:1px solid #ffb300;border-radius:6px;padding:5px 8px;font-size:12.5px;font-weight:400;width:auto;cursor:pointer;text-align:left;">'
+        + '<b>' + escapeHtml(it.sku || '-') + '</b> ' + escapeHtml(String(it.titulo || '').slice(0, 40)) + ' <span style="opacity:.7;">(' + it.bipados + '/' + it.quantidade + ')</span></button>';
+    }).join('') + '</div>';
+  box.querySelectorAll('button[data-qual]').forEach(function (b) {
+    b.onclick = function () {
+      const it = escolha.itens[Number(b.getAttribute('data-qual'))];
+      if (bipagemEstado.escolhaPendente !== escolha) return;
+      bipagemEstado.escolhaPendente = null;
+      box.remove();
+      if (it && it.bipados < it.quantidade) contarBipe(it);
+      const inp = document.getElementById('bipagemInput');
+      if (inp) inp.focus();
+    };
+  });
+}
+
+function contarBipe(itemMatch) {
+  {
     // ✅ BIPAGEM CORRETA
     itemMatch.bipados++;
     bipagemEstado.totalBipado++;
@@ -173,10 +233,11 @@ function processarBipagem(codigo, jaNoBling) {
 
     // v3.17.0: atualiza botao parcial (aparece se 1 <= bipado < total)
     atualizarBotaoParcial();
-  } else if (!jaNoBling && (pendente = eanTalvezTrocadoNaBipagem(codigo, codDigitos))) {
-    // b818 (V-32): o EAN pode ter sido trocado no Bling depois da venda — pergunta o de agora; o erro (e a conta dele) só depois
-    return pendente;   // a Promise: quem precisa do resultado final (a câmera) espera por ela
-  } else {
+  }
+}
+
+function mostrarBipeErrado(codigo) {
+  {
     // ❌ BIPAGEM ERRADA
     bipagemEstado.tentativasErro++;
     beepErro();
@@ -233,7 +294,6 @@ function eanTalvezTrocadoNaBipagem(codigo, codDigitos) {
         // sem EAN na resposta pode ser o detalhe do produto que falhou (a rota devolve ok mesmo assim): não marca, pergunta de novo
         if (d.encontrado && !agora) continue;
         for (const it of estado.itensEsperados) if (String(it.sku || '').trim().toUpperCase() === s) { it.eanConferido = true; it.eanAgora = agora || null; }
-        if (agora && agora === codDigitos) break;
       }
     } finally { estado.conferindoEan = null; }
     if (bipagemEstado === estado) processarBipagem(codigo, true);
