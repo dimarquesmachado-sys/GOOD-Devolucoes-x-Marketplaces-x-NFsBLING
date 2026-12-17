@@ -193,6 +193,23 @@ async function subirPostgrest({ tabelas = {}, objetos = {}, fks = {}, colunas = 
         }
       }
     }
+    // indices UNICOS (opcional, 16/12/2026 — A289): ganchos.unicos[tabela] = [ (linha) => chave | null ] — duas linhas com a
+    // mesma chave (nao nula) depois do POST/PATCH = 409 23505, sem gravar nada (como o Postgres)
+    const unicos = (ganchos.unicos && ganchos.unicos[tabela]) || [];
+    if (unicos.length && (req.method === 'POST' || req.method === 'PATCH') && corpoReq) {
+      const depois = req.method === 'POST'
+        ? linhas.concat((Array.isArray(corpoReq) ? corpoReq : [corpoReq]).map((l) => Object.assign({}, l)))
+        : linhas.map((l) => (casa(l) ? Object.assign({}, l, corpoReq) : l));
+      for (const f of unicos) {
+        const vistas = new Set();
+        for (const l of depois) {
+          const k = f(l);
+          if (k == null) continue;
+          if (vistas.has(k)) return responder(409, { code: '23505', message: 'duplicate key value violates unique constraint', details: 'Key (' + k + ') already exists.' });
+          vistas.add(k);
+        }
+      }
+    }
     let resultado;
     if (req.method === 'GET' || req.method === 'HEAD') {
       resultado = linhas.filter(casa);

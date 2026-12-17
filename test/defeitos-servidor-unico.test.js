@@ -179,6 +179,7 @@ function criarBanco() {
     semColuna(tabela, coluna) { colunasAusentes.push({ tabela, coluna }); } };
 }
 
+let contaSolicitacao = 0;
 function criarEmpresa(chave, banco = criarBanco(), opcoes = {}) {
   const ficha = obterEmpresa(chave); const n = nomes(ficha); const rotas = new Map();
   const app = {};
@@ -203,6 +204,8 @@ function criarEmpresa(chave, banco = criarBanco(), opcoes = {}) {
     const handlers = rotas.get(verbo + ' ' + rota);
     assert(handlers, 'rota ausente: ' + verbo + ' ' + rota);
     const req = { params: {}, query: {}, body: {}, ...opts };
+    // (16/12/2026, A289) a tela manda a identidade de cada envio; o teste que nao diz, manda uma nova a cada pedido
+    if (verbo === 'POST' && rota === '/api/defeitos/pedido' && req.body && req.body.solicitacao === undefined) req.body = { ...req.body, solicitacao: 'teste-' + (++contaSolicitacao) + '-' + chave };
     const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
     let indice = 0;
     const next = () => { const fn = handlers[indice++]; return fn && fn(req, res, next); };
@@ -871,7 +874,7 @@ async function main() {
   // acima de 1000 param ANTES de qualquer escrita, na criacao do pedido e na autorizacao; ausente continua 1.
   for (const chave of CHAVES) {
     await caso(chave + ': quantidade invalida ao CRIAR o pedido e 400 sem gravar; ausente vira 1', async () => {
-      const e = criarEmpresa(chave); e.item(1);
+      const e = criarEmpresa(chave); e.item(1, { defeito_qtd: 20 });   // (16/12, A289: os pedidos da peca cabem nas unidades dela)
       // Codex #586: objeto sem toString, lista e booleano tambem sao 400 (antes String(v) estourava fora do try)
       for (const q of [0, -3, 'abc', 'Infinity', 1.5, 1001, '0', '2,5', { toString: null }, [2], true]) {
         const r = await e.pedir('POST', '/api/defeitos/pedido', { body: { tipo: 'descarte', defeito_id: 1, quantidade: q } });
@@ -893,9 +896,10 @@ async function main() {
       }
       assert.equal(e.banco.tabelas[e.n.ped][0].status, 'pendente', 'o pedido continua pendente');
       assert.equal(posts(ch), 0, 'nada foi pro Bling');
-      const r = await e.pedir('POST', '/api/defeitos/pedido/:id/decidir', { params: { id }, papel: 'admin', body: { acao: 'autorizar', sku: 'SKU-BOA', quantidade: '3' } });
+      // (16/12, A289: a peca tem 2 unidades — a autorizacao cabe nelas)
+      const r = await e.pedir('POST', '/api/defeitos/pedido/:id/decidir', { params: { id }, papel: 'admin', body: { acao: 'autorizar', sku: 'SKU-BOA', quantidade: '2' } });
       assert.equal(r.statusCode, 200); assert.equal(posts(ch), 1);
-      assert.equal(ch.filter(c => c.opcoes && c.opcoes.method === 'POST')[0].opcoes.data.quantidade, 3);
+      assert.equal(ch.filter(c => c.opcoes && c.opcoes.method === 'POST')[0].opcoes.data.quantidade, 2);
     });
     await caso(chave + ': pedido antigo com quantidade torta no banco nao movimenta (a guarda vale dentro de entradaNoEstoque)', async () => {
       const ch = []; const e = criarEmpresa(chave, criarBanco(), { deposito: '8100', chamarBling: blingDeEstoque(ch) });
