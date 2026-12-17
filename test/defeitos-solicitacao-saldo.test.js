@@ -121,6 +121,26 @@ function pedir(porta, caminho, corpo, papel) {
       pg.tabela(T_PED).push({ id: 9052, defeito_id: 212, tipo: 'descarte', status: 'pendente', sku: 'SKU-S', quantidade: 3, estoque_operacao: null });
       const q = await decidir(9052);
       ok(q.status === 200, '(PR #673, Codex) recuperacao corrigida de 5 pra 2 numa peca de 5: o descarte das 3 que sobram passa (' + q.status + ')');
+      /* (PR #673, Codex) dois envios DIFERENTES ao mesmo tempo pela ultima unidade (os dois leem o saldo antes de gravar): sobra um */
+      pecas(213, 1);
+      pg.ganchos.interceptar = ({ metodo, tabela }) => (metodo === 'POST' && tabela === T_PED ? { atrasoMs: 150 } : null);
+      const [n1, n2] = await Promise.all([criar(213, 'solicitacao-hhhh1'), criar(213, 'solicitacao-hhhh2')]);
+      pg.ganchos.interceptar = null;
+      ok([n1.status, n2.status].sort().join(',') === '200,409' && peds(213).length === 1, '(PR #673, Codex) dois envios pela ultima unidade ao mesmo tempo: um 200, um 409 e UM pedido (' + n1.status + ',' + n2.status + ', ' + peds(213).length + ')');
+      /* (PR #673, Codex) outro admin RECUSA no meio da autorizacao: a marca da decisao sai — a peca nao fica travada */
+      pecas(214, 1);
+      pg.tabela(T_PED).push({ id: 9061, defeito_id: 214, tipo: 'recuperado', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: null });
+      pg.tabela(T_PED).push({ id: 9062, defeito_id: 214, tipo: 'descarte', status: 'pendente', sku: 'SKU-S', quantidade: 1, estoque_operacao: null });
+      pg.ganchos.interceptar = ({ metodo, tabela }) => (metodo === 'GET' && tabela === T_DEV ? { atrasoMs: 250 } : null);
+      const pAut = decidir(9061);
+      await new Promise((r2) => setTimeout(r2, 80));
+      const rec = await pedir(porta, '/api/defeitos/pedido/9061/decidir', { acao: 'recusar' });
+      const aut = await pAut;
+      pg.ganchos.interceptar = null;
+      const p9061 = pg.tabela(T_PED).find((p) => p.id === 9061);
+      ok(rec.status === 200 && aut.status === 409 && p9061.status === 'recusado' && p9061.estoque_operacao == null, '(PR #673, Codex) a recusa venceu: a autorizacao larga a marca (' + aut.status + ', ' + p9061.status + ', ' + p9061.estoque_operacao + ')');
+      const outro = await decidir(9062);
+      ok(outro.status === 200, '(PR #673) e a outra decisao da peca passa (' + outro.status + ')');
       /* sem a coluna: 503 com o SQL */
       pecas(206, 1);
       pg.ganchos.interceptar = ({ params }) => (params && params.get && params.get('solicitacao') != null ? { status: 400, corpo: { code: '42703', message: 'column ' + T_PED + '.solicitacao does not exist' } } : null);
