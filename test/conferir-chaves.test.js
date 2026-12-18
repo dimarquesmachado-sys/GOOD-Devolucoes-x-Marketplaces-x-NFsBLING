@@ -78,6 +78,20 @@ const servidor = (t) => new Promise((okS) => { const s = http.createServer(t); s
   r = await criar({ env: Object.assign({}, certo, { SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99', AMB_SHOPEE_PROXY_URL: U(shopee) + '/', GOOD_SHOPEE_PROXY_URL: 'http://127.0.0.1:' + shopee.address().port }) }).conferir();
   ok(r.itens.filter((i) => i.variavel === 'SHOPEE_PROXY_KEY').length === 1 && r.resumo === 'TROCAR: SHOPEE_PROXY_KEY — veja "o_que_fazer" de cada uma.', 'o mesmo endereco escrito de tres jeitos e um so');
   visto.outro.length = 0;
+  // so o par que a producao usa: a empresa com endereco E chave proprios nunca manda a chave dela pro endereco de todas
+  r = await criar({ env: Object.assign({}, certo, { AMB_SHOPEE_PROXY_URL: U(outro), AMB_SHOPEE_PROXY_KEY: 'chaveSoDaAmb-00000007' }) }).conferir();
+  ok(r.itens.filter((i) => /SHOPEE_PROXY_KEY$/.test(i.variavel)).length === 2 && de(r, 'SHOPEE_PROXY_KEY').estado === 'ok' && de(r, 'AMB_SHOPEE_PROXY_KEY').estado === 'ok' && visto.outro.length === 1 && r.tudo_certo === true,
+    'cada par no endereco dele (a chave da AMB nao e perguntada ao endereco de todas, onde seria recusada)');
+  visto.outro.length = 0;
+  // a variavel da empresa preenchida SO com espaco e a que a producao escolhe (envDaEmpresa: so '' e ausente): nao cai na de todas
+  r = await criar({ env: Object.assign({}, certo, { AMB_SHOPEE_PROXY_KEY: '   ', MOVER_PEDIDOS_KEY: '  ' }) }).conferir();
+  ok(de(r, 'AMB_SHOPEE_PROXY_KEY').estado === 'tem_espaco' && de(r, 'SHOPEE_PROXY_KEY').estado === 'ok' && de(r, 'MOVER_PEDIDOS_KEY').estado === 'tem_espaco' && r.tudo_certo === false, 'so espaco nao e "sem a variavel"');
+  // as regras vem do produtor (lib/empresas.js); empresa nova entra por la — aqui, uma de mentira
+  r = await criar({ regrasShopee: [{ chave: ['NOVA_SHOPEE_PROXY_KEY', 'SHOPEE_PROXY_KEY'], url: ['NOVA_SHOPEE_PROXY_URL', 'SHOPEE_PROXY_URL'] }], env: Object.assign({}, certo, { NOVA_SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99' }) }).conferir();
+  ok(de(r, 'NOVA_SHOPEE_PROXY_KEY').estado === 'recusada' && !de(r, 'SHOPEE_PROXY_KEY'), 'regras de fora valem');
+  // variavel com cara de chave da Shopee que nenhuma empresa do contrato le: ninguem manda, ninguem confere
+  r = await criar({ env: Object.assign({}, certo, { QUALQUER_SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99' }) }).conferir();
+  ok(!de(r, 'QUALQUER_SHOPEE_PROXY_KEY') && r.tudo_certo === true, 'so o que a producao le');
 
   // ── 3) NAO SEI nao e "recusada" ──
   modo = 'deploy';
@@ -107,6 +121,9 @@ const servidor = (t) => new Promise((okS) => { const s = http.createServer(t); s
   // ── 5) nada configurado: diz, nao inventa "ok" ──
   r = await criar({ env: { PATH: '/x' } }).conferir();
   ok(r.itens.length === 2 && r.itens.every((i) => i.estado === 'nao_configurada'), 'sem as variaveis: nao configurada (as duas)');
+  ok(r.tudo_certo === false && r.resumo === 'Nao configurada (nao conferida): MOVER_PEDIDOS_KEY, SHOPEE_PROXY_KEY.', 'Codex #679: nada configurado nao e "tudo batendo": ' + r.resumo);
+  r = await criar({ env: Object.assign({}, certo, { MOVER_PEDIDOS_URL: 'http://exemplo.com' }) }).conferir();
+  ok(r.tudo_certo === false && de(r, 'SHOPEE_PROXY_KEY').estado === 'ok' && r.resumo === 'Nao configurada (nao conferida): MOVER_PEDIDOS_KEY.', 'uma ok e outra sem endereco valido: nao e tudo certo');
 
   for (const s of [mover, shopee, outro]) { if (s.closeAllConnections) s.closeAllConnections(); s.close(); }
 
