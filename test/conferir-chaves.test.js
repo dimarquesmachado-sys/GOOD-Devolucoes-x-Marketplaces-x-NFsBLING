@@ -89,6 +89,9 @@ const servidor = (t) => new Promise((okS) => { const s = http.createServer(t); s
   // as regras vem do produtor (lib/empresas.js); empresa nova entra por la — aqui, uma de mentira
   r = await criar({ regrasShopee: [{ chave: ['NOVA_SHOPEE_PROXY_KEY', 'SHOPEE_PROXY_KEY'], url: ['NOVA_SHOPEE_PROXY_URL', 'SHOPEE_PROXY_URL'] }], env: Object.assign({}, certo, { NOVA_SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99' }) }).conferir();
   ok(de(r, 'NOVA_SHOPEE_PROXY_KEY').estado === 'recusada' && !de(r, 'SHOPEE_PROXY_KEY'), 'regras de fora valem');
+  // so a chave da empresa: quem le SO a de todas (lib/shopee-proxy.js) esta desligado — fica dito, uma vez
+  r = await criar({ env: { MOVER_PEDIDOS_URL: U(mover), MOVER_PEDIDOS_KEY: MOVER_ADMIN, SHOPEE_PROXY_URL: U(shopee), AMB_SHOPEE_PROXY_KEY: SH_INTERNA } }).conferir();
+  ok(de(r, 'AMB_SHOPEE_PROXY_KEY').estado === 'ok' && r.itens.filter((i) => i.variavel === 'SHOPEE_PROXY_KEY' && i.estado === 'nao_configurada').length === 1 && r.tudo_certo === false && r.resumo === 'Nao configurada (nao conferida): SHOPEE_PROXY_KEY.', 'peca sem chave nenhuma nao some atras da chave de outra');
   // variavel com cara de chave da Shopee que nenhuma empresa do contrato le: ninguem manda, ninguem confere
   r = await criar({ env: Object.assign({}, certo, { QUALQUER_SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99' }) }).conferir();
   ok(!de(r, 'QUALQUER_SHOPEE_PROXY_KEY') && r.tudo_certo === true, 'so o que a producao le');
