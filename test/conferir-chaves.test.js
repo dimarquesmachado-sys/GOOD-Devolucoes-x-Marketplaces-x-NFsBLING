@@ -10,7 +10,7 @@
 // demora e rede fora sao "nao consegui conferir" — nunca "recusada"; a chave nao segue redirecionamento nem sai na
 // resposta; e a rota so abre pro admin.
 const http = require('http');
-const { criar, origemValida } = require('../lib/conferir-chaves');
+const { criar: criarDeVerdade, origemValida } = require('../lib/conferir-chaves');
 const { subir } = require('./_boot-real');
 const { subirPostgrest } = require('./_postgrest-falso');
 
@@ -44,6 +44,38 @@ const servidor = (t) => new Promise((okS) => { const s = http.createServer(t); s
   });
   outro = await servidor((req, res) => { visto.outro.push(req.url); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true,"bate_internal":true}'); });
   const U = (s) => 'http://127.0.0.1:' + s.address().port;
+  /* o porteiro e a leitura de token do Mover (Mover-Pedidos › bling-ritmo.js e interno-token.js), com as MESMAS respostas de la:
+     ?k= 400; sem a chave la 503; chave errada 404 { error:'not found' } / 401 { ok:false }; chave certa sem conta / sem
+     empresa-integracao 400 { ok:false } */
+  const RITMO = 'ritmoDoMover-0000004', LEITURA = 'leituraDoMover-000005';
+  const visto2 = []; let modo2 = 'normal';
+  const J = (res, st, o) => { res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  const dedicado = await servidor((req, res) => {
+    const u = new URL(req.url, 'http://x'); visto2.push(req.method + ' ' + req.url);
+    if (modo2 === 'deploy') { res.writeHead(502); return res.end('Bad Gateway'); }
+    if (modo2 === 'outro-servico') return J(res, 400, { erro: 'pedido ruim' });
+    if (u.searchParams.get('k')) return J(res, 400, { ok: false, erro: 'credencial na URL nao e aceita' });
+    if (u.pathname.indexOf('/bling-ritmo/') === 0) {
+      if (modo2 === 'sem-chave-la') return J(res, 503, { ok: false, erro: 'porteiro desligado' });
+      if (req.headers['x-ritmo-key'] !== RITMO) return J(res, 404, { error: 'not found', path: u.pathname });
+      if (!u.searchParams.get('conta')) return J(res, 400, { ok: false, erro: 'conta fora do contrato' });
+      return J(res, 200, { ok: true });
+    }
+    if (u.pathname.indexOf('/interno/token/') === 0) {
+      if (modo2 === 'sem-chave-la') return J(res, 503, { ok: false, erro: 'rota desligada' });
+      if (req.headers['x-token-leitura'] !== LEITURA) return J(res, 401, { ok: false, erro: 'chave de leitura invalida' });
+      if (!/^\/interno\/token\/[^/]+\/[^/]+$/.test(u.pathname)) return J(res, 400, { ok: false, erro: 'use GET /interno/token/:empresa/:integracao' });
+      return J(res, 200, { ok: true, access: 'TOKEN-VIVO-QUE-NAO-PODE-SER-LIDO' });
+    }
+    res.writeHead(404); res.end('not found');
+  });
+  /* os casos 1 a 5 sao os do Mover (ADMIN_KEY) e da Shopee: neles o porteiro esta configurado e batendo (num servidor a parte, pra
+     nao entrar na conta do que o Mover de mentira viu) e o item dele sai da lista; a leitura de token nao e obrigatoria. As duas
+     chaves dedicadas tem os casos delas (5b). */
+  const criar = (o) => {
+    const c = criarDeVerdade(Object.assign({ leituraObrigatoria: () => false }, o, { env: Object.assign({ BLING_RITMO_URL: U(dedicado), BLING_RITMO_KEY: RITMO }, o.env) }));
+    return { conferir: async () => { const r = await c.conferir(); r.itens = r.itens.filter((i) => i.variavel !== 'BLING_RITMO_KEY'); return r; } };
+  };
   const de = (r, v) => r.itens.find((i) => i.variavel === v);
   const semChave = (r) => { const t = JSON.stringify(r); return [MOVER_ADMIN, SH_INTERNA, SH_ADMIN, 'chaveVelhaQueVazou-99'].every((v) => !t.includes(v)); };
 
@@ -119,7 +151,49 @@ const servidor = (t) => new Promise((okS) => { const s = http.createServer(t); s
   r = await criar({ env: Object.assign({}, certo, { MOVER_PEDIDOS_URL: 'http://exemplo.com' }) }).conferir();
   ok(r.tudo_certo === false && de(r, 'SHOPEE_PROXY_KEY').estado === 'ok' && r.resumo === 'Nao configurada (nao conferida): MOVER_PEDIDOS_KEY.', 'uma ok e outra sem endereco valido: nao e tudo certo');
 
-  for (const s of [mover, shopee, outro]) { if (s.closeAllConnections) s.closeAllConnections(); s.close(); }
+  // ── 5b) as duas chaves DEDICADAS que este servico guarda do Mover: BLING_RITMO_KEY e ADMIN_TOKEN_LEITURA_KEY ──
+  const d = (r, v) => r.itens.filter((i) => i.variavel === v);
+  const base = { BLING_RITMO_URL: U(dedicado) + '/', BLING_RITMO_KEY: RITMO, MOVER_PEDIDOS_URL: U(dedicado), ADMIN_TOKEN_LEITURA_KEY: LEITURA };
+  const dois = async (env, extra) => { const r = await criarDeVerdade(Object.assign({ env, leituraObrigatoria: () => false }, extra || {})).conferir(); return { r, ri: d(r, 'BLING_RITMO_KEY')[0], le: d(r, 'ADMIN_TOKEN_LEITURA_KEY')[0] }; };
+  visto2.length = 0;
+  let x = await dois(base);
+  ok(x.ri.estado === 'ok' && x.le.estado === 'ok' && d(x.r, 'BLING_RITMO_KEY').length === 1 && d(x.r, 'ADMIN_TOKEN_LEITURA_KEY').length === 1, 'BLING_RITMO_KEY e ADMIN_TOKEN_LEITURA_KEY iguais as do Mover: ok');
+  ok(visto2.slice().sort().join() === 'GET /bling-ritmo/estado,GET /interno/token/conferencia', 'uma leitura de cada, chave so no header: sem conta (nao pede vez) e sem empresa/integracao (nenhum token e lido): ' + visto2.join());
+  ok(!JSON.stringify(x.r).includes(RITMO) && !JSON.stringify(x.r).includes(LEITURA) && !JSON.stringify(x.r).includes('TOKEN-VIVO'), 'a resposta nao leva chave nem token');
+  x = await dois(Object.assign({}, base, { BLING_RITMO_KEY: 'chaveVelhaQueVazou-99', ADMIN_TOKEN_LEITURA_KEY: 'chaveVelhaQueVazou-98' }));
+  ok(x.ri.estado === 'recusada' && /cole em BLING_RITMO_KEY neste servico/.test(x.ri.o_que_fazer) && x.le.estado === 'recusada' && /cole em ADMIN_TOKEN_LEITURA_KEY neste servico/.test(x.le.o_que_fazer)
+    && /TROCAR: .*BLING_RITMO_KEY, ADMIN_TOKEN_LEITURA_KEY/.test(x.r.resumo) && x.r.tudo_certo === false && !JSON.stringify(x.r).includes('chaveVelhaQueVazou'), 'chaves velhas: recusadas, com de onde copiar e onde colar');
+  modo2 = 'sem-chave-la';
+  x = await dois(base);
+  ok(x.ri.estado === 'recusada' && /esta SEM a BLING_RITMO_KEY/.test(x.ri.o_que_fazer) && x.le.estado === 'recusada' && /esta SEM a ADMIN_TOKEN_LEITURA_KEY/.test(x.le.o_que_fazer), 'o Mover sem a chave: fica dito que e LA');
+  for (const m of ['deploy', 'outro-servico']) {
+    modo2 = m;
+    x = await dois(base);
+    ok(x.ri.estado === 'nao_consegui_conferir' && x.le.estado === 'nao_consegui_conferir' && !/TROCAR/.test(x.r.resumo) && /Nao troque nada/.test(x.ri.o_que_fazer), m + ': nao sei nao e "recusada" nem "ok"');
+  }
+  modo2 = 'normal';
+  const antes2 = visto2.length;
+  x = await dois(Object.assign({}, base, { BLING_RITMO_KEY: RITMO + ' ', ADMIN_TOKEN_LEITURA_KEY: '   ' }));
+  ok(x.ri.estado === 'tem_espaco' && x.le.estado === 'tem_espaco' && visto2.length === antes2 && x.r.tudo_certo === false, 'espaco nas pontas (ou so espaco): tem_espaco, e nem pergunta');
+  // sem as variaveis: o porteiro desligado fica dito; a leitura so e falta quando ha eixo de token em `remoto`
+  x = await dois({ MOVER_PEDIDOS_URL: U(dedicado) });
+  ok(x.ri.estado === 'nao_configurada' && !x.le && /Nao configurada \(nao conferida\): .*BLING_RITMO_KEY/.test(x.r.resumo) && visto2.length === antes2, 'sem BLING_RITMO_*: nao configurada; sem a de leitura e sem eixo remoto: nao entra');
+  x = await dois({ BLING_RITMO_URL: U(dedicado) });
+  ok(x.ri.estado === 'nao_configurada', 'endereco do porteiro sem a chave: nao configurada');
+  x = await dois({ MOVER_PEDIDOS_URL: U(dedicado) }, { leituraObrigatoria: () => true });
+  ok(x.le && x.le.estado === 'nao_configurada' && /eixo de token em `remoto`/.test(x.le.o_que_fazer) && x.r.tudo_certo === false, 'sem a de leitura e COM eixo remoto: nao configurada (nenhuma chamada do eixo sai)');
+  x = await dois({ BLING_RITMO_URL: 'http://exemplo.com', BLING_RITMO_KEY: RITMO, MOVER_PEDIDOS_URL: 'http://exemplo.com', ADMIN_TOKEN_LEITURA_KEY: LEITURA });
+  ok(x.ri.estado === 'nao_configurada' && x.le.estado === 'nao_configurada' && visto2.length === antes2, 'endereco sem https: nem pergunta');
+  // a leitura sem MOVER_PEDIDOS_URL vai pro endereco de sempre, como em lib/token-leitor.js (aqui, um fetch de mentira ve pra onde foi)
+  let foi = '';
+  x = await dois({ ADMIN_TOKEN_LEITURA_KEY: LEITURA }, { fetch: async (u, o2) => { foi = u + ' ' + Object.keys((o2 && o2.headers) || {}).join(); return { status: 400, text: async () => '{"ok":false,"erro":"use GET"}' }; } });
+  ok(x.le.estado === 'ok' && foi === 'https://mover-pedidos-aguardando-x-atendido.onrender.com/interno/token/conferencia x-token-leitura', 'sem MOVER_PEDIDOS_URL: o endereco de sempre, chave no header: ' + foi);
+  modo = 'redireciona-nao'; visto.outro.length = 0;
+  x = await dois(base, { fetch: async (u, o2) => { if (o2.redirect !== 'manual') visto.outro.push('seguiu'); return { status: 302, text: async () => '' }; } });
+  ok(x.ri.estado === 'nao_consegui_conferir' && x.le.estado === 'nao_consegui_conferir' && visto.outro.length === 0, 'a chave nao segue redirecionamento');
+  modo = 'normal';
+
+  for (const s of [mover, shopee, outro, dedicado]) { if (s.closeAllConnections) s.closeAllConnections(); s.close(); }
 
   // ── 6) a rota, no server.js de verdade: so o admin abre, e a resposta e a da peca ──
   const pg = await subirPostgrest({ tabelas: {} });
