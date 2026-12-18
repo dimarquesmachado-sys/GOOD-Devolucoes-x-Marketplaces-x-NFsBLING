@@ -48,16 +48,15 @@ const servidor = (t) => new Promise((okS) => { const s = http.createServer(t); s
   const semChave = (r) => { const t = JSON.stringify(r); return [MOVER_ADMIN, SH_INTERNA, SH_ADMIN, 'chaveVelhaQueVazou-99'].every((v) => !t.includes(v)); };
 
   // ── 1) cada variavel no estado certo ──
-  let r = await criar({ env: { MOVER_PEDIDOS_URL: U(mover) + '/', MOVER_PEDIDOS_KEY: MOVER_ADMIN, SHOPEE_PROXY_URL: U(shopee), SHOPEE_PROXY_KEY: SH_INTERNA,
-    AMB_SHOPEE_PROXY_KEY: SH_ADMIN, GIRASSOL_SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99', SHOPEE_PROXY_KEY_ANTIGA: 'naoEntra-777777', SHOPEE_LOJA_KEY: 'good' } }).conferir();
+  let r = await criar({ env: { MOVER_PEDIDOS_URL: U(mover) + '/', MOVER_PEDIDOS_KEY: MOVER_ADMIN, SHOPEE_PROXY_URL: U(shopee), SHOPEE_PROXY_KEY: SH_ADMIN,
+    AMB_SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99', AMB_SHOPEE_PROXY_URL: U(outro), SHOPEE_PROXY_KEY_ANTIGA: 'naoEntra-777777', SHOPEE_LOJA_KEY: 'good' } }).conferir();
   ok(de(r, 'MOVER_PEDIDOS_KEY').estado === 'ok', 'MOVER_PEDIDOS_KEY igual a ADMIN_KEY do Mover: ok');
-  ok(de(r, 'SHOPEE_PROXY_KEY').estado === 'ok', 'SHOPEE_PROXY_KEY igual a INTERNAL_KEY da Shopee: ok');
-  ok(de(r, 'AMB_SHOPEE_PROXY_KEY').estado === 'recusada' && /igual a ADMIN_KEY de la, mas .* so aceitam a INTERNAL_KEY/.test(de(r, 'AMB_SHOPEE_PROXY_KEY').o_que_fazer), 'igual a ADMIN_KEY da Shopee NAO serve aqui (as rotas de devolucao so aceitam a INTERNAL_KEY)');
-  ok(de(r, 'GIRASSOL_SHOPEE_PROXY_KEY').estado === 'recusada' && /INTERNAL_KEY do servico 127\.0\.0\.1 .* cole em GIRASSOL_SHOPEE_PROXY_KEY neste servico \(good-devolucoes/.test(de(r, 'GIRASSOL_SHOPEE_PROXY_KEY').o_que_fazer), 'chave velha: recusada, dizendo de onde copiar e onde colar');
-  ok(r.itens.length === 4 && !de(r, 'SHOPEE_PROXY_KEY_ANTIGA') && !de(r, 'SHOPEE_LOJA_KEY'), 'so entra variavel que TERMINA em SHOPEE_PROXY_KEY');
-  ok(r.ok === true && r.tudo_certo === false && r.resumo === 'TROCAR: AMB_SHOPEE_PROXY_KEY, GIRASSOL_SHOPEE_PROXY_KEY — veja "o_que_fazer" de cada uma.', 'o resumo diz o que trocar, pelo nome: ' + r.resumo);
+  ok(de(r, 'SHOPEE_PROXY_KEY').estado === 'recusada' && /igual a ADMIN_KEY de la, mas .* so aceitam a INTERNAL_KEY/.test(de(r, 'SHOPEE_PROXY_KEY').o_que_fazer), 'igual a ADMIN_KEY da Shopee NAO serve aqui (as rotas de devolucao so aceitam a INTERNAL_KEY)');
+  ok(/INTERNAL_KEY do servico 127\.0\.0\.1 .* cole em SHOPEE_PROXY_KEY neste servico \(good-devolucoes/.test(de(r, 'SHOPEE_PROXY_KEY').o_que_fazer), 'recusada: diz de onde copiar e onde colar');
+  ok(r.itens.length === 2 && !de(r, 'AMB_SHOPEE_PROXY_KEY') && !de(r, 'SHOPEE_PROXY_KEY_ANTIGA') && !de(r, 'SHOPEE_LOJA_KEY') && visto.outro.length === 0, 'Codex #679: chave com prefixo de empresa NAO e conferida nem recebe chamada — nenhum cliente da Shopee a le');
+  ok(r.ok === true && r.tudo_certo === false && r.resumo === 'TROCAR: SHOPEE_PROXY_KEY — veja "o_que_fazer" de cada uma.', 'o resumo diz o que trocar, pelo nome: ' + r.resumo);
   ok(semChave(r) && r.itens.every((i) => Object.keys(i).sort().join() === 'destino,estado,o_que_fazer,servico,variavel,variavel_la'), 'a resposta so tem nomes e texto — nenhum valor de chave');
-  ok(visto.mover.join() === 'GET /diagnostico/fluxos' && visto.shopee.length === 3 && visto.shopee.every((x) => x === 'GET /interno/ping'), 'so as rotas baratas de leitura, e a chave do Mover so no header (nada na URL)');
+  ok(visto.mover.join() === 'GET /diagnostico/fluxos' && visto.shopee.length === 1 &&visto.shopee.every((x) => x === 'GET /interno/ping'), 'so as rotas baratas de leitura, e a chave do Mover so no header (nada na URL)');
   ok(Array.isArray(r.daqui_nao_da_pra_ver) && r.daqui_nao_da_pra_ver.some((t) => /diagnostico\/chaves/.test(t)), 'o que mora no outro servico fica dito, nao conferido');
 
   // ── 2) tudo certo / chave do Mover errada ──
@@ -72,26 +71,18 @@ const servidor = (t) => new Promise((okS) => { const s = http.createServer(t); s
   r = await criar({ env: Object.assign({}, certo, { MOVER_PEDIDOS_KEY: ' ' + MOVER_ADMIN, SHOPEE_PROXY_KEY: SH_INTERNA + '\n' }) }).conferir();
   ok(de(r, 'MOVER_PEDIDOS_KEY').estado === 'tem_espaco' && de(r, 'SHOPEE_PROXY_KEY').estado === 'tem_espaco' && r.tudo_certo === false && r.resumo.indexOf('TROCAR: MOVER_PEDIDOS_KEY, SHOPEE_PROXY_KEY') === 0 && semChave(r), 'valor com espaco nas pontas: tem_espaco, e entra no TROCAR');
   ok(visto.mover.length === antesM && visto.shopee.length === antesS, 'com espaco nas pontas nem pergunta ao destino');
-  // endereco e chave sao escolhidos SEPARADOS por quem usa: cada chave contra cada endereco
-  r = await criar({ env: Object.assign({}, certo, { AMB_SHOPEE_PROXY_URL: U(outro) + '/outra' }) }).conferir();
-  ok(r.itens.filter((i) => i.variavel === 'SHOPEE_PROXY_KEY').length === 2 && visto.outro.length === 1 && /^\/outra\/interno\/ping/.test(visto.outro[0]), 'a chave de todas tambem e conferida no endereco proprio de uma empresa');
-  r = await criar({ env: Object.assign({}, certo, { SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99', AMB_SHOPEE_PROXY_URL: U(shopee) + '/', GOOD_SHOPEE_PROXY_URL: 'http://127.0.0.1:' + shopee.address().port }) }).conferir();
-  ok(r.itens.filter((i) => i.variavel === 'SHOPEE_PROXY_KEY').length === 1 && r.resumo === 'TROCAR: SHOPEE_PROXY_KEY — veja "o_que_fazer" de cada uma.', 'o mesmo endereco escrito de tres jeitos e um so');
-  visto.outro.length = 0;
-  // so o par que a producao usa: a empresa com endereco E chave proprios nunca manda a chave dela pro endereco de todas
-  r = await criar({ env: Object.assign({}, certo, { AMB_SHOPEE_PROXY_URL: U(outro), AMB_SHOPEE_PROXY_KEY: 'chaveSoDaAmb-00000007' }) }).conferir();
-  ok(r.itens.filter((i) => /SHOPEE_PROXY_KEY$/.test(i.variavel)).length === 2 && de(r, 'SHOPEE_PROXY_KEY').estado === 'ok' && de(r, 'AMB_SHOPEE_PROXY_KEY').estado === 'ok' && visto.outro.length === 1 && r.tudo_certo === true,
-    'cada par no endereco dele (a chave da AMB nao e perguntada ao endereco de todas, onde seria recusada)');
-  visto.outro.length = 0;
-  // a variavel da empresa preenchida SO com espaco e a que a producao escolhe (envDaEmpresa: so '' e ausente): nao cai na de todas
-  r = await criar({ env: Object.assign({}, certo, { AMB_SHOPEE_PROXY_KEY: '   ', MOVER_PEDIDOS_KEY: '  ' }) }).conferir();
-  ok(de(r, 'AMB_SHOPEE_PROXY_KEY').estado === 'tem_espaco' && de(r, 'SHOPEE_PROXY_KEY').estado === 'ok' && de(r, 'MOVER_PEDIDOS_KEY').estado === 'tem_espaco' && r.tudo_certo === false, 'so espaco nao e "sem a variavel"');
+  // Codex #679: chave/endereco com prefixo de empresa (valido, velho ou so com espaco) nao e usado por cliente nenhum da Shopee:
+  // nao e conferido, nao manda TROCAR, e o segredo de todas nao vai pra endereco que a producao nao usa
+  r = await criar({ env: Object.assign({}, certo, { AMB_SHOPEE_PROXY_URL: U(outro), AMB_SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99', GOOD_SHOPEE_PROXY_KEY: '   ', GOOD_SHOPEE_PROXY_URL: U(outro) + '/outra' }) }).conferir();
+  ok(r.itens.length === 2 && !de(r, 'AMB_SHOPEE_PROXY_KEY') && !de(r, 'GOOD_SHOPEE_PROXY_KEY') && visto.outro.length === 0 && r.tudo_certo === true && /estao batendo/.test(r.resumo), 'prefixo de empresa nao entra: nem confere, nem manda a chave la');
+  r = await criar({ env: Object.assign({}, certo, { MOVER_PEDIDOS_KEY: '  ' }) }).conferir();
+  ok(de(r, 'MOVER_PEDIDOS_KEY').estado === 'tem_espaco' && de(r, 'SHOPEE_PROXY_KEY').estado === 'ok' && r.tudo_certo === false, 'so espaco nao e "sem a variavel"');
   // as regras vem do produtor (lib/empresas.js); empresa nova entra por la — aqui, uma de mentira
   r = await criar({ regrasShopee: [{ chave: ['NOVA_SHOPEE_PROXY_KEY', 'SHOPEE_PROXY_KEY'], url: ['NOVA_SHOPEE_PROXY_URL', 'SHOPEE_PROXY_URL'] }], env: Object.assign({}, certo, { NOVA_SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99' }) }).conferir();
   ok(de(r, 'NOVA_SHOPEE_PROXY_KEY').estado === 'recusada' && !de(r, 'SHOPEE_PROXY_KEY'), 'regras de fora valem');
-  // so a chave da empresa: quem le SO a de todas (lib/shopee-proxy.js) esta desligado — fica dito, uma vez
+  // so a chave com prefixo: quem le SO a de todas (lib/shopee-proxy.js, shopee-AMB.js) esta desligado — fica dito
   r = await criar({ env: { MOVER_PEDIDOS_URL: U(mover), MOVER_PEDIDOS_KEY: MOVER_ADMIN, SHOPEE_PROXY_URL: U(shopee), AMB_SHOPEE_PROXY_KEY: SH_INTERNA } }).conferir();
-  ok(de(r, 'AMB_SHOPEE_PROXY_KEY').estado === 'ok' && r.itens.filter((i) => i.variavel === 'SHOPEE_PROXY_KEY' && i.estado === 'nao_configurada').length === 1 && r.tudo_certo === false && r.resumo === 'Nao configurada (nao conferida): SHOPEE_PROXY_KEY.', 'peca sem chave nenhuma nao some atras da chave de outra');
+  ok(!de(r, 'AMB_SHOPEE_PROXY_KEY') && de(r, 'SHOPEE_PROXY_KEY').estado === 'nao_configurada' && r.tudo_certo === false && r.resumo === 'Nao configurada (nao conferida): SHOPEE_PROXY_KEY.', 'sem a chave de todas a Shopee esta desligada, mesmo havendo chave com prefixo');
   // variavel com cara de chave da Shopee que nenhuma empresa do contrato le: ninguem manda, ninguem confere
   r = await criar({ env: Object.assign({}, certo, { QUALQUER_SHOPEE_PROXY_KEY: 'chaveVelhaQueVazou-99' }) }).conferir();
   ok(!de(r, 'QUALQUER_SHOPEE_PROXY_KEY') && r.tudo_certo === true, 'so o que a producao le');
