@@ -107,6 +107,7 @@ const servidor = (t) => new Promise((okS) => { const s = http.createServer(t); s
   // ── 5) nada configurado: diz, nao inventa "ok" ──
   r = await criar({ env: { PATH: '/x' } }).conferir();
   ok(r.itens.length === 2 && r.itens.every((i) => i.estado === 'nao_configurada'), 'sem as variaveis: nao configurada (as duas)');
+  ok(r.tudo_certo === false && /NAO CONFIGURADA/.test(r.resumo) && !/estao batendo/.test(r.resumo) && !/TROCAR/.test(r.resumo), 'nada configurado nao e "tudo certo": o resumo diz que nada foi conferido');
 
   for (const s of [mover, shopee, outro]) { if (s.closeAllConnections) s.closeAllConnections(); s.close(); }
 
