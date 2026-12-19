@@ -76,23 +76,53 @@ const LIB_AMB = path.join(RAIZ, 'amb-devolucoes', 'lib-AMB');
 // A regra do dono desde 17/08: "peça nova = código ÚNICO em /lib com a
 // empresa como PARÂMETRO". Se aparecer um par novo (X.js na lib e X-AMB.js
 // na AMB) que não está na lista de dívida conhecida, é regressão.
+//
+// 18/12/2026 (auditoria do Codex, A339) — a lista de "divida conhecida" tinha VINTE nomes, mas so DOIS pares ainda existem
+// (bling e ml). Os outros 18 eram tolerancia velha: recriar `lib/shopee.js` ao lado de `lib-AMB/shopee-AMB.js` (ou qualquer
+// copia ja unificada) passava pelo filtro em silencio. Agora a lista e o INVENTARIO de hoje, cada par com o porque, e o teste
+// cobra os dois lados: par novo fora da lista = copia nova; par da lista que sumiu = a tolerancia sai junto.
 {
-  const DIVIDA_CONHECIDA = new Set([
-    'bling', 'ml', 'ml-returns', 'magalu', 'nf-nomes', 'nf-pessoa',
-    'render-tokens', 'supabase', 'auth', 'compat',
-    'rotas-admin', 'identificar', 'admin-helpers', 'shopee', 'triagem',
-    'espreita', 'recados', 'checkout', 'nf-devolucao', 'utils',
-  ]);
-  const naLib = new Set(fs.readdirSync(LIB).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3)));
-  const novasCopias = [];
-  for (const f of fs.readdirSync(LIB_AMB)) {
-    if (!f.endsWith('.js')) continue;
-    const base = f.replace(/-AMB\.js$/, '').replace(/\.js$/, '');
-    if (naLib.has(base) && !DIVIDA_CONHECIDA.has(base)) novasCopias.push(base);
+  const PARES_TOLERADOS = {
+    bling: 'DIVIDA: o cliente do Bling ainda e copia (lib/bling.js x lib-AMB/bling-AMB.js) — a ultima que sobrou '
+      + '(docs/ESTADO-MULTILOJA.md); sai desta lista quando for unificado',
+    ml: 'ADAPTADOR, nao copia: lib/ml.js so embrulha a peca unica lib-AMB/ml-AMB.js (b702)',
+  };
+  // a regra, separada dos arquivos: os nomes de /lib e de lib-AMB entram, os pares problematicos saem
+  function conferirPares(arquivosLib, arquivosLibAmb, tolerados) {
+    const naLib = new Set(arquivosLib.filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3)));
+    const pares = new Set();
+    for (const f of arquivosLibAmb) {
+      if (!f.endsWith('.js')) continue;
+      const base = f.replace(/-AMB\.js$/, '').replace(/\.js$/, '');
+      if (naLib.has(base)) pares.add(base);
+    }
+    return {
+      novas: [...pares].filter((b) => !Object.prototype.hasOwnProperty.call(tolerados, b)),
+      sumiram: Object.keys(tolerados).filter((b) => !pares.has(b)),
+    };
   }
-  ok(novasCopias.length === 0,
+
+  const hoje = conferirPares(fs.readdirSync(LIB), fs.readdirSync(LIB_AMB), PARES_TOLERADOS);
+  ok(hoje.novas.length === 0,
      'nenhuma copia NOVA entre GOOD e AMB'
-     + (novasCopias.length ? ' (peca nova deve nascer em /lib: ' + novasCopias.join(', ') + ')' : ''));
+     + (hoje.novas.length ? ' (peca nova deve nascer em /lib: ' + hoje.novas.join(', ') + ')' : ''));
+  ok(hoje.sumiram.length === 0,
+     '⚠️ toda tolerancia da lista ainda corresponde a um par de verdade'
+     + (hoje.sumiram.length ? ' (o par ' + hoje.sumiram.join(', ') + ' sumiu — tire da lista, senao uma copia nova com esse nome passa calada)' : ''));
+  // o adaptador tolerado continua sendo adaptador: importa a peca unica e nao a reescreve
+  const mlGood = fs.readFileSync(path.join(LIB, 'ml.js'), 'utf8');
+  ok(/require\('\.\.\/amb-devolucoes\/lib-AMB\/ml-AMB'\)/.test(mlGood) && mlGood.split('\n').length < 120,
+     '  lib/ml.js segue ADAPTADOR (importa a peca unica e e pequeno) — virou copia de novo? entao sai da tolerancia');
+
+  // a regra, com as listas simuladas (o caso do Codex): recriar a copia da Shopee e rejeitado; o adaptador historico passa
+  const libSim = ['bling.js', 'ml.js', 'shopee.js', 'empresas.js'];
+  const ambSim = ['bling-AMB.js', 'ml-AMB.js', 'shopee-AMB.js', 'app.js'];
+  const sim = conferirPares(libSim, ambSim, PARES_TOLERADOS);
+  ok(sim.novas.length === 1 && sim.novas[0] === 'shopee',
+     '⚠️ recriar lib/shopee.js ao lado de shopee-AMB.js e REJEITADO (antes passava pela tolerancia velha)');
+  ok(!sim.novas.includes('ml') && !sim.novas.includes('bling'), '  e os pares do inventario (o adaptador e a divida) passam');
+  ok(conferirPares(['ml.js'], ['ml-AMB.js'], PARES_TOLERADOS).sumiram.join() === 'bling',
+     '  e o par da lista que deixou de existir e cobrado');
 }
 
 // ── b241.1: UNIFICAR NAO PODE PERDER FUNCIONALIDADE ─────────────────
