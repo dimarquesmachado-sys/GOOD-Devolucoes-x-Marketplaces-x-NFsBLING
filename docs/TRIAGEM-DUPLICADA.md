@@ -103,6 +103,9 @@ triagem:
 - o reenvio com a mesma chave (a resposta se perdeu) devolve o que já está
   gravado — não é "triada antes", e não grava de novo;
 - o relatório conta os dois como uma devolução (`lib/rotas-relatorios.js`).
+- na entrega em várias caixas ("CAIXA 1/2"), os registros do grupo são **uma**
+  caixa: os cartões levam o mesmo número e só a segunda caixa física completa
+  a entrega (`lib/devolucao-parcial.js` — auditoria do Codex, A301).
 
 ## Empresa nova
 

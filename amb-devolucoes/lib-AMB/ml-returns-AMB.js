@@ -669,6 +669,20 @@ function numerosDasRetiradas(ops) {
   return achados;
 }
 const REVISAO_FILA = new Set();
+/* 19/12 (auditoria do Codex, A327) — "atualizar a lista durante a consulta repete a leitura de uma retirada ja resolvida".
+   A fila tira a reclamacao ANTES de buscar; o resultado so entra em REVISAO_CD no fim. Uma leitura da lista nesse meio
+   (a espreita passa aqui a cada poucos minutos, o bipe tambem) nao via a reclamacao nem na fila nem com resposta — e a
+   punha DE NOVO: a mesma revisao era buscada duas vezes, gastando a cota do Full (baixissima) e atrasando as seguintes.
+   REVISAO_EM_CURSO guarda a reclamacao do inicio da busca ate o resultado ser publicado — inclusive quando a busca falha
+   (o finally). Com isso uma reclamacao esta na fila, OU em busca, OU com resposta: quem sai da fila nunca tem resposta
+   valida esperando (so esta fila grava em REVISAO_CD). Os tres vivem dentro da fabrica: sao POR EMPRESA. */
+const REVISAO_EM_CURSO = new Set();
+/* a resposta guardada ainda vale? A passageira (429, 5xx, excecao — b785) ~30 min; a conclusiva, 24 h */
+function revisaoVale(r) {
+  if (!r) return false;
+  const passageira = r.erro || (r.linha_do_tempo && r.linha_do_tempo.tentar_de_novo);
+  return (Date.now() - r.em) < (passageira ? 30 * 60e3 : 24 * 3600e3);
+}
 const PAUSA_APOS_429_MS = Number((cfg && cfg.pausaApos429Ms) != null ? cfg.pausaApos429Ms : 5000);   // b785 (o teste usa 0)
 let REVISAO_RODANDO = false;
 async function processarRevisoesCD() {
@@ -678,6 +692,7 @@ async function processarRevisoesCD() {
     while (REVISAO_FILA.size) {
       const id = REVISAO_FILA.values().next().value;
       REVISAO_FILA.delete(id);
+      REVISAO_EM_CURSO.add(id);
       try {
         const rr = await ((p) => ml.chamarML(p))('/post-purchase/v2/claims/' + id + '/returns');
         const retId = rr && rr.ok && rr.data && rr.data.id;
@@ -747,6 +762,7 @@ async function processarRevisoesCD() {
         }
         REVISAO_CD.set(id, reg);
       } catch (e) { REVISAO_CD.set(id, { erro: true, em: Date.now() }); }
+      finally { REVISAO_EM_CURSO.delete(id); }   // (A327) so sai daqui com o resultado ja publicado (ok, erro ou excecao)
       // b785: depois de um 429 o ML pediu calma — a proxima consulta espera mais (a rajada do boot e o que provocou o 429)
       const ultimo = REVISAO_CD.get(id);
       const levouLimite = ultimo && ultimo.linha_do_tempo && (Number(ultimo.linha_do_tempo.operacoes_http) === 429 || Number(ultimo.linha_do_tempo.anuncio_http) === 429);
@@ -757,9 +773,8 @@ async function processarRevisoesCD() {
 function revisaoCD(claimId) {
   const id = String(claimId || ''); if (!id) return null;
   const r = REVISAO_CD.get(id);
-  const passageira = r && (r.erro || (r.linha_do_tempo && r.linha_do_tempo.tentar_de_novo));   // b785: 429/5xx/excecao → ~30 min
-  const valida = r && (Date.now() - r.em) < (passageira ? 30 * 60e3 : 24 * 3600e3);
-  if (!valida && !REVISAO_FILA.has(id)) { REVISAO_FILA.add(id); setTimeout(processarRevisoesCD, 0); }
+  // b785: 429/5xx/excecao → ~30 min (revisaoVale). (A327) a que esta SENDO buscada agora nao volta pra fila
+  if (!revisaoVale(r) && !REVISAO_FILA.has(id) && !REVISAO_EM_CURSO.has(id)) { REVISAO_FILA.add(id); setTimeout(processarRevisoesCD, 0); }
   return r || null;
 }
 function segueVindoPeloRetiro(d) {
