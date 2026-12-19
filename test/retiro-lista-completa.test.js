@@ -30,12 +30,16 @@ const dia = (n) => new Date(Date.now() - n * 864e5).toISOString();
 const chamadas = [];
 // b785: a fila da revisao do CD e UMA consulta por vez, com pausa — medido aqui (inicio de cada /reviews e quantas em voo)
 const inicioDasRevisoes = []; let revisoesEmVoo = 0, maxRevisoesEmVoo = 0;
+// 19/12 (auditoria do Codex, A327): a SEGUNDA LEITURA da lista cai, de proposito, NO MEIO da revisao de F (556) — chamada
+// daqui de dentro, sem relogio: nao depende da velocidade da maquina. Antes do conserto, F voltava pra fila e era buscada 2x.
+let segundaLeitura = null, leuDuranteF = 0;
 const ml = {
   userId: () => '1',
   chamarML: async (url) => {
     chamadas.push(url);
     if (/\/reviews$/.test(url)) {
       inicioDasRevisoes.push({ ret: (url.match(/returns\/(\d+)\/reviews/) || [])[1], t: Date.now() }); revisoesEmVoo++; maxRevisoesEmVoo = Math.max(maxRevisoesEmVoo, revisoesEmVoo);
+      if (/\/556\/reviews$/.test(url) && segundaLeitura && !leuDuranteF) { leuDuranteF++; segundaLeitura(); }
       await new Promise((ok2) => setTimeout(ok2, 15));
       revisoesEmVoo--;
     }
@@ -114,6 +118,7 @@ const ml = {
   const mod = require(path.join(__dirname, '..', 'amb-devolucoes', 'lib-AMB', 'ml-returns-AMB.js'));
   const r = mod.criar({ clienteMl: ml, ml: { janelaDias: 120 }, PREFIXO_ENV: 'AMB_', pausaApos429Ms: 1600 });   // em producao 5 s
   await r.construirIndice();
+  segundaLeitura = () => r.resumoEspreita();
   r.resumoEspreita();   // dispara a consulta da revisao do CD (fila, uma por vez, com pausa)
   let lista = [];
   for (let t = 0; t < 40; t++) {
@@ -134,6 +139,7 @@ const ml = {
   const normais = intervalos.filter((x) => x.ret !== '555').map((x) => x.ms);
   const depoisDo429 = (intervalos.find((x) => x.ret === '555') || {}).ms;
   ok(inicioDasRevisoes.length === 7 && maxRevisoesEmVoo === 1, '⚠️ a revisao do CD e consultada UMA por vez (' + inicioDasRevisoes.length + ' consultas, no maximo ' + maxRevisoesEmVoo + ' em voo)');
+  ok(leuDuranteF === 1, '  (A327) a segunda leitura da lista aconteceu DURANTE a revisao de F');
   ok(normais.length >= 5 && Math.min(...normais) >= 650 && Math.max(...normais) < 1500, '  com pausa entre uma e outra (' + Math.min(...normais) + '–' + Math.max(...normais) + ' ms; a pausa e 700)');
   ok(depoisDo429 == null || depoisDo429 >= 1550, '⚠️ b785: depois de um 429 a fila espera MAIS antes da proxima consulta (' + depoisDo429 + ' ms; o teste configura 1600, producao 5 s)');
   ok(depoisDo429 != null, '  (a devolucao do 429 nao foi a ultima da fila — o intervalo depois dela foi medido)');
@@ -204,8 +210,54 @@ const ml = {
       '⚠️ b785: a peca do 429 foi consultada de novo depois de ~30 min e ganhou a data (' + JSON.stringify(E2 && E2.linha_do_tempo) + ')');
     ok(conta('INVE') === antes.E + 1, '  a 429 consultou as operacoes de novo (1 vez)');
     ok(conta('INVA') === antes.A && conta('INVG') === antes.G && conta('INVF') === antes.F,
-      '  as conclusivas (ok, 400, sem retirada) NAO foram consultadas de novo em 31 min (A ' + antes.A + '→' + conta('INVA') + ', G ' + antes.G + '→' + conta('INVG') + ')');
+      '  as conclusivas (ok, 400, sem retirada) NAO foram consultadas de novo em 31 min (A ' + antes.A + '→' + conta('INVA') + ', G ' + antes.G + '→' + conta('INVG') + ', F ' + antes.F + '→' + conta('INVF') + ')');
+    // A327: a leitura que caiu no meio da revisao de F nao a pos de novo na fila — do comeco ao fim, F foi buscada UMA vez
+    await new Promise((ok2) => setTimeout(ok2, 900));   // (a fila teria tempo de buscar de novo: a pausa entre consultas e 700 ms)
+    const revisoesDeF = inicioDasRevisoes.filter((x) => x.ret === '556').length;
+    ok(revisoesDeF === 1 && conta('INVF') === 1,
+      '⚠️ A327: F — lida de novo DURANTE a propria revisao — foi buscada UMA vez (revisoes ' + revisoesDeF + ', operacoes do Full ' + conta('INVF') + ')');
+    ok(inicioDasRevisoes.filter((x) => x.ret === '555').length === 2, '  a passageira (E, 429) foi refeita uma vez (' + inicioDasRevisoes.filter((x) => x.ret === '555').length + ' revisoes)');
+    ok(maxRevisoesEmVoo === 1, '  e o maximo de revisoes ao mesmo tempo continua UM (' + maxRevisoesEmVoo + ')');
   } finally { Date.now = agoraReal; }
+
+  // ── A327, o caminho da FALHA: a busca que ESTOURA tambem segura a reclamacao ate publicar o erro ──
+  // Outra empresa (outra instancia da fabrica: a fila e POR EMPRESA), uma reclamacao so. A consulta da revisao (so a fila
+  // a faz) le a lista de novo, duas vezes, e depois estoura. Antes: a reclamacao voltava pra fila durante a busca e era
+  // consultada de novo logo depois da falha. Agora: uma consulta; o erro vale ~30 min; passados 31, UMA nova tentativa.
+  {
+    let nRev = 0, r2 = null, falhar = true;
+    const ml2 = { userId: () => '2', chamarML: async (url) => {
+      if (url.includes('/claims/search')) {
+        if (!/status=closed/.test(url)) return { ok: true, data: { data: [] } };
+        return { ok: true, data: { data: [{ id: 71, resource: 'order', resource_id: PED_A, status: 'closed', stage: 'claim', date_created: dia(50) }] } };
+      }
+      if (/\/post-purchase\/v1\/returns\/551\/reviews$/.test(url)) {
+        nRev++;
+        if (falhar) { r2.resumoEspreita(); r2.resumoEspreita(); throw new Error('rede caiu'); }
+        return { ok: true, data: { reviews: [{ resource_reviews: [{ product_destination: 'buyer', product_condition: 'saleable' }] }] } };
+      }
+      return ml.chamarML(url);
+    } };
+    r2 = mod.criar({ clienteMl: ml2, ml: { janelaDias: 120 }, PREFIXO_ENV: 'GIRASSOL_', pausaApos429Ms: 0 });
+    await r2.construirIndice();
+    const antesR1 = inicioDasRevisoes.length;
+    r2.resumoEspreita();
+    await new Promise((ok2) => setTimeout(ok2, 1000));
+    ok(nRev === 1, '⚠️ A327 (falha): a busca que estourou — com a lista lida 2x no meio — foi feita UMA vez (' + nRev + ')');
+    r2.resumoEspreita();
+    await new Promise((ok2) => setTimeout(ok2, 900));
+    ok(nRev === 1, '  o erro vale ~30 min: ler a lista de novo logo depois nao busca outra vez (' + nRev + ')');
+    falhar = false;
+    const real = Date.now; Date.now = () => real() + 31 * 60e3;
+    try {
+      r2.resumoEspreita();
+      await new Promise((ok2) => setTimeout(ok2, 1000));
+      r2.resumoEspreita();
+      await new Promise((ok2) => setTimeout(ok2, 900));
+      ok(nRev === 2, '  passados 31 min, UMA nova tentativa — e a resposta que veio vale: nao busca de novo (' + nRev + ')');
+    } finally { Date.now = real; }
+    ok(inicioDasRevisoes.length === antesR1 && maxRevisoesEmVoo === 1, '  e a fila da outra empresa nao foi mexida por esta (' + (inicioDasRevisoes.length - antesR1) + ' revisoes a mais)');
+  }
 
   console.log('');
   console.log(falhas === 0 ? '=== todos passaram' : '=== ' + falhas + ' FALHA(S)');
