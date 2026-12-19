@@ -1035,7 +1035,8 @@ app.get('/api/admin/reconferir-vinculo', requerAdmin, async (req, res) => {
       const chaveVenda = String(reg.nf_chave || '').replace(/\D/g, '');
       if (chaveVenda.length !== 44) { resultados.push({ id, resultado: 'card sem a chave da NF de venda — nao da pra provar; nada muda', nf_devolucao: reg.nf_devolucao_numero }); continue; }
       // Codex #499: a fila do card — na GOOD fica em `tipo` (o card aberto tem status 'pendente'); na fabrica, no status
-      const reabrir = pedida || (TRIAGEM_NO_TIPO && FILAS.includes(String(reg.tipo || '')) ? String(reg.tipo) : 'aprovado');
+      // (A303) na fabrica, o concluido guarda a fila de origem no `tipo` (o de antes de 19/12 nao guarda: 'aprovado', como era)
+      const reabrir = pedida || (FILAS.includes(String(reg.tipo || '')) ? String(reg.tipo) : 'aprovado');
       await sleep(400);
       const p = await provarDevolucaoDaVenda(reg.nf_devolucao_id_bling, chaveVenda, Math.min(Date.now() + 20000, limiteLote));
       const base = { id, nf_venda: reg.nf_numero || null, cliente: reg.buyer_nome || null, nf_devolucao: reg.nf_devolucao_numero, status: reg.status };
@@ -1045,10 +1046,17 @@ app.get('/api/admin/reconferir-vinculo', requerAdmin, async (req, res) => {
       if (!aplicar) { resultados.push(Object.assign(base, { resultado: 'VINCULO ERRADO — a devolucao ' + reg.nf_devolucao_numero + ' e de outra venda (' + (cliDev || '?') + '); com confirmar=1, desfaz e reabre em ' + reabrir })); continue; }
       const reabre = TRIAGEM_NO_TIPO
         ? { nf_devolucao_id_bling: null, nf_devolucao_numero: null, tipo: reabrir, status: 'pendente', data_concluido: null }
-        : { nf_devolucao_id_bling: null, nf_devolucao_numero: null, status: reabrir, data_concluido: null };
+        // (A303) de volta a fila, a fila volta a morar no `status`: o `tipo` que guardava a fila do concluido vira o generico
+        // (senao o card reaberto em outra fila continuava lido como a antiga)
+        : Object.assign({ nf_devolucao_id_bling: null, nf_devolucao_numero: null, status: reabrir, data_concluido: null }, FILAS.includes(String(reg.tipo || '')) ? { tipo: 'devolucao' } : {});
       // Codex #499: so desfaz se o vinculo AINDA e o que foi conferido (outro pedido pode ter corrigido no meio)
-      const { data: mudou, error } = await supabase.from(TAB).update(reabre).eq('id', id)
-        .eq('nf_devolucao_id_bling', String(reg.nf_devolucao_id_bling)).select('id');
+      let desfaz = supabase.from(TAB).update(reabre).eq('id', id)
+        .eq('nf_devolucao_id_bling', String(reg.nf_devolucao_id_bling));
+      // (A303, Codex #685) e, quando esta gravacao troca o `tipo` (a fila guardada volta ao generico), so se o tipo AINDA e o
+      // que foi lido: a peca que ganhou destino no meio (o ciclo de defeitos troca o tipo pra 'recuperado'/'descartado') nao
+      // perde o destino por causa da reabertura
+      if ('tipo' in reabre && !TRIAGEM_NO_TIPO) desfaz = desfaz.eq('tipo', String(reg.tipo));
+      const { data: mudou, error } = await desfaz.select('id');
       if (error) { resultados.push(Object.assign(base, { resultado: 'VINCULO ERRADO, mas falhou ao desfazer: ' + error.message })); continue; }
       if (!Array.isArray(mudou) || mudou.length === 0) { resultados.push(Object.assign(base, { resultado: 'o vinculo do card MUDOU enquanto eu conferia — nada desfeito; confira de novo' })); continue; }
       console.log(`[RECONFERIR-VINCULO] ${id}: devolucao ${reg.nf_devolucao_numero} era de outra venda (${cliDev || '?'}) — vinculo DESFEITO, card reaberto em ${reabrir}`);
@@ -2180,21 +2188,51 @@ app.put('/api/admin/registrar-devolucao-gerada/:id', requerAdmin, async (req, re
 });
 
 // API: marcar como concluido
+// 19/12 (auditoria do Codex, A303) - CONCLUIR NAO APAGA O QUE A TRIAGEM VIU.
+// "Concluir na AMB e Girassol faz o defeito desaparecer da consulta e do indicador." Na fabrica (AMB, Girassol e as
+// proximas) a fila do card — aprovado / problema / divergente, o DESFECHO FISICO — mora no `status`, com `tipo` generico
+// ('devolucao'). Concluir trocava o `status` e a condicao se perdia: o defeito concluido saia do mapa de Defeitos (que
+// procura `tipo = problema` concluido, como na GOOD) e o relatorio deixava de conta-lo como problema. Na GOOD a fila ja
+// mora no `tipo` e concluir so mexe no `status`.
+// Agora, na fabrica, concluir GUARDA a fila no `tipo` na mesma gravacao: conclusao administrativa (`status`) e condicao
+// fisica (`tipo`) ficam separadas, igual a GOOD — o dono, 19/12: "Igual à GOOD". So quando o `tipo` ainda e o generico
+// (um 'defeito_estoque', 'recuperado'... nao e tocado) e a fila e uma das tres; a gravacao so vale se o card AINDA esta
+// na fila E com o tipo que foram lidos (mudou no meio = 409, nada gravado).
+// (Codex #685) O TIPO TAMBEM: autorizar a recuperacao ou o descarte da peca (lib/defeitos-ciclo.js) troca o `tipo` pra
+// 'recuperado'/'descartado' e deixa o `status` como estava. Conferindo so o `status`, a conclusao que leu antes e gravou
+// depois passava por cima: a peca voltava a ser "problema", o destino dado a ela se desfazia e ela reaparecia como
+// guardada em defeito. O tipo vazio (nulo) e conferido como vazio.
+const FILAS_DO_CARD = ['aprovado', 'problema', 'divergente'];
 app.put('/api/admin/concluir/:id', requerAdmin, async (req, res) => {
   if (!supabase) {
     return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
   }
   try {
-    const { error } = await supabase
+    let fila = null, tipoLido = null;
+    if (!TRIAGEM_NO_TIPO) {
+      const { data: lidos, error: errLer } = await supabase.from(TAB).select('id, tipo, status').eq('id', req.params.id).limit(1);
+      if (errLer) return res.status(500).json({ ok: false, erro: errLer.message });
+      const reg = (lidos || [])[0] || null;
+      if (reg && FILAS_DO_CARD.includes(String(reg.status || '')) && (!reg.tipo || reg.tipo === 'devolucao')) { fila = String(reg.status); tipoLido = reg.tipo; }
+    }
+    let gravar = supabase
       .from(TAB)
-      .update({
+      .update(Object.assign({
         status: 'concluido',
         data_concluido: new Date().toISOString(),
-      })
+      }, fila ? { tipo: fila } : {}))
       .eq('id', req.params.id);
+    if (fila) {
+      gravar = gravar.eq('status', fila);
+      gravar = tipoLido == null ? gravar.is('tipo', null) : gravar.eq('tipo', tipoLido);
+    }
+    const { data: gravados, error } = await gravar.select('id');
 
     if (error) {
       return res.status(500).json({ ok: false, erro: error.message });
+    }
+    if (fila && !(Array.isArray(gravados) && gravados.length)) {
+      return res.status(409).json({ ok: false, erro: 'o card mudou enquanto eu concluia (de fila, ou a peca ganhou destino) — atualize a tela e conclua de novo (nada foi gravado)' });
     }
     return res.json({ ok: true });
   } catch (err) {

@@ -58,7 +58,12 @@ async function sobe(extra, dados) {
   ok(amb.chamadas.some((c) => c[0] === 'lt' && c[1] === 'criado_em'), 'AMB: data_fim em criado_em');
   ok(!amb.chamadas.some((c) => ['order', 'gte', 'lt'].includes(c[0]) && c[1] === 'created_at'), 'AMB: nada ordenado/filtrado em created_at');
   ok(amb.chamadas.some((c) => c[0] === 'or' && /status\.eq\.problema/.test(c[1])), 'AMB: filtro de desfecho olha o status');
-  ok(r.cards.totalAprovado === 1 && r.cards.totalProblema === 1, 'AMB: cards contam aprovado/problema pelo status');
+  // 19/12 (A303): com o filtro de desfecho, o relatorio filtra de novo DEPOIS de traduzir o tipo (a consulta de "problema"
+  // traz junto os concluidos de antes, e o banco de mentira daqui devolve tudo) — os cards das duas filas sao os do periodo
+  // SEM o filtro
+  ok(r.cards.totalAprovado === 0 && r.cards.totalProblema === 1, 'AMB: com tipo=problema, so problema (o filtro vale sobre o tipo ja traduzido)');
+  const rTodos = await pega(amb.porta, '/api/admin/relatorios/devolucoes?data_inicio=2026-10-01&data_fim=2026-10-31');
+  ok(rTodos.cards.totalAprovado === 1 && rTodos.cards.totalProblema === 1, 'AMB: cards contam aprovado/problema pelo status');
   ok(r.rankingProblemas.length === 1 && r.rankingProblemas[0].qtde_problema === 2, 'AMB: ranking de problemas enxerga o status');
   amb.srv.close();
 

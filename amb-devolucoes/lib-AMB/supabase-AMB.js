@@ -51,8 +51,12 @@ function linhaNoVocabularioDaGood(x) {
   return ({
       ...x,
       created_at: x.criado_em,
-      // na AMB o `tipo` e sempre 'devolucao' e o desfecho mora no status;
-      // na GOOD o tipo E o desfecho. Aqui a gente entrega como a GOOD.
+      // na AMB o `tipo` e 'devolucao' enquanto o card esta na fila, e o desfecho
+      // mora no status; na GOOD o tipo E o desfecho. Aqui a gente entrega como a GOOD.
+      // 19/12 (A303): ao CONCLUIR, a fabrica guarda a fila no `tipo` (rotas-admin,
+      // /api/admin/concluir) — o concluido novo ja chega aqui com o desfecho no tipo.
+      // O concluido de ANTES ficou generico: so o RELATORIO le a prova dele
+      // (lib/rotas-relatorios.js › desfechoDoConcluido — decisao do dono).
       tipo: x.tipo && x.tipo !== 'devolucao' ? x.tipo : (x.status || 'aprovado'),
       status_original: x.status,
       // b166.2 (Codex): a tela agora le o campo `funcionario` direto (vem no
@@ -606,6 +610,8 @@ async function listarDefeitos({ busca } = {}) {
       // `tipo=problema` concluido (o estoquista reportou problema e a
       // triagem fechou) — os mesmos dois que a GOOD usa em `ATIVOS`
       // (lib/defeitos-ciclo.js:363).
+      // 19/12 (A303): e so agora o `tipo=problema` concluido EXISTE aqui — a rota de concluir passou a guardar a fila
+      // no `tipo` (antes, o problema concluido ficava `tipo='devolucao'` e nunca casava com este filtro).
       .or('tipo.eq.defeito_estoque,and(tipo.eq.problema,status.eq.concluido)')
       // b278.4 (Codex): o `tipo` cobre o caso NOVO (o codigo atualiza a
       // linha de origem). O caso ANTIGO nao — ali o estado terminal vive
@@ -977,7 +983,8 @@ async function defeitosDoSku(sku) {
     const r = await dbc.from(T.devolucoes)
       .select('id, produto_sku, localizacao, defeito_qtd, problema_descricao, criado_em')
       .eq('produto_sku', String(sku))
-      .or('tipo.eq.defeito_estoque,status.eq.problema')
+      // 19/12 (A303): o problema ja CONCLUIDO continua guardado em defeito (a conclusao guarda a fila no `tipo`)
+      .or('tipo.eq.defeito_estoque,status.eq.problema,and(tipo.eq.problema,status.eq.concluido)')
       .order('criado_em', { ascending: false })
       .limit(20);
     if (r.error) return { ok: false, erro: r.error.message };
