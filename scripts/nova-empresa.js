@@ -65,9 +65,20 @@ function gerar(chave, nome, sufixoDados) {
   // (rota, sessao, tokens). Chave existente no contrato OU no registro de empresas = recusa.
   if (VALIDA_CHAVE.test(String(chave || ''))) {
     let jaExiste = false;
+    // 18/12/2026 (auditoria do Codex, A329) — conferia so a CHAVE das empresas: `amb`, `gimpo` e `gira` (apelidos da AMB,
+    // da GOOD e da Girassol) passavam como empresa nova, com ficha e SQL prontos — e o Mover-Pedidos, que le o MESMO
+    // contrato espelhado, recusa o arquivo inteiro no boot ("o alias aponta pra duas empresas"). Agora todo nome que o
+    // contrato ja usa fica reservado: id, apelidos e a rota (`slug_http` sem a barra), em minusculas.
     try {
       const contrato = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contrato-empresas.json'), 'utf8'));
-      if (contrato && contrato.empresas && Object.prototype.hasOwnProperty.call(contrato.empresas, chave)) jaExiste = true;
+      const reservados = new Set();
+      for (const [k, e] of Object.entries((contrato && contrato.empresas) || {})) {
+        reservados.add(String(k).toLowerCase().trim());
+        if (e && e.id_canonico) reservados.add(String(e.id_canonico).toLowerCase().trim());
+        for (const a of (e && Array.isArray(e.aliases) ? e.aliases : [])) reservados.add(String(a).toLowerCase().trim());
+        if (e && e.slug_http) reservados.add(String(e.slug_http).toLowerCase().trim().replace(/^\/+/, ''));
+      }
+      if (reservados.has(String(chave).toLowerCase().trim())) jaExiste = true;
     } catch (e) { /* sem o contrato, confere o registro abaixo */ }
     try {
       const reg = require('../lib/empresas');
@@ -190,7 +201,12 @@ function gerar(chave, nome, sufixoDados) {
       magalu: 'mover-pedidos', bling_nfe: 'mover-pedidos',
     },
     capacidades: ['fiscal', 'checkout', 'ml', 'ml-full', 'shopee', 'magalu'],
-    ativa_em: { devolucoes: false },
+    // 18/12/2026 (auditoria do Codex, A328, P1) — desligada nos DOIS servicos. O contrato e espelhado byte a byte no
+    // Mover-Pedidos, e la, sem a lista EMPRESAS no Render, a selecao padrao pegava toda empresa do contrato: a ficha nova,
+    // ainda sem o canal do ML no Bling (<PREFIXO>ME_LOJA_IDS), fazia a montagem fiscal lancar erro e o Mover nao subia —
+    // cadastrar um CNPJ parava as tres empresas. Com o `false` do Mover, ele sobe sem ela (e diz no log); ligar la e o
+    // passo do embarque de la (docs/embarque-empresa-nova.md do Mover), depois do canal.
+    ativa_em: { devolucoes: false, 'mover-pedidos': false },
   };
   const contrato = JSON.stringify({ [chave]: contratoEmpresa }, null, 2);
 
@@ -295,6 +311,8 @@ if (require.main === module) {
   console.log('════ 7. o que é do OUTRO serviço (Mover-Pedidos) ════');
   console.log('');
   console.log('   - o `contrato-empresas.json` é espelhado byte a byte lá: PR gêmeo, e o DAQUI entra primeiro;');
+  console.log('   - a ficha chega lá DESLIGADA (`ativa_em["mover-pedidos"]: false`): o Mover sobe sem ela. Ligar lá é virar');
+  console.log(`     pra true DEPOIS de \`${r.PREF}ME_LOJA_IDS\` (o canal do ML no Bling dela) — sem o canal, a montagem recusa;`);
   console.log(`   - o painel do checkout dela (\`${r.chave}-checkout-offline\`, ou o nome que tiver — declare em`);
   console.log('     `pastaCheckout` na ficha): o código de barras do "produto errado" pergunta lá;');
   console.log('   - a loja no TikTok (`TIKTOK_LOJAS` + `/tiktok/painel` de lá), se a empresa vender no TikTok;');

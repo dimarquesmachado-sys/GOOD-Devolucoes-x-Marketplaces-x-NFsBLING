@@ -60,6 +60,9 @@ const { gerar } = require('../scripts/nova-empresa');
   // e o contrato nasce INATIVO
   ok(/"devolucoes": false/.test(r.contrato),
      '⚠️ o contrato nasce com a empresa INATIVA');
+  // 18/12 (Codex A328, P1): desligada TAMBEM no Mover — la, sem EMPRESAS, a ficha sem canal derrubava o boot das tres
+  ok(JSON.parse(r.contrato).aurora.ativa_em['mover-pedidos'] === false,
+     '⚠️ e INATIVA no Mover-Pedidos tambem (o contrato e espelhado la: sem isso, a ficha nova sem canal parava o Mover)');
 
   // ⚠️ (Codex, PR #344, P1) — o contrato gerado nao tinha `aliases` nem
   // `dono_hoje`, e usava `chave_dados` em vez de `sufixo_tabelas`. O teste de
