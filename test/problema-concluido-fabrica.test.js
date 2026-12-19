@@ -87,11 +87,30 @@ const sobe = async (montar) => { const app = express(); app.use(express.json());
       const cor = await sobe((app) => registrarAdmin(app, Object.assign({}, depsBase, { supabase: sbCorrida, triagemNoTipo: false })));
       try {
         r = await pedir(cor.porta, 'PUT', '/api/admin/concluir/8');
-        ok(r.st === 409 && r.j.ok === false && /mudou de fila/.test(r.j.erro) && reg(8).status === 'aprovado' && reg(8).tipo === 'devolucao' && !reg(8).data_concluido,
+        ok(r.st === 409 && r.j.ok === false && /mudou enquanto eu concluia/.test(r.j.erro) && reg(8).status === 'aprovado' && reg(8).tipo === 'devolucao' && !reg(8).data_concluido,
           '⚠️ o card mudou de fila no meio: 409 e NADA gravado (nao conclui como "problema" o que virou aprovado): ' + JSON.stringify([r.st, reg(8).tipo, reg(8).status]));
         ok(pg.pedidos.length > antes, '  (a leitura e a gravacao foram ao banco)');
         r = await pedir(cor.porta, 'PUT', '/api/admin/concluir/8');
         ok(r.st === 200 && reg(8).status === 'concluido' && reg(8).tipo === 'aprovado', '  de novo, com a fila de agora: conclui como aprovado');
+      } finally { cor.srv.close(); }
+    }
+    // (Codex #685) a PECA GANHOU DESTINO entre a leitura e a gravacao: o ciclo de defeitos troca o `tipo` (recuperado /
+    // descartado) e deixa o `status` — a conclusao nao pode passar por cima. Com o tipo lido 'devolucao' e com o tipo vazio.
+    for (const [idc, tipoAntes, destino] of [[9, 'devolucao', 'recuperado'], [10, null, 'descartado']]) {
+      pg.tabela(T).push({ id: idc, tipo: tipoAntes, status: 'problema', produto_sku: 'LIXA', defeito_qtd: 1, criado_em: '2026-12-10T12:06:00Z' });
+      let trocou = false;
+      const sbCorrida = createClient(pg.url, 'chave-de-teste', { auth: { persistSession: false }, global: { fetch: async (url, opt) => {
+        const resp = await fetch(url, opt);
+        if (!trocou && String((opt && opt.method) || 'GET') === 'GET' && String(url).includes('/' + T)) { trocou = true; reg(idc).tipo = destino; }   // autorizaram o destino da peca logo depois da leitura
+        return resp;
+      } } });
+      const cor = await sobe((app) => registrarAdmin(app, Object.assign({}, depsBase, { supabase: sbCorrida, triagemNoTipo: false })));
+      try {
+        r = await pedir(cor.porta, 'PUT', '/api/admin/concluir/' + idc);
+        ok(r.st === 409 && r.j.ok === false && reg(idc).tipo === destino && reg(idc).status === 'problema' && !reg(idc).data_concluido,
+          '⚠️ Codex #685: a peca virou "' + destino + '" no meio (tipo lido: ' + JSON.stringify(tipoAntes) + ') — 409, o destino dela NAO e desfeito: ' + JSON.stringify([r.st, reg(idc).tipo, reg(idc).status]));
+        r = await pedir(cor.porta, 'PUT', '/api/admin/concluir/' + idc);
+        ok(r.st === 200 && reg(idc).status === 'concluido' && reg(idc).tipo === destino, '  de novo: conclui e o tipo continua "' + destino + '"');
       } finally { cor.srv.close(); }
     }
 
@@ -138,14 +157,39 @@ const sobe = async (montar) => { const app = express(); app.use(express.json());
       ok(JSON.stringify((data || []).map((x) => x.id)) === '[1,4]', '⚠️ A303: a busca do mesmo SKU em defeito acha o problema concluido (1) alem do defeito de estoque (4): ' + JSON.stringify((data || []).map((x) => x.id)));
     }
 
-    // ═══ C — reabrir (vinculo errado): fila de origem, e o tipo volta ao generico ═══
-    { const fonte = require('fs').readFileSync(path.join(__dirname, '..', 'amb-devolucoes', 'lib-AMB', 'rotas-admin-AMB.js'), 'utf8');
-      const { entreMarcadores } = require('./_recorte');
-      const bloco = entreMarcadores(fonte, "app.get('/api/admin/reconferir-vinculo', requerAdmin", "console.log(`[RECONFERIR-VINCULO]");
-      ok(/const reabrir = pedida \|\| \(FILAS\.includes\(String\(reg\.tipo \|\| ''\)\) \? String\(reg\.tipo\) : 'aprovado'\);/.test(bloco),
-        '  reabrir: a fila de origem vem do tipo guardado, nos dois modelos (antes, na fabrica, era sempre "aprovado")');
-      ok(/status: reabrir, data_concluido: null \}, FILAS\.includes\(String\(reg\.tipo \|\| ''\)\) \? \{ tipo: 'devolucao' \} : \{\}\)/.test(bloco),
-        '⚠️ A303: na fabrica, reabrir devolve o tipo ao generico (a fila volta a morar no status)');
+    // ═══ C — reabrir (vinculo errado): fila de origem, e o tipo volta ao generico — a rota de PRODUCAO ═══
+    { const CH_VENDA = '35260927548456000147550010001274061820750644', CH_OUTRA = '35260927548456000147550010001299991820750600';
+      const XML = '<nfeProc><NFe><infNFe Id="NFe1"><ide><NFref><refNFe>' + CH_OUTRA + '</refNFe></NFref></ide></infNFe></NFe></nfeProc>';
+      const errado = (id, tipo) => ({ id, tipo, status: 'concluido', produto_sku: 'LIXA', nf_chave: CH_VENDA, nf_numero: '127406', nf_devolucao_id_bling: 'O1', nf_devolucao_numero: '129356', data_concluido: '2026-12-11T09:20:00Z', criado_em: '2026-12-10T13:00:00Z' });
+      pg.tabela(T).push(errado(20, 'problema'), errado(21, 'devolucao'), errado(22, 'problema'), errado(23, 'recuperado'));
+      const fetchDeAntes = global.fetch;
+      global.fetch = async (u, o) => (String(u).indexOf('x://') === 0 ? { ok: true, text: async () => XML } : fetchDeAntes(u, o));   // o XML da devolucao (de OUTRA venda)
+      let trocar22 = false, trocou22 = false;
+      const sbR = createClient(pg.url, 'chave-de-teste', { auth: { persistSession: false }, global: { fetch: async (url, opt) => {
+        const resp = await fetchDeAntes(url, opt);
+        if (trocar22 && !trocou22 && String((opt && opt.method) || 'GET') === 'GET' && /id=eq\.22\b/.test(String(url))) { trocou22 = true; reg(22).tipo = 'recuperado'; }   // a peca ganhou destino logo depois da leitura
+        return resp;
+      } } });
+      const depsR = Object.assign({}, depsBase, { supabase: sbR, triagemNoTipo: false,
+        buscarNFePorId: async (id) => ({ ok: true, data: { data: { id, numero: '129356', contato: { nome: 'Outro Cliente Silva' }, xml: 'x://' + id } } }) });
+      const rea = await sobe((app) => registrarAdmin(app, depsR));
+      try {
+        const ids = '20,21,22,23';
+        let r = await pedir(rea.porta, 'GET', '/api/admin/reconferir-vinculo?ids=' + ids);
+        ok(r.st === 200 && r.j.aplicado === false && r.j.resultados.length === 4 && r.j.resultados.every((x) => /VINCULO ERRADO/.test(x.resultado)) && reg(20).status === 'concluido',
+          '  reabrir, sem confirmar: so mostra (nada muda): ' + JSON.stringify(r.j.resultados && r.j.resultados.map((x) => x.resultado.slice(0, 40))));
+        ok(/reabre em problema$/.test(r.j.resultados[0].resultado) && /reabre em aprovado$/.test(r.j.resultados[1].resultado),
+          '⚠️ A303: a fila de origem vem do tipo guardado — o problema concluido volta pra PROBLEMA; o concluido de antes, pra aprovado (como era)');
+        const token = new URLSearchParams(String(r.j.confirmar_url || '').split('?')[1] || '').get('token');
+        trocar22 = true;
+        r = await pedir(rea.porta, 'GET', '/api/admin/reconferir-vinculo?ids=' + ids + '&confirmar=1&token=' + token);
+        ok(r.st === 200 && r.j.aplicado === true && reg(20).status === 'problema' && reg(20).tipo === 'devolucao' && reg(20).nf_devolucao_id_bling === null && reg(20).data_concluido === null,
+          '⚠️ A303: reaberto — a fila volta a morar no status (problema) e o tipo volta ao generico: ' + JSON.stringify([reg(20).tipo, reg(20).status, reg(20).nf_devolucao_id_bling]));
+        ok(reg(21).status === 'aprovado' && reg(21).tipo === 'devolucao' && reg(21).nf_devolucao_id_bling === null, '  o concluido de antes: reaberto em aprovado, tipo generico como estava');
+        ok(trocou22 && reg(22).tipo === 'recuperado' && reg(22).status === 'concluido' && reg(22).nf_devolucao_id_bling === 'O1' && /MUDOU enquanto eu conferia/.test(r.j.resultados[2].resultado),
+          '⚠️ Codex #685: a peca ganhou destino no meio da reabertura — nada desfeito, o "recuperado" NAO vira generico: ' + JSON.stringify([reg(22).tipo, reg(22).status, r.j.resultados[2].resultado.slice(0, 50)]));
+        ok(reg(23).status === 'aprovado' && reg(23).tipo === 'recuperado' && reg(23).nf_devolucao_id_bling === null, '  quem ja tinha tipo proprio (recuperado): reabre como sempre, sem trocar o tipo');
+      } finally { rea.srv.close(); global.fetch = fetchDeAntes; }
     }
   } finally { fab.srv.close(); }
 
