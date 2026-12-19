@@ -95,6 +95,26 @@ const sobe = async (montar) => { const app = express(); app.use(express.json());
       } finally { cor.srv.close(); }
     }
 
+    // Codex (PR 685, P2): o `tipo` mudou entre a leitura e a gravacao (recuperacao/descarte autorizado no meio, o `status`
+    // intacto): a gravacao nao pode sobrescrever o desfecho fisico com "problema" — 409 e nada gravado. Vale p/ tipo nulo tambem.
+    for (const tipoInicial of ['devolucao', null]) {
+      const antesDoCard = JSON.stringify(reg(8));
+      Object.assign(reg(8), { tipo: tipoInicial, status: 'problema', data_concluido: null });
+      let trocou = false;
+      const sbTipo = createClient(pg.url, 'chave-de-teste', { auth: { persistSession: false }, global: { fetch: async (url, opt) => {
+        const resp = await fetch(url, opt);
+        if (!trocou && String((opt && opt.method) || 'GET') === 'GET' && String(url).includes('/' + T)) { trocou = true; reg(8).tipo = 'recuperado'; }   // so o tipo muda; o status continua 'problema'
+        return resp;
+      } } });
+      const ct = await sobe((app) => registrarAdmin(app, Object.assign({}, depsBase, { supabase: sbTipo, triagemNoTipo: false })));
+      try {
+        const rt = await pedir(ct.porta, 'PUT', '/api/admin/concluir/8');
+        ok(rt.st === 409 && reg(8).tipo === 'recuperado' && reg(8).status === 'problema' && !reg(8).data_concluido,
+          '⚠️ PR 685: o tipo (' + tipoInicial + ') virou recuperado no meio: 409 e o desfecho fisico NAO e desfeito: ' + JSON.stringify([rt.st, reg(8).tipo, reg(8).status]));
+      } finally { ct.srv.close(); }
+      Object.assign(reg(8), JSON.parse(antesDoCard));
+    }
+
     // ═══ B — Defeitos enxergam o problema concluido (e nao o concluido de antes) ═══
     const { obterEmpresa } = require('../lib/empresas');
     for (const id of ['ambtotal', 'girassol']) {

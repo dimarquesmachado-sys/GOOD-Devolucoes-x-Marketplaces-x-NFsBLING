@@ -2200,11 +2200,12 @@ app.put('/api/admin/concluir/:id', requerAdmin, async (req, res) => {
   }
   try {
     let fila = null;
+    let tipoLido = null;
     if (!TRIAGEM_NO_TIPO) {
       const { data: lidos, error: errLer } = await supabase.from(TAB).select('id, tipo, status').eq('id', req.params.id).limit(1);
       if (errLer) return res.status(500).json({ ok: false, erro: errLer.message });
       const reg = (lidos || [])[0] || null;
-      if (reg && FILAS_DO_CARD.includes(String(reg.status || '')) && (!reg.tipo || reg.tipo === 'devolucao')) fila = String(reg.status);
+      if (reg && FILAS_DO_CARD.includes(String(reg.status || '')) && (!reg.tipo || reg.tipo === 'devolucao')) { fila = String(reg.status); tipoLido = reg.tipo || null; }
     }
     let gravar = supabase
       .from(TAB)
@@ -2213,7 +2214,9 @@ app.put('/api/admin/concluir/:id', requerAdmin, async (req, res) => {
         data_concluido: new Date().toISOString(),
       }, fila ? { tipo: fila } : {}))
       .eq('id', req.params.id);
-    if (fila) gravar = gravar.eq('status', fila);
+    // o `tipo` lido tambem entra na condicao: uma recuperacao/descarte autorizado no meio troca o `tipo` sem mexer no
+    // `status`, e sobrescreve-lo com a fila desfaria o desfecho fisico. NULL se compara com `is`, nao com `eq`.
+    if (fila) gravar = (tipoLido === null ? gravar.is('tipo', null) : gravar.eq('tipo', tipoLido)).eq('status', fila);
     const { data: gravados, error } = await gravar.select('id');
 
     if (error) {
