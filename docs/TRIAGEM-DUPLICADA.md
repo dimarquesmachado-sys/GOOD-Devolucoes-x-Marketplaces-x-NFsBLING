@@ -87,8 +87,9 @@ para aquela coluna.
   em `busca.js` — **um por empresa**, idênticos
 - consulta (GOOD): rota `/api/triagem/status/:shipmentId` no `server.js`
 - consulta (AMB): rota igual no `app-AMB.js` + `db.triagensDe`, que traduz
-  o vocabulário da tabela `_amb` (`criado_em`, `tipo` sempre `'devolucao'`)
-  para o formato que o front espera
+  o vocabulário da tabela `_amb` (`criado_em`; `tipo` `'devolucao'` enquanto o
+  card está na fila, com a fila no `status` — ao concluir, a fila passa a ficar
+  guardada no `tipo`: auditoria A303, 19/12) para o formato que o front espera
 
 ## A triagem dividida NÃO é duplicada (13/12, Norte do Codex · passo 06)
 

@@ -24,6 +24,17 @@ const CASOS = [
   { nome: 'tipo ja e o desfecho (nao mexe)', linha: { tipo: 'problema', status: 'aprovado' } },
   { nome: 'defeito de estoque preservado', linha: { tipo: 'defeito_estoque', status: 'problema' } },
   { nome: 'sem tipo nenhum', linha: { tipo: null, status: 'problema' } },
+  // 19/12 (A303): o CONCLUIDO. Daqui pra frente a conclusao guarda a fila no tipo — as duas leem igual
+  { nome: 'problema concluido (a fila guardada no tipo)', linha: { tipo: 'problema', status: 'concluido' } },
+  { nome: 'aprovado concluido (a fila guardada no tipo)', linha: { tipo: 'aprovado', status: 'concluido' } },
+  { nome: 'concluido de antes, sem prova (ninguem afirma nada)', linha: { tipo: 'devolucao', status: 'concluido' } },
+];
+// A UNICA diferenca, de proposito (o dono, 19/12, sobre o que ja estava concluido: "Só no relatório"): o concluido de ANTES
+// que tem a PROVA do problema gravada conta como problema NO RELATORIO; a consulta do "ja triada" (triagensDe) nao le essas
+// colunas e continua dizendo 'concluido'.
+const SO_NO_RELATORIO = [
+  { nome: 'concluido de antes COM prova (onde guardou o defeito)', linha: { tipo: 'devolucao', status: 'concluido', localizacao: 'D-01' } },
+  { nome: 'concluido de antes COM prova (quantidade com defeito)', linha: { tipo: 'devolucao', status: 'concluido', defeito_qtd: 2 } },
 ];
 
 // o tipo que o RELATORIO (peca de producao, tipoNoStatus: true) atribui a
@@ -60,6 +71,12 @@ async function tipoPeloRelatorio(linha) {
     const doRelatorio = await tipoPeloRelatorio({ ...c.linha });
     ok(daFuncao === doRelatorio,
       `${c.nome}: triagensDe=${JSON.stringify(daFuncao)} × relatorio=${JSON.stringify(doRelatorio)} — tem que ser IGUAL`);
+  }
+  for (const c of SO_NO_RELATORIO) {
+    const daFuncao = linhaNoVocabularioDaGood({ ...c.linha }).tipo;
+    const doRelatorio = await tipoPeloRelatorio({ ...c.linha });
+    ok(daFuncao === 'concluido' && doRelatorio === 'problema',
+      `${c.nome}: triagensDe=${JSON.stringify(daFuncao)} × relatorio=${JSON.stringify(doRelatorio)} — a diferenca DECIDIDA (so o relatorio le a prova)`);
   }
   // e a parte que so a funcao faz a mais (data) continua garantida por ela
   const r = linhaNoVocabularioDaGood({ tipo: 'devolucao', status: 'aprovado', criado_em: '2026-10-30T10:00:00Z' });

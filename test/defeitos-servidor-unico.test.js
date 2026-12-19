@@ -237,9 +237,11 @@ async function main() {
     await caso(chave + ': ficha explicita schema verdadeiro, não default da GOOD', async () => {
       const ficha = obterEmpresa(chave);
       for (const [campo, esperado] of Object.entries(DADOS[chave])) assert.equal(ficha.defeitos[campo], esperado);
+      // 19/12 (auditoria A303; o dono: "Igual à GOOD"): na fabrica o problema CONCLUIDO continua defeito — a conclusao guarda a
+      // fila no `tipo` (/api/admin/concluir) e a ficha passa a enxerga-lo, sem perder os dois de sempre
       assert.equal(ficha.defeitos.ativos, chave === 'good'
         ? 'and(tipo.eq.problema,status.eq.concluido),tipo.eq.defeito_estoque'
-        : 'tipo.eq.defeito_estoque,status.eq.problema');
+        : 'tipo.eq.defeito_estoque,status.eq.problema,and(tipo.eq.problema,status.eq.concluido)');
     });
     await caso(chave + ': 16 rotas preservadas com autenticação', async () => {
       const e = criarEmpresa(chave);
@@ -255,9 +257,13 @@ async function main() {
       e.item(7); e.item(8, { tipo: 'defeito_excluido', estado_atual: null });
       e.item(9, { tipo: null }); // status problema legitimamente pode nao ter tipo na AMB
       e.banco.tabelas[e.n.ped].push({ id: 10, defeito_id: 7, tipo: 'recuperado', status: 'autorizado' });
+      // 19/12 (A303): o problema CONCLUIDO e defeito ativo NAS TRES (na fabrica deixava de ser ao concluir); o concluido de
+      // antes, sem a marca no tipo, nao volta pra lista (o dono: o passado "Só no relatório")
+      e.item(11, { tipo: 'problema', status: 'concluido' });
+      e.item(12, { tipo: 'devolucao', status: 'concluido' });
       const r = await e.pedir('GET', '/api/defeitos/lista');
       assert.equal(r.statusCode, 200); assert.equal(r.body.ok, true);
-      const ativos = chave === 'good' ? [1, 3] : [1, 3, 9];
+      const ativos = chave === 'good' ? [1, 11, 3] : [1, 11, 3, 9];   // (na ordem do .sort() de texto)
       assert.deepEqual(r.body.itens.map(x => x.id).sort(), ativos);
       assert(r.body.itens.every(x => x.criado_em === '2026-10-14T12:00:00Z'));
       assert.deepEqual(r.body.contagem, { defeito: ativos.length, recuperado: 2, descartado: 1, excluido: 2 });
