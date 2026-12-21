@@ -97,6 +97,10 @@ function montar() {
     ok(t.el('scannerStatus').textContent === '⚠️ EAN nao confere com o esperado', '  depois de uma caixa, um EAN errado mostra o erro dele — não o aviso velho da caixa (' + t.el('scannerStatus').textContent + ')');
     await t.cx.processarLeituraBipagem('GH1T-parte2');
     ok(est().itensEsperados[0].bipados === 1 && t.el('scannerStatus').textContent === '✅ 1/2 - bipe o proximo', '  Codex #687: a etiqueta GH1T-parte2 pela câmera passa inteira e completa a unidade (' + t.el('scannerStatus').textContent + ')');
+    const cods = [{ format: 'ean_13', rawValue: '7890000000011' }, { format: 'code_128', rawValue: 'GH1T-parte2' }];
+    ok(t.cx.etiquetaDeVolume(cods).rawValue === 'GH1T-parte2' && !t.cx.etiquetaDeVolume([cods[0]]) && !t.cx.etiquetaDeVolume([{ format: 'qr_code', rawValue: 'X-parte2' }]),
+      '  Codex #687: EAN e etiqueta GH1T-parte2 juntos no quadro — a etiqueta de volume vai na frente do EAN');
+    ok(fs.readFileSync(path.join(RAIZ, 'public', 'js', 'scanner.js'), 'utf8').includes('(etiquetaDeVolume(codes) || ean || naoQr)'), '  o scannerLoop usa essa preferência no modo bipagem');
     await t.cx.processarLeituraBipagem('ABC');
     ok(/EAN invalido/.test(t.el('scannerStatus').textContent), '  o que não é EAN nem etiqueta de caixa continua recusado'); }
 

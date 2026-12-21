@@ -130,7 +130,7 @@ function scannerLoop() {
         c.format !== 'qr_code' && c.format !== 'ean_13' && c.format !== 'ean_8');
       const naoQr = codes.find(c => c.format !== 'qr_code');
       const barras = (scannerModo === 'bipagem')
-        ? (ean || naoQr)              // produto: EAN na frente
+        ? (etiquetaDeVolume(codes) || ean || naoQr)   // produto: etiqueta de volume (SKU-parteN), depois EAN
         : (daEtiqueta || naoQr);      // etiqueta: Code128/ITF/PDF417 na frente
       const escolhido = (scannerModo === 'bipagem')
         ? (barras || qr || codes[0])     // produto: EAN na frente
@@ -326,6 +326,12 @@ function processarBipagemEtiqueta(codigo) {
     // Dispara busca automatica
     if (typeof buscar === 'function') buscar();
   }, 800);
+}
+
+// 21/12 (Codex #687): na caixa 2 do produto em varios volumes o EAN (o mesmo da caixa 1) e a etiqueta `SKU-parteN`
+// aparecem juntos; se o EAN fosse na frente, a caixa 2 viraria "caixa repetida". A etiqueta vai primeiro.
+function etiquetaDeVolume(codes) {
+  return (codes || []).find(c => c.format !== 'qr_code' && /^[^\s]+-parte[2-9]$/i.test(String(c.rawValue || '').trim()));
 }
 
 // MODO BIPAGEM: bipou EAN -> chama processarBipagem() do bipagem.js
