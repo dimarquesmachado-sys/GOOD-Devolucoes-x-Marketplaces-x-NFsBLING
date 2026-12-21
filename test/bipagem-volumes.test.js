@@ -104,6 +104,25 @@ function montar() {
     await t.cx.processarLeituraBipagem('ABC');
     ok(/EAN invalido/.test(t.el('scannerStatus').textContent), '  o que não é EAN nem etiqueta de caixa continua recusado'); }
 
+  /* (Codex #687) a ESCOLHA do codigo na camera (scannerLoop de producao, com um detector de mentira): a caixa 2 mostra o EAN E a
+     etiqueta GH1T-parte2 — a etiqueta vai pra bipagem; so o EAN no quadro: o EAN (como sempre) */
+  { const t = montar();
+    vm.runInContext(fs.readFileSync(path.join(RAIZ, 'public', 'js', 'scanner.js'), 'utf8'), t.cx);
+    const lidos = [];
+    t.cx.processarLeituraBipagem = (c) => { lidos.push(c); };
+    t.cx.requestAnimationFrame = () => 0;
+    t.el('scannerVideo').videoWidth = 640;
+    const quadro = async (codes) => {
+      vm.runInContext('scannerScanning = true; scannerPaused = false; scannerModo = "bipagem"; scannerLastCode = ""; scannerLastCodeAt = 0;', t.cx);
+      t.cx.__codes = codes;
+      vm.runInContext('scannerDetector = { detect: async () => __codes };', t.cx);
+      t.cx.scannerLoop(); await folga();
+    };
+    await quadro([{ format: 'ean_13', rawValue: '7890000000011' }, { format: 'code_128', rawValue: 'GH1T-parte2' }]);
+    ok(lidos[0] === 'GH1T-parte2', '  Codex #687: EAN + GH1T-parte2 no mesmo quadro — vai a etiqueta da caixa (' + lidos[0] + ')');
+    await quadro([{ format: 'code_128', rawValue: 'ABC123' }, { format: 'ean_13', rawValue: '7890000000011' }]);
+    ok(lidos[1] === '7890000000011', '  sem etiqueta de caixa no quadro: o EAN, como sempre (' + lidos[1] + ')'); }
+
   /* o bipe enquanto a pergunta esta no ar espera por ela */
   { const t = montar(); let solta;
     t.cx.responde = () => new Promise((r) => { solta = () => r({ ok: true, volumes: { GH1T: 2 } }); });
