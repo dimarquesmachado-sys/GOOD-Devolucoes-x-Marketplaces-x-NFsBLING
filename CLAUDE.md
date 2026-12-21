@@ -8,6 +8,9 @@
 > fechado, o que falta e, principalmente, **como medir** em vez de confiar na
 > página. Os checklists mais antigos têm trechos que já não descrevem o código.
 
+> **Produto em mais de um volume** (21/12/2026): o GH1T vem em 2 caixas com o mesmo EAN; o volume 2 em diante é o código
+> `SKU-parteN`. Antes de mexer em bipe, triagem ou "produto errado", leia [`docs/PRODUTO-VOLUMES.md`](docs/PRODUTO-VOLUMES.md).
+
 > **Versão AUTOMÁTICA — NÃO suba número de versão em PR nenhum** (11/12/2026, o padrão do
 > Mover-Pedidos). Nenhum PR mexe em versão, então dois PRs abertos não brigam mais pela
 > mesma linha.
