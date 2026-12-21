@@ -74,6 +74,31 @@ function montar() {
     await t2.bipa('GH1T');
     ok(e2().itensEsperados[0].bipados === 0 && /caixa 1 de 2/.test(t2.els.bipagemVolumes.textContent), '  o SKU (etiqueta de produto) vale como a caixa 1'); }
 
+  /* (Codex #687) a resposta ok, mas SEM o numero de um SKU: aquele e "nao sei" (avisa); o que veio vale */
+  { const t = montar(); t.cx.responde = () => ({ ok: true, volumes: { GH1T: 2 } });
+    const est = t.abrir({ sku: 'GH1T', ean: '7890000000011' }, { sku: 'CABO', ean: '7890000000028' }); await folga();
+    ok(est().itensEsperados[0].volumes === 2 && est().volumesNaoSei === true && /Não consegui saber se CABO/.test(t.els.bipagemVolumes.textContent) && /GH1T vem em 2/.test(t.els.bipagemVolumes.textContent),
+      '  Codex #687: o SKU sem número na resposta avisa (e o GH1T segue com 2): ' + t.els.bipagemVolumes.textContent);
+    const t2 = montar(); t2.cx.responde = () => ({ ok: true, volumes: { GH1T: 1 } });
+    const e2 = t2.abrir({ sku: 'GH1T', ean: '7890000000011' }); await folga();
+    ok(!e2().volumesNaoSei && !t2.els.bipagemVolumes, '  1 volume confirmado: sem aviso'); }
+
+  /* (Codex #687) a CAMERA do modal (o scanner.js de producao): a etiqueta da caixa 2 passa inteira, e a caixa aceita e acerto */
+  { const t = montar(); t.cx.responde = () => ({ ok: true, volumes: { GH1T: 2 } });
+    t.cx.scannerPaused = true;
+    vm.runInContext(fs.readFileSync(path.join(RAIZ, 'public', 'js', 'scanner.js'), 'utf8'), t.cx);
+    const est = t.abrir({ sku: 'GH1T', ean: '7890000000011', quantidade: 2 }); await folga();
+    await t.cx.processarLeituraBipagem('7890000000011');
+    ok(est().itensEsperados[0].partes.length === 1 && t.el('scannerStatus').textContent === '✅ 📦 Caixa 1 de 2 — bipe a outra caixa', '  Codex #687: a 1a caixa pela câmera é acerto parcial (' + t.el('scannerStatus').textContent + ')');
+    await t.cx.processarLeituraBipagem('7890000000011');
+    ok(/^⚠️ Caixa 1 de 2 já bipada/.test(t.el('scannerStatus').textContent), '  a mesma caixa de novo: o aviso dela (' + t.el('scannerStatus').textContent + ')');
+    await t.cx.processarLeituraBipagem('7899999999999');
+    ok(t.el('scannerStatus').textContent === '⚠️ EAN nao confere com o esperado', '  depois de uma caixa, um EAN errado mostra o erro dele — não o aviso velho da caixa (' + t.el('scannerStatus').textContent + ')');
+    await t.cx.processarLeituraBipagem('GH1T-parte2');
+    ok(est().itensEsperados[0].bipados === 1 && t.el('scannerStatus').textContent === '✅ 1/2 - bipe o proximo', '  Codex #687: a etiqueta GH1T-parte2 pela câmera passa inteira e completa a unidade (' + t.el('scannerStatus').textContent + ')');
+    await t.cx.processarLeituraBipagem('ABC');
+    ok(/EAN invalido/.test(t.el('scannerStatus').textContent), '  o que não é EAN nem etiqueta de caixa continua recusado'); }
+
   /* o bipe enquanto a pergunta esta no ar espera por ela */
   { const t = montar(); let solta;
     t.cx.responde = () => new Promise((r) => { solta = () => r({ ok: true, volumes: { GH1T: 2 } }); });

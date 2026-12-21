@@ -130,12 +130,18 @@ function carregarVolumesDaBipagem() {
     if (bipagemEstado !== estado) return;   // outra triagem comecou: a resposta nao e desta
     estado.volumesCarregando = null;
     if (!d || d.ok !== true || !d.volumes || typeof d.volumes !== 'object') { estado.volumesNaoSei = true; avisoVolumes('⚠ Não consegui saber se algum produto vem em mais de uma caixa — confira as caixas na mão.'); return; }
+    const semNumero = [];
     estado.itensEsperados.forEach((it, idx) => {
-      const n = d.volumes[String(it.sku || '').trim()];
-      if (Number.isInteger(n) && n >= 2) { it.volumes = n; it.partes = []; atualizarLinhaItem(idx); }
+      const sku = String(it.sku || '').trim();
+      const n = d.volumes[sku];
+      if (Number.isInteger(n) && n >= 2 && n <= 9) { it.volumes = n; it.partes = []; atualizarLinhaItem(idx); }
+      else if (!(Number.isInteger(n) && n === 1) && sku && sku !== '-' && semNumero.indexOf(sku) === -1) semNumero.push(sku);   // (Codex #687) sem numero = nao sei
     });
     const multi = estado.itensEsperados.filter(it => it.volumes >= 2);
-    if (multi.length) avisoVolumes('📦 ' + multi.map(it => (it.sku || '-') + ' vem em ' + it.volumes + ' caixas').join(' · ') + ' — bipe o EAN e a etiqueta de cada caixa (SKU-parte2…).');
+    const partes = [];
+    if (multi.length) partes.push('📦 ' + multi.map(it => (it.sku || '-') + ' vem em ' + it.volumes + ' caixas').join(' · ') + ' — bipe o EAN e a etiqueta de cada caixa (SKU-parte2…).');
+    if (semNumero.length) { estado.volumesNaoSei = true; partes.push('⚠ Não consegui saber se ' + semNumero.join(', ') + ' vem em mais de uma caixa — confira as caixas na mão.'); }
+    if (partes.length) avisoVolumes(partes.join(' '));
   })();
   estado.volumesCarregando = pergunta;
   return pergunta;
@@ -272,12 +278,14 @@ function contarBipe(itemMatch, volume) {
     itemMatch.partes = itemMatch.partes || [];
     if (itemMatch.partes.indexOf(v) !== -1) {
       beepErro();
+      bipagemEstado.ultimaCaixa = { aceita: false, texto: 'Caixa ' + v + ' de ' + itemMatch.volumes + ' já bipada — bipe a OUTRA' };   // (Codex #687) pra camera
       avisoVolumes('⚠ A caixa ' + v + ' de ' + itemMatch.volumes + ' do ' + (itemMatch.sku || '-') + ' já foi bipada — bipe a OUTRA caixa' + (v === 1 ? ' (SKU-parte2…)' : '') + '.');
       return;
     }
     itemMatch.partes.push(v);
     if (itemMatch.partes.length < itemMatch.volumes) {
       beepOk();
+      bipagemEstado.ultimaCaixa = { aceita: true, texto: '📦 Caixa ' + itemMatch.partes.length + ' de ' + itemMatch.volumes + ' — bipe a outra caixa' };   // (Codex #687) pra camera
       const faltam = [];
       for (let k = 1; k <= itemMatch.volumes; k++) if (itemMatch.partes.indexOf(k) === -1) faltam.push(k === 1 ? 'o EAN' : itemMatch.sku + '-parte' + k);
       avisoVolumes('📦 ' + (itemMatch.sku || '-') + ': caixa ' + itemMatch.partes.length + ' de ' + itemMatch.volumes + ' — falta ' + faltam.join(', ') + '.');
