@@ -334,9 +334,11 @@ async function processarLeituraBipagem(codigo) {
   const status = document.getElementById('scannerStatus');
 
   // EAN-13 ou EAN-8 - aceita qualquer string de digitos
-  let codigoLimpo = codigo.replace(/[^0-9]/g, '');
+  // 21/12 (volumes): a etiqueta da 2a caixa em diante e `SKU-parteN` — nao e EAN, vai inteira pro processador de bipagem
+  const ehVolume = /^.+-parte[2-9]$/i.test(String(codigo).trim());
+  let codigoLimpo = ehVolume ? String(codigo).trim() : codigo.replace(/[^0-9]/g, '');
 
-  if (codigoLimpo.length < 8 || codigoLimpo.length > 14) {
+  if (!ehVolume && (codigoLimpo.length < 8 || codigoLimpo.length > 14)) {
     beepErro();
     status.style.background = 'rgba(198,40,40,0.95)';
     status.textContent = `❌ EAN invalido: ${codigo.slice(0, 20)}`;
@@ -349,7 +351,10 @@ async function processarLeituraBipagem(codigo) {
   }
 
   // Salva contador antes da bipagem pra detectar se aumentou (= acerto)
+  // (volumes: uma caixa aceita de produto em varias caixas tambem e acerto, mesmo sem fechar a unidade)
+  const caixasBipadas = () => (typeof bipagemEstado === 'undefined') ? 0 : bipagemEstado.itensEsperados.reduce((t, it) => t + ((it.partes && it.partes.length) || 0), 0);
   const bipadoAntes = (typeof bipagemEstado !== 'undefined') ? bipagemEstado.totalBipado : 0;
+  const caixasAntes = caixasBipadas();
 
   // Chama o processador de bipagem (que valida o EAN, atualiza contadores, etc)
   if (typeof processarBipagem === 'function') {
@@ -358,7 +363,7 @@ async function processarLeituraBipagem(codigo) {
 
   // Verifica resultado
   const bipadoDepois = (typeof bipagemEstado !== 'undefined') ? bipagemEstado.totalBipado : 0;
-  const acertou = bipadoDepois > bipadoAntes;
+  const acertou = bipadoDepois > bipadoAntes || caixasBipadas() > caixasAntes;
   const completou = (typeof bipagemEstado !== 'undefined') &&
                     (bipagemEstado.totalBipado >= bipagemEstado.totalEsperado);
 

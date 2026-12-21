@@ -91,6 +91,26 @@ function montar() {
     ok(est().itensEsperados[0].bipados === 1 && est().volumesNaoSei === true && /Não consegui saber/.test((t.els.bipagemVolumes || {}).textContent || ''), '  ' + nome + ': a bipagem segue (uma leitura por unidade) e avisa que não sabe');
   }
 
+  /* Codex #687: ok:true mas SEM o numero de um SKU = "nao sei" desse produto (avisa), sem perder os que a ponte respondeu */
+  { const t = montar();
+    t.cx.responde = () => ({ ok: true, volumes: { CABO: 1 } });
+    const est = t.abrir({ sku: 'GH1T', ean: '7890000000011' }, { sku: 'CABO', ean: '7890000000028' }); await folga();
+    ok(est().volumesNaoSei === true && /GH1T/.test(t.els.bipagemVolumes.textContent) && !/CABO/.test(t.els.bipagemVolumes.textContent), '  volumes {} para um SKU: avisa só dele: ' + (t.els.bipagemVolumes || {}).textContent); }
+  { const t = montar();
+    t.cx.responde = () => ({ ok: true, volumes: { GH1T: 2 } });
+    const est = t.abrir({ sku: 'GH1T', ean: '7890000000011' }, { sku: 'CABO', ean: '7890000000028' }); await folga();
+    ok(est().itensEsperados[0].volumes === 2 && est().volumesNaoSei === true && /vem em 2 caixas/.test(t.els.bipagemVolumes.textContent) && /CABO/.test(t.els.bipagemVolumes.textContent), '  o valor válido de um SKU é mantido e o que faltou é avisado'); }
+
+  /* Codex #687: a CAMERA aceita a etiqueta SKU-parteN e a 1a caixa e acerto */
+  { const t = montar();
+    t.cx.responde = () => ({ ok: true, volumes: { GH1T: 2 } });
+    vm.runInContext(fs.readFileSync(path.join(RAIZ, 'public', 'js', 'scanner.js'), 'utf8'), t.cx);
+    const est = t.abrir({ sku: 'GH1T', ean: '7890000000011' }); await folga();
+    await t.cx.processarLeituraBipagem('7890000000011');
+    ok(est().totalBipado === 0 && t.el('scannerStatus').textContent === '✅ 0/1 - bipe o proximo', '  camera: a 1a caixa e acerto, nao "EAN nao confere": ' + t.el('scannerStatus').textContent);
+    await t.cx.processarLeituraBipagem('GH1T-parte2');
+    ok(est().totalBipado === 1 && t.el('scannerStatus').textContent === '✅ Completo! 1/1', '  camera: GH1T-parte2 e aceito e completa a unidade: ' + t.el('scannerStatus').textContent); }
+
   /* outra triagem no meio: a resposta da anterior nao entra */
   { const t = montar(); let solta;
     t.cx.responde = () => new Promise((r) => { solta = () => r({ ok: true, volumes: { GH1T: 2 } }); });

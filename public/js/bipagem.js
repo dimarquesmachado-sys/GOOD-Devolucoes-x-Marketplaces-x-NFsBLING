@@ -130,12 +130,18 @@ function carregarVolumesDaBipagem() {
     if (bipagemEstado !== estado) return;   // outra triagem comecou: a resposta nao e desta
     estado.volumesCarregando = null;
     if (!d || d.ok !== true || !d.volumes || typeof d.volumes !== 'object') { estado.volumesNaoSei = true; avisoVolumes('⚠ Não consegui saber se algum produto vem em mais de uma caixa — confira as caixas na mão.'); return; }
+    const semResposta = [];   // SKU que a ponte omitiu ou devolveu sem numero valido: nao vira "1 caixa" por omissao
     estado.itensEsperados.forEach((it, idx) => {
-      const n = d.volumes[String(it.sku || '').trim()];
+      const sku = String(it.sku || '').trim();
+      const n = d.volumes[sku];
       if (Number.isInteger(n) && n >= 2) { it.volumes = n; it.partes = []; atualizarLinhaItem(idx); }
+      else if (n !== 1 && sku && sku !== '-' && semResposta.indexOf(sku) === -1) semResposta.push(sku);
     });
     const multi = estado.itensEsperados.filter(it => it.volumes >= 2);
-    if (multi.length) avisoVolumes('📦 ' + multi.map(it => (it.sku || '-') + ' vem em ' + it.volumes + ' caixas').join(' · ') + ' — bipe o EAN e a etiqueta de cada caixa (SKU-parte2…).');
+    let msg = '';
+    if (multi.length) msg = '📦 ' + multi.map(it => (it.sku || '-') + ' vem em ' + it.volumes + ' caixas').join(' · ') + ' — bipe o EAN e a etiqueta de cada caixa (SKU-parte2…).';
+    if (semResposta.length) { estado.volumesNaoSei = true; msg += (msg ? ' ' : '') + '⚠ Não consegui saber as caixas de ' + semResposta.join(', ') + ' — confira as caixas na mão.'; }
+    if (msg) avisoVolumes(msg);
   })();
   estado.volumesCarregando = pergunta;
   return pergunta;
