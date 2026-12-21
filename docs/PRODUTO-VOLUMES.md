@@ -16,7 +16,9 @@ O GH1T (guincho, Girassol) vem em **2 caixas com o mesmo EAN**. O Bling não dá
   que pergunta ao Mover-Pedidos pela ponte de sempre (`GET /<pasta-do-checkout>/produto-volumes`, só do registro de lá, sem Bling).
 - O produto de N caixas: a unidade só conta com **as N** (o EAN ou o SKU = caixa 1; `SKU-parteN` = caixa N, em qualquer ordem).
   A 1ª caixa mostra "📦 caixa 1 de 2 — falta GH1T-parte2"; a mesma caixa duas vezes não vale; `-parte3` de um produto de 2 = bipe
-  errado. A unidade incompleta não entra no `itens_devolvidos` (é a peça que não voltou inteira: Parcial ou Forçar, como sempre).
+  errado. A unidade incompleta não conta. **Só uma caixa voltou:** a triagem não fecha (a regra do dono) e a tela manda Cancelar e
+  guardar a caixa separada até a outra chegar. O Parcial com 0 unidade inteira não serve: gravaria `produto_qtd` 0, que o relatório
+  lê como 1 (o legado `produto_qtd || 1`). A câmera do modal aceita a etiqueta `SKU-parteN` e mostra o aviso da caixa.
 - O bipe que chega antes da resposta espera por ela. **"Não sei"** (a ponte fora, 502): a bipagem segue como sempre (uma leitura
   por unidade) e **avisa** na tela — nunca conta como se soubesse que é 1 volume.
 - Teste: `test/bipagem-volumes.test.js`.

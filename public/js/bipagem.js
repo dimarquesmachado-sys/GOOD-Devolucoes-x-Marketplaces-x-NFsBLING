@@ -288,7 +288,10 @@ function contarBipe(itemMatch, volume) {
       bipagemEstado.ultimaCaixa = { aceita: true, texto: '📦 Caixa ' + itemMatch.partes.length + ' de ' + itemMatch.volumes + ' — bipe a outra caixa' };   // (Codex #687) pra camera
       const faltam = [];
       for (let k = 1; k <= itemMatch.volumes; k++) if (itemMatch.partes.indexOf(k) === -1) faltam.push(k === 1 ? 'o EAN' : itemMatch.sku + '-parte' + k);
-      avisoVolumes('📦 ' + (itemMatch.sku || '-') + ': caixa ' + itemMatch.partes.length + ' de ' + itemMatch.volumes + ' — falta ' + faltam.join(', ') + '.');
+      // (Codex #687) so uma caixa voltou: a unidade NAO conta (o dono: "chegou só uma caixa → 1 de N, sem fechar a triagem") — e o
+      // Parcial com 0 unidade inteira gravaria produto_qtd 0, que o relatorio le como 1 (o legado `produto_qtd || 1`). A saida e
+      // Cancelar e guardar a caixa separada ate a outra chegar — a tela diz isso.
+      avisoVolumes('📦 ' + (itemMatch.sku || '-') + ': caixa ' + itemMatch.partes.length + ' de ' + itemMatch.volumes + ' — falta ' + faltam.join(', ') + '. Se a outra caixa não veio: Cancelar e guardar esta caixa separada até a outra chegar (a unidade só conta inteira).');
       atualizarLinhaItem(idxV);
       document.getElementById('bipagemErro').style.display = 'none';
       return;

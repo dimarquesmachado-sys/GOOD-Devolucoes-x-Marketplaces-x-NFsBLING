@@ -57,6 +57,7 @@ function montar() {
     ok(t.el('bipItem0').textContent === '0/2 · 📦 caixa 0/2', '  a linha do item mostra as caixas: ' + t.el('bipItem0').textContent);
     await t.bipa('7890000000011');
     ok(est().itensEsperados[0].bipados === 0 && est().totalBipado === 0 && /caixa 1 de 2 — falta GH1T-parte2/.test(t.els.bipagemVolumes.textContent), '  a 1a caixa (EAN) não conta a unidade: ' + t.els.bipagemVolumes.textContent);
+    ok(/Se a outra caixa não veio: Cancelar e guardar esta caixa separada/.test(t.els.bipagemVolumes.textContent) && t.el('btnConfirmarAprovar').disabled !== false, '  Codex #687: só uma caixa — a unidade não fecha, e a tela diz o que fazer (Cancelar e guardar a caixa)');
     await t.bipa('7890000000011');
     ok(est().itensEsperados[0].bipados === 0 && t.sons[t.sons.length - 1] === false && /já foi bipada/.test(t.els.bipagemVolumes.textContent), '  a mesma caixa duas vezes não vale');
     await t.bipa('gh1t-parte2');
