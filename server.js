@@ -2966,6 +2966,10 @@ app.get('/api/nf/entrada/naturezas', async (req, res) => {
 // ============================================================
 // b299 - as rotas de diagnostico deste ponto foram pra lib/rotas-debug.js (fatia 2)
 
+// 21/12/2026 - quantos volumes (caixas) cada produto tem, pro bipe da triagem (lib/produto-volumes-ponte; docs/PRODUTO-VOLUMES.md)
+const { registrarRotaVolumes } = require('./lib/produto-volumes-ponte');
+registrarRotaVolumes(app, { requerLogin, chaveEmpresa: 'good' });
+
 // NOVO v3.14.4: rota pra buscar EAN do produto pelo SKU
 // Usado quando a NF nao foi achada automaticamente e o frontend precisa do EAN pra bipagem
 app.get('/api/produto/ean-por-sku/:sku', requerLogin, async (req, res) => {

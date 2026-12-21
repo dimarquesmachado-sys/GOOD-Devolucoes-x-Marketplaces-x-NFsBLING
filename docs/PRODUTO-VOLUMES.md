@@ -1,4 +1,4 @@
-# Produto em mais de um volume (21/12/2026 — regra nova, ainda não feita aqui)
+# Produto em mais de um volume (21/12/2026)
 
 O GH1T (guincho, Girassol) vem em **2 caixas com o mesmo EAN**. O Bling não dá código pro 2º volume. O dono decidiu:
 
@@ -9,7 +9,21 @@ O GH1T (guincho, Girassol) vem em **2 caixas com o mesmo EAN**. O Bling não dá
   entra sozinho; o admin marca por cima. A regra inteira e o estado de cada app:
   https://github.com/dimarquesmachado-sys/Mover-Pedidos-Aguardando-x-Atendido/blob/main/docs/PRODUTO-VOLUMES.md
 
-## O que as Devoluções vão ter que fazer (quando for a vez delas)
+## O que já está feito aqui: a bipagem da triagem (21/12/2026)
+
+- Ao abrir a bipagem do ✅ Aprovar, `public/js/bipagem.js` (o mesmo das 3 empresas) pergunta `GET /api/produto/volumes?skus=…` —
+  a rota de `lib/produto-volumes-ponte.js`, montada na GOOD (`server.js`) e nas instâncias (`compat-AMB.js`, com a empresa delas),
+  que pergunta ao Mover-Pedidos pela ponte de sempre (`GET /<pasta-do-checkout>/produto-volumes`, só do registro de lá, sem Bling).
+- O produto de N caixas: a unidade só conta com **as N** (o EAN ou o SKU = caixa 1; `SKU-parteN` = caixa N, em qualquer ordem).
+  A 1ª caixa mostra "📦 caixa 1 de 2 — falta GH1T-parte2"; a mesma caixa duas vezes não vale; `-parte3` de um produto de 2 = bipe
+  errado. A unidade incompleta não entra no `itens_devolvidos` (é a peça que não voltou inteira: Parcial ou Forçar, como sempre).
+- O bipe que chega antes da resposta espera por ela. **"Não sei"** (a ponte fora, 502): a bipagem segue como sempre (uma leitura
+  por unidade) e **avisa** na tela — nunca conta como se soubesse que é 1 volume.
+- Teste: `test/bipagem-volumes.test.js`.
+
+**Ainda não feito:** o "produto errado" (divergente) não entende `SKU-parteN` (o código vai pra busca como SKU e não acha).
+
+## A regra (como foi pedida)
 
 - O produto devolvido de N volumes espera os **N bipes** (o EAN e cada `SKU-parteN`). Chegou só uma caixa → **"1 de N"**, sem
   fechar a triagem (como a devolução em vários pacotes).
