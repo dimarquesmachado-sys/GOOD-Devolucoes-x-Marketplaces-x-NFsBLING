@@ -291,6 +291,12 @@ function contarBipe(itemMatch, volume) {
       avisoVolumes('📦 ' + (itemMatch.sku || '-') + ': caixa ' + itemMatch.partes.length + ' de ' + itemMatch.volumes + ' — falta ' + faltam.join(', ') + '.');
       atualizarLinhaItem(idxV);
       document.getElementById('bipagemErro').style.display = 'none';
+      // (Codex #687) so veio uma caixa de um produto de varias: sem saida, o estoquista ficava preso. Libera o "finalizar com observacao"
+      // (nao conta a unidade como completa — o totalBipado nao mexe).
+      document.getElementById('bipagemForcar').style.display = 'block';
+      const tit = document.getElementById('bipagemForcarTitulo');
+      if (tit) tit.textContent = '⚠️ Só voltou parte das caixas? Você pode finalizar com observação';
+      atualizarBotaoForcar();
       return;
     }
     itemMatch.partes = [];   // a unidade completa: a proxima comeca do zero
@@ -352,6 +358,8 @@ function mostrarBipeErrado(codigo) {
     // 2a tentativa errada - libera "forcar com observacao"
     if (bipagemEstado.tentativasErro >= 2) {
       document.getElementById('bipagemForcar').style.display = 'block';
+      const tit = document.getElementById('bipagemForcarTitulo');
+      if (tit) tit.textContent = '⚠️ 2 erros de bipagem - você pode finalizar com observação';
       atualizarBotaoForcar();
     }
   }
