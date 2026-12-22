@@ -155,10 +155,19 @@ const PRODUTOS = { 'GH1T': { id: 11, codigo: 'GH1T', nome: 'Guincho', gtin: '789
       await abrir('48100000006');
       aceitar = false;
       r = await bipar('GH1T-parte2', false);
-      ok(dialogos.length === 1 && /caixa 2 do MESMO produto da NF/.test(dialogos[0]) && !r.ligado && pedidos.length === 0, '⚠️ a caixa do MESMO produto da NF: pergunta antes, e recusando não busca nada (' + (dialogos[0] || '').slice(0, 60) + ')');
+      ok(dialogos.length === 1 && /caixa 2 do MESMO produto da NF/.test(dialogos[0]) && !r.ligado && !r.correto, '⚠️ a caixa do MESMO produto da NF: pergunta (com a caixa já resolvida), e recusando não escolhe nada (' + (dialogos[0] || '').slice(0, 60) + ')');
+      const botaoBusca = await page.$eval('#modalDivergente button[onclick="buscarProdutoDivergente()"]', (b) => ({ desligado: b.disabled, texto: b.innerText }));
+      ok(!botaoBusca.desligado && /Buscar produto/.test(botaoBusca.texto), '  e o botão de buscar volta ligado depois da recusa');
       aceitar = true;
       r = await bipar('GH1T-parte2');
       ok(dialogos.length === 1 && r.correto && r.correto.sku === 'GH1T', '  confirmando, segue (o GH1T)');
+      // (Codex #688) a nota tem o KIT e voltou o SKU `KIT-parte2` DE VERDADE (outro produto): sem pergunta nenhuma, e ele
+      skuDaNota = 'KIT';
+      await abrir('48100000007');
+      aceitar = false;
+      r = await bipar('KIT-parte2');
+      ok(dialogos.length === 0 && r.correto && r.correto.sku === 'KIT-parte2' && r.correto.idBling === 13, '⚠️ Codex #688: nota do KIT, voltou o SKU KIT-parte2 de verdade — sem pergunta, é o outro produto');
+      aceitar = true;
       skuDaNota = 'KC6';
 
       ok(errosJs.length === 0, '  sem erro de JavaScript na página' + (errosJs.length ? ': ' + errosJs.join(' | ') : ''));
