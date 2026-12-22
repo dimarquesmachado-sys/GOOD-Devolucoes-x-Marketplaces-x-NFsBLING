@@ -129,6 +129,26 @@ const montar = (notas, xmls, extra) => cenario(Object.assign({ lista: notas.map(
     ok(r2.status === 200 && r2.gravado.nf_devolucao_id_bling === 'Z' && c.lidos.indexOf('Z') === 15,
       '[FULL-PROVA] A295: a 2a volta RETOMA pela que faltou ler e vincula a da prova: ' + r2.status + ' ' + r2.gravado.nf_devolucao_id_bling + ' (lida na posicao ' + c.lidos.indexOf('Z') + ')');
   }
+  // Codex #696 (P2): a 16a falha ao ser lida na 2a volta — na 3a ela tem que ser relida (nao ficar atras das 15 ja lidas)
+  {
+    const frente = Array.from({ length: 15 }, (_, i) => nota('F' + i, 51000 + i, { dataEmissao: '2026-09-' + String(10 + i).padStart(2, '0') }));
+    const certa = nota('Z', 52000, { dataEmissao: '2026-08-01' });
+    const xmls = { 'http://xml/Z': { status: 503 } }; frente.forEach((f) => { xmls['http://xml/' + f.id] = '<NFe></NFe>'; });
+    const c = montar(frente.concat([certa]), xmls);
+    await c.achar();
+    const r2 = await c.achar();
+    xmls['http://xml/Z'] = xmlRef(CH_VENDA);
+    const r3 = await c.achar();
+    ok(r2.status === 503 && r3.status === 200 && r3.gravado.nf_devolucao_id_bling === 'Z' && c.lidos.filter((x) => x === 'Z').length === 2,
+      '[FULL-PROVA] #696: XML da 16a que falhou e RELIDO antes das ja conferidas — e vincula quando volta: ' + r2.status + ', ' + r3.status);
+  }
+  // Codex #696 (P2): a mesma nota repetida em duas paginas da lista nao e "duas concorrendo"
+  {
+    const A = nota('A', 50070);
+    const c = cenario({ lista: [naLista(A), naLista(A)], detalhes: { A }, xmls: { 'http://xml/A': xmlRef(CH_VENDA) } });
+    const r = await c.achar();
+    ok(r.status === 200 && r.gravado.nf_devolucao_id_bling === 'A', '[FULL-PROVA] #696: a mesma nota repetida na lista conta uma vez so — vincula (nao 409): ' + r.status);
+  }
   // 17 parecidas sem prova nenhuma: a busca termina em duas voltas e a resposta e "confira" — nao fica incompleta pra sempre
   {
     const todas = Array.from({ length: 17 }, (_, i) => nota('P' + i, 53000 + i, { dataEmissao: '2026-09-' + String(10 + i).padStart(2, '0') }));

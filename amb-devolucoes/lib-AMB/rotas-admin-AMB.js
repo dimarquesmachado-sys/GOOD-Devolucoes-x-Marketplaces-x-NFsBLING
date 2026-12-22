@@ -404,7 +404,8 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
         const bateNome = nomeBateComNF(nomeNF);
         const bateValor = valorEsperado > 0 && nf.valorNota != null &&
           Math.abs(Number(nf.valorNota) - valorEsperado) < 0.05;
-        if (bateNome || bateValor) candidatos.push(nf);
+        // a paginacao pode repetir a mesma nota (importacao durante a varredura): conta uma vez so
+        if ((bateNome || bateValor) && !candidatos.some((c) => String(c.id) === String(nf.id))) candidatos.push(nf);
       }
       if (lista.length < 100) break;
     }
@@ -437,7 +438,8 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
       if (dsc.motivo === 'serie') foraDaSerie++; else if (dsc.motivo === 'outra_venda') deOutraVenda++;
       candidatos.splice(ci, 1);
     }
-    const jaVista = (nf) => (jaDescartadas.has(String(nf.id)) ? 1 : 0);
+    // nunca lida = 0; vista sem XML lido (precisa de nova tentativa) = 1; vista com resultado reaproveitavel = 2
+    const jaVista = (nf) => { const g = jaDescartadas.get(String(nf.id)); return !g ? 0 : (g.motivo === 'concorre' && !g.res ? 1 : 2); };
     candidatos.sort((a, b) => (jaVista(a) - jaVista(b)) || (forcaPrevia(b) - forcaPrevia(a)) || (new Date(b.dataEmissao || 0) - new Date(a.dataEmissao || 0)));
     let naoVerificadas = 0;
     // Codex #406 (P2): o que o corte de 15 deixa de fora nao foi lido — sem achado, isso nunca vira 404 definitivo
