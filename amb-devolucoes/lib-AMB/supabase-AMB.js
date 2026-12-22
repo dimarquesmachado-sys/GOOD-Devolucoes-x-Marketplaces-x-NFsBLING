@@ -276,7 +276,7 @@ async function triagensDoGrupo(grupo) {
   if (!db) return { ok: false, erro: erroInicial };
   try {
     // 22/12 (A304): + estado_atual e itens_devolvidos — a parte e reconhecida pelo CONTEUDO dela, nao pelo status (que concluir troca)
-    const r = await db.from(T.devolucoes).select('id, status, tipo, estado_atual, itens_devolvidos').eq('grupo_triagem', grupo);
+    const r = await db.from(T.devolucoes).select('id, status, tipo, estado_atual, itens_devolvidos, criado_em').eq('grupo_triagem', grupo);
     if (r.error) return { ok: false, erro: r.error.message };
     return { ok: true, registros: r.data || [] };
   } catch (e) {

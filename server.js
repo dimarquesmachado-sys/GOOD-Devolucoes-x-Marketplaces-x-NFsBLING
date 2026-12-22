@@ -4035,7 +4035,7 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
   const r = await umaVezPorGrupoGood(chave, async () => {
    try {
     // 1. a mesma chave: a resposta do 1o envio se perdeu — devolve o que ja esta gravado (nao grava de novo)
-    const ja = await supabase.from('devolucoes').select('id, tipo, status, estado_atual, itens_devolvidos').eq('grupo_triagem', chave);
+    const ja = await supabase.from('devolucoes').select('id, tipo, status, estado_atual, itens_devolvidos, created_at').eq('grupo_triagem', chave);
     if (ja.error) {
       if (TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(ja.error)) return { status: 503, corpo: { ok: false, sem_coluna: true, erro: 'a divisao boas/defeito ainda nao esta ligada (falta o SQL do grupo_triagem) — nada foi gravado' } };
       return { status: 500, corpo: { ok: false, erro: ja.error.message } };
@@ -4095,7 +4095,7 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
     if (error) {
       if (TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(error)) return { status: 503, corpo: { ok: false, sem_coluna: true, erro: 'a divisao boas/defeito ainda nao esta ligada (falta o SQL do grupo_triagem) — nada foi gravado' } };
       if (TRIAGEM_DIVIDIDA.grupoJaGravadoPorOutro(error)) {   // PR #700: o banco arbitrou — outro envio gravou este grupo antes
-        const outro = await supabase.from('devolucoes').select('id, tipo, status, estado_atual, itens_devolvidos').eq('grupo_triagem', chave);
+        const outro = await supabase.from('devolucoes').select('id, tipo, status, estado_atual, itens_devolvidos, created_at').eq('grupo_triagem', chave);
         if (!outro.error && (outro.data || []).length) return respostaDoGrupoGravadoGood(outro.data, div, chave);
       }
       if (error.code === '23505') return { status: 409, corpo: { ok: false, erro: 'duplicata', mensagem: 'Esta devolucao ja foi triada antes' } };
@@ -4106,7 +4106,7 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
     // umaVezPorGrupo so vale dentro de um processo) e os dois inseriram — eram 4 linhas. Gravei; confiro: se ha outro
     // conjunto com a chave e ele e o "primeiro", apago o MEU e respondo com o dele (o outro processo faz a mesma conta).
     {
-      const todas = await supabase.from('devolucoes').select('id, tipo, status, estado_atual, itens_devolvidos').eq('grupo_triagem', chave);
+      const todas = await supabase.from('devolucoes').select('id, tipo, status, estado_atual, itens_devolvidos, created_at').eq('grupo_triagem', chave);
       const q = todas.error ? { perdi: false } : TRIAGEM_DIVIDIDA.quemGravouPrimeiro(data || [], todas.data || []);
       if (q.perdi) {
         const del = await supabase.from('devolucoes').delete().in('id', (data || []).map((x) => x.id));

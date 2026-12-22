@@ -37,6 +37,11 @@ const EMPRESAS = [
     ok(DIV.conferirGravado([Object.assign({}, inteiro[0], { itens_devolvidos: JSON.stringify(inteiro[0].itens_devolvidos) }), inteiro[1], inteiro[2]], div).situacao === 'identico', '  a lista vinda como texto (json) vale igual');
     ok(DIV.quemGravouPrimeiro([{ id: 5 }, { id: 6 }], [{ id: 3 }, { id: 4 }, { id: 5 }, { id: 6 }]).perdi === true && DIV.quemGravouPrimeiro([{ id: 3 }, { id: 4 }], [{ id: 3 }, { id: 4 }, { id: 5 }]).perdi === false
       && DIV.quemGravouPrimeiro([{ id: 3 }], [{ id: 3 }]).perdi === false, '  dois conjuntos com a chave: fica o de menor id (e sozinho ninguem perde)');
+    // (PR #700) quem COMECOU a gravar depois recua, mesmo com o id "menor" (o uuid da GOOD e ao acaso)
+    ok(DIV.quemGravouPrimeiro([{ id: 'a-uuid', created_at: '2026-12-22T10:00:00.900Z' }], [{ id: 'a-uuid', created_at: '2026-12-22T10:00:00.900Z' }, { id: 'z-uuid', created_at: '2026-12-22T10:00:00.100Z' }]).perdi === true
+      && DIV.quemGravouPrimeiro([{ id: 'z-uuid', created_at: '2026-12-22T10:00:00.100Z' }], [{ id: 'a-uuid', created_at: '2026-12-22T10:00:00.900Z' }, { id: 'z-uuid', created_at: '2026-12-22T10:00:00.100Z' }]).perdi === false
+      && DIV.quemGravouPrimeiro([{ id: 7, criado_em: '2026-12-22T10:00:00.900Z' }], [{ id: 7, criado_em: '2026-12-22T10:00:00.900Z' }, { id: 9, criado_em: '2026-12-22T10:00:00.100Z' }]).perdi === true,
+      '  (PR #700) fica quem comecou a gravar ANTES (a data da linha), nao o menor id — o uuid do que gravou depois pode ser menor');
     ok(DIV.quemGravouPrimeiro([{ id: 'b-uuid' }], [{ id: 'a-uuid' }, { id: 'b-uuid' }]).perdi === true && DIV.quemGravouPrimeiro([{ id: 'a-uuid' }], [{ id: 'a-uuid' }, { id: 'b-uuid' }]).perdi === false, '  com id de texto (uuid da GOOD) os dois lados concordam em quem fica');
   }
 
@@ -106,7 +111,11 @@ const EMPRESAS = [
         const k = modo === 'sem o indice' ? 'grp-a304-' + e.nome.toLowerCase() + '-0000' : k1;
         const n = modo === 'sem o indice' ? 2 : 1;
         pg.sql(`create trigger atraso_a304 before insert on public.${T} for each statement execute function public.atraso_a304()`);
-        const [ra, rb] = await Promise.all([mandar(s, c1, corpo(n, itens(2), k)), mandar(s2, c2, corpo(n, itens(2), k))]);
+        // sem o indice vale a conferencia depois de gravar: fica quem COMECOU antes — o 2o processo sai 150 ms depois (os
+        // dois ainda passam do "ja tem?", o insert demora 500 ms), pra ordem ser sempre a mesma e o teste nao depender de
+        // quem a maquina atendeu primeiro. Com o indice o banco arbitra: os dois saem juntos.
+        const depois = (ms, fn) => new Promise((r) => setTimeout(r, ms)).then(fn);
+        const [ra, rb] = await Promise.all([mandar(s, c1, corpo(n, itens(2), k)), depois(modo === 'sem o indice' ? 150 : 0, () => mandar(s2, c2, corpo(n, itens(2), k)))]);
         pg.sql(`drop trigger atraso_a304 on public.${T}`);
         ja = json(ra) || {}; const jb = json(rb) || {};
         const g1 = doGrupo(k);
