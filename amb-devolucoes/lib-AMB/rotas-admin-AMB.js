@@ -21,6 +21,7 @@ const { registrarNFDevolucao } = require('../../lib/registro-nf-devolucao');   /
 const { chavesReferenciadas } = require('../../lib/nf-referencias-xml');   // 22/12 (A294): a venda que o XML da devolucao referencia
 const { corrigirMarketplaceExibido } = require('../../lib/marketplace-exibido');   // b813: o canal do card, igual ao do painel
 const { outrosCardsQueLancaram, cardDeOutraVendaComANF } = require('../../lib/nf-devolucao-entre-cards');   // 22/12 (A297)
+const { lerFilaInteira, depoisDe } = require('../../lib/fila-inteira');   // 22/12 (A310): a lista da varredura do FULL, inteira e em paginas
 
 module.exports = function registrarRotasAdminNF(app, deps) {
   const {
@@ -2443,9 +2444,16 @@ app.delete('/api/admin/devolucao/:id', requerAdmin, async (req, res) => {
          created_at); (P1) o RESULTADO da triagem fica em 'tipo' na GOOD (status = 'pendente') — o
          filtro olha os dois em JS, sem supor coluna; (P2) a serie e filtrada ANTES do corte, com
          folga de 500 linhas, pra card do FULL nao ficar atras de serie 1 recente. */
-      const { data, error } = await supabase.from(TAB).select('*')
-        .is('nf_devolucao_id_bling', null).gte(COL_CRIADO, desde).order(COL_CRIADO, { ascending: false }).limit(500);
-      if (error || !Array.isArray(data)) return;
+      /* 22/12/2026 (auditoria do Codex A310): o corte de 500 vinha ANTES de eliminar serie 1, concluidos e os demais
+         inelegiveis — com 500 linhas sem NF mais novas na frente, o card elegivel do FULL ficava de fora em TODAS as voltas.
+         Agora o concluido sai na consulta e a lista vem inteira, em paginas por cursor (lib/fila-inteira.js). O
+         orcamento nao muda: no maximo 3 buscas por volta — e o `_fullTentativas` (cada card espera a sua vez depois de
+         tentar) e o que faz a fila andar ate o mais antigo. Leitura que falha = volta perdida, nunca meia lista. */
+      const lido = await lerFilaInteira((cursor) => depoisDe(supabase.from(TAB).select('*')
+        .is('nf_devolucao_id_bling', null).or('status.is.null,status.neq.concluido')
+        .gte(COL_CRIADO, desde).order(COL_CRIADO, { ascending: false }).order('id', { ascending: false }), cursor, COL_CRIADO), { campoData: COL_CRIADO });
+      if (!lido.ok) { console.warn('[FULL-AUTO] nao li a lista dos cards sem NF (' + lido.erro + ') — tento na proxima volta'); return; }
+      const data = lido.registros;
       const serie = (d) => { const s = String(d.nf_serie || '').trim().replace(/^0+/, ''); if (s) return s; const ch = String(d.nf_chave || '').replace(/\D/g, ''); return ch.length === 44 ? ch.substr(22, 3).replace(/^0+/, '') : ''; };
       const RESULTADOS = ['aprovado', 'problema', 'divergente'];
       const aberto = (d) => !d.concluido_em && String(d.status || '').toLowerCase() !== 'concluido' &&
