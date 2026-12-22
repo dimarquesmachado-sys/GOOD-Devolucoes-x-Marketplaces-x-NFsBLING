@@ -46,7 +46,8 @@ async function telaMostra(resposta) {
   const ini = fonte.indexOf('async function consultarDefeitosMesmoSku()');
   const fim = fonte.indexOf('function toggleConserto()', ini);
   if (!(ini >= 0 && fim > ini)) throw new Error('marcadores da funcao da tela nao encontrados');
-  const el = {}; const pega = (id) => (el[id] = el[id] || { innerHTML: '', style: { display: 'none' } });
+  // (22/12, depois do A293 — PR #693) a tela so aceita a resposta com o modal do Problema ABERTO: o documento minimo tem o modal aberto
+  const el = {}; const pega = (id) => (el[id] = el[id] || { innerHTML: '', style: { display: 'none' }, classList: { contains: () => true } });
   const caixa = { window: { APP_BASE: '' }, document: { getElementById: pega }, encodeURIComponent,
     montarPayloadTriagem: () => ({ produto_sku: 'LIXA-80' }), fetch: async () => ({ json: async () => resposta }) };
   vm.createContext(caixa);
