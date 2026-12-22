@@ -17,13 +17,14 @@ const CH_OUTRA = chave(2, 60000);
 const xmlRef = (...chs) => '<nfeProc><NFe><infNFe><ide><NFref>' + chs.map((c) => '<refNFe>' + c + '</refNFe>').join('</NFref><NFref>') + '</NFref></ide></infNFe></NFe></nfeProc>';
 
 // xmls: { url: texto | { status } | 'cai' }
-function cenario({ lista, detalhes, xmls, paginaSemLista }) {
+function cenario({ lista, detalhes, xmls, paginaSemLista, outrosCards }) {
   const handlers = {};
   const app = { get: (p, ...f) => { handlers['GET ' + p] = f[f.length - 1]; }, post: (p, ...f) => { handlers['POST ' + p] = f[f.length - 1]; }, put() {}, delete() {}, patch() {}, use() {} };
   const reg = { id: 7, nf_chave: CH_VENDA, nf_serie: '2', nf_data_emissao: '2026-07-27T19:52:40-03:00', buyer_nome: 'Marcos Vieira Lima', produto_valor_unit: 897.9, produto_qtd: 1, produto_sku: 'PM1' };
   const gravado = {}; const lidos = [];
   const sb = { from: () => {
-    const q = { select() { return q; }, eq() { return q; }, is() { return q; }, single: async () => ({ data: reg, error: null }),
+    const q = { select() { return q; }, eq() { return q; }, is() { return q; }, neq() { return q; }, limit: async () => ({ data: outrosCards || [], error: null }),   // (A297) a consulta dos outros cards da mesma NF
+       single: async () => ({ data: reg, error: null }),
       update(o) { Object.assign(gravado, o); return { eq: async () => ({ error: null }) }; } };
     return q; }, storage: { from: () => ({}) } };
   const chamarBling = async (url) => {
@@ -165,6 +166,15 @@ const montar = (notas, xmls, extra) => cenario(Object.assign({ lista: notas.map(
     const c = montar(alheias, xmls);
     await c.achar(); const antes = c.lidos.length; const r = await c.achar();
     ok(antes === 3 && c.lidos.length === 3 && r.status === 404 && /OUTRA venda/.test(r.corpo.diag.dica), '  nota ja descartada (de outra venda) nao e lida de novo na volta seguinte, e a dica continua dizendo por que: ' + c.lidos.length + ' leitura(s)');
+  }
+
+  // 22/12/2026 (A297): a nota provada ja esta ligada a um card de OUTRA venda — nao e divisao, e engano: recusa
+  {
+    const A = nota('A', 58000);
+    let r = await montar([A], { 'http://xml/A': xmlRef(CH_VENDA) }, { outrosCards: [{ id: 91, nf_chave: CH_OUTRA, nf_numero: '60000' }] }).achar();
+    ok(r.status === 409 && r.corpo.em_outro_card === '91' && !r.gravado.nf_devolucao_id_bling && /OUTRA venda/.test(r.corpo.erro), '[FULL-PROVA] A297: a NF ja esta num card de OUTRA venda — nao vincula (409, diz o card): ' + r.status);
+    r = await montar([A], { 'http://xml/A': xmlRef(CH_VENDA) }, { outrosCards: [{ id: 92, nf_chave: CH_VENDA, nf_numero: '49286' }] }).achar();
+    ok(r.status === 200 && r.gravado.nf_devolucao_id_bling === 'A', '[FULL-PROVA] A297: a NF num card irmao da MESMA venda (a devolucao dividida) — vincula, e a mesma nota dos dois: ' + r.status);
   }
 
   console.log(falhas ? '\n=== ' + falhas + ' FALHA(S) ===' : '\n=== TODOS OS CASOS PASSARAM ===');

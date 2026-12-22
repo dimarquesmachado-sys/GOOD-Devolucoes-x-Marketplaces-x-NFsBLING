@@ -11,12 +11,13 @@ const CH_VENDA = '35260927548456000147550010001274061820750644';
 const CH_OUTRA = '35260927548456000147550010001299991820750600';
 const NAT = '15103';
 const XML = (ref) => '<nfeProc><NFe><infNFe Id="NFe1"><ide><NFref><refNFe>' + ref + '</refNFe></NFref></ide></infNFe></NFe></nfeProc>';
-function montar({ reg, paginas, detalhes, xmls, falharXml, depsExtra, falharPagina, erroLer }) {
+function montar({ reg, paginas, detalhes, xmls, falharXml, depsExtra, falharPagina, erroLer, outrosCards }) {
   const handlers = {};
   const app = { get: (p, ...f) => { handlers['GET ' + p] = f[f.length - 1]; }, post: (p, ...f) => { handlers['POST ' + p] = f[f.length - 1]; }, put() {}, delete() {}, patch() {}, use() {} };
   const gravado = {};
   const sb = { from: () => {
     const q = { select() { return q; }, eq() { return q; }, is() { return q; },
+      neq() { return q; }, limit: async () => ({ data: outrosCards || [], error: null }),   // (A297) a consulta dos outros cards da mesma NF
       single: async () => (erroLer ? { data: null, error: { message: 'connection reset' } } : { data: reg, error: null }),
       update(o) {
         const cond = {}; const u = {
@@ -56,6 +57,14 @@ const reg = { id: 132, nf_chave: CH_VENDA, nf_numero: '127406', buyer_nome: 'Jon
     const r = await m.chamar('POST /api/admin/vincular-devolucao-existente/:id', { params: { id: '132' }, body: {} });
     m.restaurar();
     ok(r.corpo.ok && r.gravado.nf_devolucao_numero === '129100', '⚠️ entre 7 de MESMO VALOR de outros clientes, liga a que o XML prova ser desta venda (antes: a mais recente, de outro cliente)'); }
+  // 1b) 22/12/2026 (A297): a devolucao provada ja esta ligada a um card de OUTRA venda — recusa; num card irmao da mesma venda, liga
+  { const certa = nfDev('CERTA', '129100', 'Jonatas Ramos De Souza', 29.9, '01');
+    for (const [outro, espera] of [[{ id: 900, nf_chave: CH_OUTRA, nf_numero: '129999' }, 409], [{ id: 901, nf_chave: CH_VENDA, nf_numero: '127406' }, 200]]) {
+      const m = montar({ reg: Object.assign({}, reg), paginas: [[certa]], detalhes: { CERTA: Object.assign({}, certa, { xml: 'x://CERTA' }) }, xmls: { 'x://CERTA': XML(CH_VENDA) }, outrosCards: [outro] });
+      const r = await m.chamar('POST /api/admin/vincular-devolucao-existente/:id', { params: { id: '132' }, body: {} });
+      m.restaurar();
+      ok(r.status === espera && (espera === 409 ? (!('nf_devolucao_numero' in r.gravado) && r.corpo.em_outro_card === '900' && /OUTRA venda/.test(r.corpo.erro)) : r.gravado.nf_devolucao_numero === '129100'),
+        '⚠️ A297: a NF ja ligada a card ' + (espera === 409 ? 'de OUTRA venda: nao vincula (409, diz o card)' : 'irmao da MESMA venda: vincula') + ' — ' + r.status); } }
   // 2) nenhuma referencia a venda -> NAO liga (a esteira conta falha e o card fica aberto)
   { const outras = [1, 2].map((i) => nfDev('O' + i, '1295' + i, 'Jonatas Outro', 29.9, '2' + i));
     const detalhes = {}; const xmls = {};
