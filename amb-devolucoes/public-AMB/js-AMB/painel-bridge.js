@@ -147,7 +147,8 @@
           });
           // Codex #590 (P1): na fabrica a falha do banco volta 200 com { ok:false } — so o JSON ok:true limpa a pendencia
           var j = null; try { j = await r.json(); } catch (e) { j = null; }
-          if (r.ok && j && j.ok === true) gravadas.push(f); else sobraram.push(Object.assign({}, f, { erro: r.ok ? ('servidor: ' + ((j && j.erro) || 'resposta sem ok')) : 'HTTP ' + r.status }));
+          // 22/12 (A298): o conflito (409) e o card ausente (404) trazem a instrucao de conciliacao no `erro` — ela aparece, nao so "HTTP 409"
+          if (r.ok && j && j.ok === true) gravadas.push(f); else sobraram.push(Object.assign({}, f, { erro: (j && j.erro) ? ('servidor: ' + j.erro) : (r.ok ? 'servidor: resposta sem ok' : 'HTTP ' + r.status) }));
         } catch (e) { sobraram.push(Object.assign({}, f, { erro: String(e && e.message || e) })); }
       }
       if (gravadas.length) {

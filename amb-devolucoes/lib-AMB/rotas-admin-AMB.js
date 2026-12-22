@@ -17,6 +17,7 @@
 // ============================================================
 
 const drenagem = require('../../lib/drenagem');   // b730 (P2-06): timers do retrofit param no SIGTERM; rodada para entre cards
+const { registrarNFDevolucao } = require('../../lib/registro-nf-devolucao');   // 22/12 (A298): o registro condicional da NF gerada
 const { chavesReferenciadas } = require('../../lib/nf-referencias-xml');   // 22/12 (A294): a venda que o XML da devolucao referencia
 const { corrigirMarketplaceExibido } = require('../../lib/marketplace-exibido');   // b813: o canal do card, igual ao do painel
 const { outrosCardsQueLancaram, cardDeOutraVendaComANF } = require('../../lib/nf-devolucao-entre-cards');   // 22/12 (A297)
@@ -2333,19 +2334,12 @@ app.put('/api/admin/registrar-devolucao-gerada/:id', requerAdmin, async (req, re
   if (!nf_devolucao_id_bling) return res.status(400).json({ ok: false, erro: 'nf_devolucao_id_bling obrigatorio' });
 
   try {
-    const { error } = await supabase
-      .from(TAB)
-      .update({
-        nf_devolucao_id_bling: String(nf_devolucao_id_bling),
-        nf_devolucao_numero: String(nf_devolucao_numero || ''),
-        nf_devolucao_gerada_em: new Date().toISOString(),
-      })
-      .eq('id', id);
-
-    if (error) {
-      return res.status(500).json({ ok: false, erro: error.message });
-    }
-    return res.json({ ok: true });
+    // 22/12/2026 (auditoria do Codex A298) - gravacao CONDICIONAL e conferida (lib/registro-nf-devolucao.js): gravava so
+    // pelo id do card — o registro atrasado trocava a NF que o card ja tinha, e com o card apagado (zero linhas, sem
+    // erro) respondia ok:true: a extensao tirava a pendencia e a NF ficava sem card.
+    const r = await registrarNFDevolucao(supabase, TAB, id, { idBling: nf_devolucao_id_bling, numero: nf_devolucao_numero,
+      extras: { nf_devolucao_gerada_em: new Date().toISOString() } });
+    return res.status(r.status).json(r.corpo);
   } catch (e) {
     return res.status(500).json({ ok: false, erro: e.message });
   }
