@@ -1669,9 +1669,9 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
       // dos marcadores), sem tocar o banco.
       const { corrigirMarketplaceExibido } = require('../../lib/marketplace-exibido');
       const [apr, prob, div] = await Promise.all([
-        db.listarFila({ status: 'aprovado' }),
-        db.listarFila({ status: 'problema' }),
-        db.listarFila({ status: 'divergente' }),
+        db.listarFila({ status: 'aprovado', inteira: true }),   // (A310) a fila INTEIRA: as 80 mais recentes escondiam a pendencia antiga
+        db.listarFila({ status: 'problema', inteira: true }),
+        db.listarFila({ status: 'divergente', inteira: true }),
       ]);
       // 17/12/2026 (auditoria do Codex A309: "O painel da fabrica mostra fila vazia quando o Supabase falha"): a fila que NAO
       // veio nao e fila vazia. Antes a falha de uma das 3 leituras virava lista vazia com sucesso e total menor — o admin via
@@ -1695,20 +1695,29 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
       // deixa sem o selo — a lista sai igual.
       try {
         const abertas = aprovadas.concat(problemas, divergentes);
-        const pedidos = [...new Set(abertas.map((d) => d.order_id).filter(Boolean))].slice(0, 300);
+        const pedidos = [...new Set(abertas.map((d) => d.order_id).filter(Boolean))];   // (Codex #703) sem corte: a fila vem inteira, o cruzamento vai em lotes
         const cliente = (typeof db.conectar === 'function') ? db.conectar() : null;
         if (pedidos.length && cliente && deps.chaveDados) {
           // shipment/rastreio sao os nomes GRAVADOS na captura: sem eles, 2 registros do mesmo pacote viram 2 caixas
-          const { data: cap, error: errCap } = await cliente.from('devolucoes_capturadas')
-            .select('pedido, marketplace, tipo_tiktok, status, shipment, rastreio, visto_por_ultimo, claim_id:cru->>claim_id, return_sn:cru->>return_sn, no_cd_ml:cru->>no_cd_ml, produto_qtd')   // 14/10: etiqueta trocada na mesma claim; b812: unidades da venda (ML)
-            .eq('empresa', deps.chaveDados).in('pedido', pedidos.slice(0, 300));
-          if (errCap) throw new Error(errCap.message || String(errCap));
+          const lotes = []; for (let i = 0; i < pedidos.length; i += 200) lotes.push(pedidos.slice(i, i + 200));
+          const cap = [];
+          for (const lote of lotes) {
+            const { data: c1, error: errCap } = await cliente.from('devolucoes_capturadas')
+              .select('pedido, marketplace, tipo_tiktok, status, shipment, rastreio, visto_por_ultimo, claim_id:cru->>claim_id, return_sn:cru->>return_sn, no_cd_ml:cru->>no_cd_ml, produto_qtd')   // 14/10: etiqueta trocada na mesma claim; b812: unidades da venda (ML)
+              .eq('empresa', deps.chaveDados).in('pedido', lote);
+            if (errCap) throw new Error(errCap.message || String(errCap));
+            cap.push(...(c1 || []));
+          }
           // as irmas JA CONCLUIDAS contam como caixa recebida (senao emitir uma e recarregar devolve a outra pra
           // "aguardando"); entram so na conta, nao na resposta. b609 (Codex): buscadas PELOS PEDIDOS ativos — a janela
           // global de 200 (listarFila) perdia irma antiga e o card ficava "aguardando outra caixa" com todas ja aqui.
-          const { data: conc, error: errConc } = await cliente.from(db.tabelas.devolucoes)
-            .select('*').eq('status', 'concluido').in('order_id', pedidos);
-          if (errConc) throw new Error(errConc.message || String(errConc));
+          const conc = [];
+          for (const lote of lotes) {
+            const { data: c2, error: errConc } = await cliente.from(db.tabelas.devolucoes)
+              .select('*').eq('status', 'concluido').in('order_id', lote);
+            if (errConc) throw new Error(errConc.message || String(errConc));
+            conc.push(...(c2 || []));
+          }
           // Codex #675: a triagem guardada (fila que falhou) pode ja ter sido concluida — o registro vivo vence, senao a
           // mesma caixa conta 2x em anotar() e "1 de 2" vira "todas chegaram".
           const idsConc = new Set((conc || []).map((d) => d.id));
