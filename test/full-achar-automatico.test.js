@@ -13,7 +13,7 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
     const reg = (m) => (p, ...f) => { const route = { path: p, methods: { [m]: true }, stack: f.map((h) => ({ handle: h })) }; stack.push({ route }); };
     const app = { stack, get: reg('get'), post: reg('post'), put: reg('put'), delete: reg('delete'), patch: reg('patch'), use() {} };
     const cards = [{ id: 1, nf_serie: '2', status: 'aprovado' }, { id: 2, nf_serie: '1', status: 'problema' }, { id: 3, nf_chave: '35260727548456000147550020000492861144343275', status: 'divergente' }];
-    const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, order() { return q; }, limit: async () => ({ data: cards, error: null }), eq() { return q; }, single: async () => ({ data: null }) };
+    const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, order() { return q; }, limit: async () => ({ data: cards, error: null }), or() { return q; }, range: async (a, b) => ({ data: cards.slice(a, b + 1), error: null }), eq() { return q; }, single: async () => ({ data: null }) };
     const deps = { supabase: { from: () => q, storage: { from: () => ({}) } }, requerAdmin: (a, b, n) => n && n(), adminOk: () => true, sleep: async () => {}, chamarBling: async () => ({ ok: false }), chamarML: async () => ({ ok: false }), buscarNFnoML: async () => null, buscarNFePorId: async () => null, buscarNFBlindada: async () => null, resolverIdNFPorChave: async () => null, mapItensNF: () => [], tabelaDevolucoes: 'devolucoes_girassol', listarDepositos: async () => ({ ok: true, depositos: [] }) };
     delete require.cache[require.resolve(arq)];
     require(arq)(app, deps);
@@ -37,7 +37,7 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
       const stack = [];
       const reg = (m) => (p, ...f) => { const route = { path: p, methods: { [m]: true }, stack: f.map((h) => ({ handle: h })) }; stack.push({ route }); };
       const app = { stack, get: reg('get'), post: reg('post'), put: reg('put'), delete: reg('delete'), patch: reg('patch'), use() {} };
-      const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, order() { return q; }, limit: async () => ({ data: cards, error: null }), eq() { return q; }, single: async () => ({ data: null }) };
+      const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, order() { return q; }, limit: async () => ({ data: cards, error: null }), or() { return q; }, range: async (a, b) => ({ data: cards.slice(a, b + 1), error: null }), eq() { return q; }, single: async () => ({ data: null }) };
       const deps = { supabase: { from: () => q, storage: { from: () => ({}) } }, requerAdmin: (a, b, n) => n && n(), adminOk: () => true, sleep: async () => {}, chamarBling: async () => ({ ok: false }), chamarML: async () => ({ ok: false }), buscarNFnoML: async () => null, buscarNFePorId: async () => null, buscarNFBlindada: async () => null, resolverIdNFPorChave: async () => null, mapItensNF: () => [], tabelaDevolucoes: 'devolucoes_amb', listarDepositos: async () => ({ ok: true, depositos: [] }) };
       delete require.cache[require.resolve(arq)];
       require(arq)(app, deps);
@@ -61,6 +61,47 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
     ok(b.chamados.length === 0, '⚠️ V-28 so cards do Full da Shopee: nenhuma busca no Bling, em nenhuma volta (' + b.chamados.join() + ')');
   }
   const fs = require('fs');
+  // A310 (auditoria do Codex, 14/12/2026): o corte de 500 vinha ANTES de eliminar serie 1 e os demais inelegiveis — o card
+  // elegivel do FULL atras de 500 linhas mais novas ficava de fora em TODAS as voltas. O banco falso aqui responde em
+  // paginas de verdade (range) e entrega no maximo 200 por vez, como um servidor com teto.
+  {
+    const arq = path.join(__dirname, '..', 'amb-devolucoes', 'lib-AMB', 'rotas-admin-AMB.js');
+    const montar = (cards, opc) => {
+      const chamados = []; const st = { leituras: 0, filtros: [], ordens: [] };
+      const stack = [];
+      const reg = (m) => (p, ...f) => { const route = { path: p, methods: { [m]: true }, stack: f.map((h) => ({ handle: h })) }; stack.push({ route }); };
+      const app = { stack, get: reg('get'), post: reg('post'), put: reg('put'), delete: reg('delete'), patch: reg('patch'), use() {} };
+      const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, eq() { return q; }, single: async () => ({ data: null }),
+        or(f) { st.filtros.push(f); return q; }, order(c) { st.ordens.push(c); return q; },
+        limit: async () => ({ data: cards.slice(0, 500), error: null }),   // o caminho antigo: so as 500 primeiras
+        range: async (a, b) => { st.leituras++; if (opc && opc.falhaNa === st.leituras) return { data: null, error: { message: 'timeout' } }; return { data: cards.slice(a, Math.min(b + 1, a + 200)), error: null }; } };
+      const deps = { supabase: { from: () => q, storage: { from: () => ({}) } }, requerAdmin: (a, b, n) => n && n(), adminOk: () => true, sleep: async () => {}, chamarBling: async () => ({ ok: false }), chamarML: async () => ({ ok: false }) };
+      delete require.cache[require.resolve(arq)];
+      require(arq)(app, deps);
+      const camada = stack.find((l) => l.route.path === '/api/admin/full-vincular/:id');
+      camada.route.stack[camada.route.stack.length - 1].handle = async (req, res) => { chamados.push(req.params.id); res.status(404).json({ ok: false, erro: 'nao achei' }); };
+      return { deps, chamados, st };
+    };
+    // 650 cards de serie 1 (nunca elegiveis) mais novos, e o do FULL la no fim
+    const serie1 = Array.from({ length: 650 }, (_, i) => ({ id: 1000 + i, nf_serie: '1', status: 'aprovado' }));
+    const a = montar(serie1.concat([{ id: 77, nf_serie: '2', status: 'aprovado', marketplace: 'ml', order_id: '2000099900000077' }]));
+    await a.deps.varrerFullSemNF();
+    ok(a.chamados.join() === '77', '⚠️ A310 o card do FULL atras de 650 inelegiveis mais novos e procurado (ficava de fora em todas as voltas): ' + (a.chamados.join() || 'nenhum'));
+    ok(a.st.filtros.some((f) => /status\.neq\.concluido/.test(f)) && a.st.ordens.includes('id'), '⚠️ A310 o concluido sai na consulta e a ordem tem o desempate pelo id');
+    // 10 elegiveis: 3 por volta, e as voltas seguintes ANDAM a fila ate o mais antigo (o orcamento nao muda)
+    const dez = Array.from({ length: 10 }, (_, i) => ({ id: 200 + i, nf_serie: '2', status: 'aprovado', marketplace: 'ml', order_id: '20000999000002' + i }));
+    const b = montar(serie1.slice(0, 300).concat(dez));
+    await b.deps.varrerFullSemNF();
+    ok(b.chamados.length === 3 && b.chamados.join() === '200,201,202', '⚠️ A310 o orcamento segue 3 buscas por volta (' + b.chamados.join() + ')');
+    for (let i = 0; i < 3; i++) await b.deps.varrerFullSemNF();
+    ok(b.chamados.length === 10 && b.chamados[9] === '209', '⚠️ A310 as voltas seguintes andam a fila ate o ultimo (' + b.chamados.length + ' procurados em 4 voltas)');
+    // a 2a pagina falha: a volta e perdida inteira — nao procura com meia lista
+    const c = montar(dez.concat(serie1.slice(0, 300)), { falhaNa: 2 });
+    await c.deps.varrerFullSemNF();
+    ok(c.chamados.length === 0, '⚠️ A310 leitura que falha no meio: a volta nao roda com meia lista (' + c.chamados.length + ' buscas)');
+    await c.deps.varrerFullSemNF();
+    ok(c.chamados.length === 3, '  e a volta seguinte, com a leitura boa, procura normalmente');
+  }
   for (const [arq, col] of [['amb-devolucoes/lib-AMB/rotas-admin-AMB.js', 'criado_em']]) {
     const s = fs.readFileSync(path.join(__dirname, '..', arq), 'utf8');
     // b544: na copia da AMB/Girassol a coluna virou parametro (COL_CRIADO, padrao criado_em) — a unificacao das rotas
