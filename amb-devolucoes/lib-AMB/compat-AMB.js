@@ -1435,7 +1435,7 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
     // vem ANTES e e conferida; sem gravar, o conserto nao e criado. Repetir nao duplica (lib/retirada-do-doador.js).
     if (doador) {
       const ret = await require('../../lib/retirada-do-doador').anotarRetirada(db.cliente(), db.tabelas.pecasRetiradas, {
-        defeitoId: doador, peca: peca || problema, usadaEm: d.shipment_id || d.nf_chave || d.order_id || d.nf_numero || d.magalu_protocolo || null, quem: req.usuario });
+        defeitoId: doador, peca: peca || problema, usadaEm: d.operacao_id ? (String(d.shipment_id || d.nf_chave || d.order_id || d.nf_numero || d.magalu_protocolo || '') + ' [' + String(d.operacao_id).slice(0, 64) + ']') : '', quem: req.usuario });
       if (!ret.ok) {
         return res.status(503).json({ ok: false, erro: 'nao consegui anotar de qual peca com defeito saiu a parte (#' + doador + ') — o conserto NAO foi gravado, tente de novo' });
       }

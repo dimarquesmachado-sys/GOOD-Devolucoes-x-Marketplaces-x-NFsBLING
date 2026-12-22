@@ -4730,8 +4730,11 @@ app.post('/api/triagem/consertado', requerEstoquista, exigirFotosValidas, async 
   // novo). Repetir nao duplica: a identidade e (doador, peca, destino) — lib/retirada-do-doador.js. O doador CONTINUA
   // em defeito: isto e a nota permanente do que saiu dele.
   if (doadorId && peca) {
-    const usadaEm = dados.nf_numero ? ('NF ' + dados.nf_numero) : (dados.order_id ? ('pedido ' + dados.order_id)
-      : ('envio ' + String(dados.shipment_id || dados.nf_chave || dados.magalu_protocolo)));
+    // Codex (PR #694): o numero da NF nao distingue dois consertos (serie/emitente repetem, 2 unidades na mesma NF). A identidade
+    // e o `operacao_id` que a tela gera por conserto (o mesmo no reenvio); sem ele nao ha como reconhecer repeticao — grava direto.
+    const opId = String(dados.operacao_id || '').trim().slice(0, 64);
+    const usadaEm = opId ? ((dados.nf_numero ? ('NF ' + dados.nf_numero) : (dados.order_id ? ('pedido ' + dados.order_id)
+      : ('envio ' + String(dados.shipment_id || dados.nf_chave || dados.magalu_protocolo)))) + ' [' + opId + ']') : '';
     const ret = await require('./lib/retirada-do-doador').anotarRetirada(supabase, 'pecas_retiradas', { defeitoId: doadorId, peca, usadaEm, quem: req.usuario });
     if (!ret.ok) {
       console.warn('[CONSERTO] nao gravou a peca retirada:', ret.erro);

@@ -20,8 +20,18 @@ const { subir } = require('./_boot-real');
 const { obterEmpresa } = require('../lib/empresas');
 const registrar = require('../lib/defeitos-ciclo');
 let falhas = 0;
+const { anotarRetirada } = require('../lib/retirada-do-doador');
 const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o); };
 
+// Codex (PR #694): a corrida — o indice unico barra a 2a gravacao e isso e SUCESSO (ja), nao erro
+(async () => {
+  const mk = (insErr) => ({ from: () => { const q = { select: () => q, eq: () => q, limit: () => q, insert: () => q, then: (f) => f(q.__ins ? { error: insErr } : { data: [] }) }; q.insert = () => { q.__ins = true; return q; }; return q; } });
+  const e23505 = { code: '23505', message: 'duplicate key' };
+  const r1 = await anotarRetirada(mk(e23505), 't', { defeitoId: 1, peca: 'x', usadaEm: 'NF 1 [op]' });
+  ok(r1.ok === true && r1.ja === true, '[RETIRADA-A291] corrida (23505 no insert): conta como ja gravada');
+  const r2 = await anotarRetirada(mk(e23505), 't', { defeitoId: 1, peca: 'x', usadaEm: '' });
+  ok(r2.ok === false, '  sem destino a 23505 continua erro');
+})();
 function pedir(porta, caminho, corpo, papel) {
   return new Promise((resolve, reject) => {
     const dados = JSON.stringify(corpo || {});
@@ -52,8 +62,9 @@ function pedir(porta, caminho, corpo, papel) {
     const ret = () => pg.tabela(T_PEC).map((r) => r.defeito_id + ':' + r.peca + ':' + r.usada_em).sort();
     const coms = () => pg.tabela(T_COM).filter((c) => /Peca retirada para montar/.test(c.texto || '')).length;
     // recusa a N-esima gravacao de retirada (0 = nenhuma; 'todas' = todas)
-    let conta = 0, recusar = 0;
+    let conta = 0, recusar = 0, lerFalha = false;
     pg.ganchos.interceptar = (p) => {
+      if (lerFalha && p.metodo === 'GET' && p.tabela === T_PED) return { status: 500, corpo: { message: 'statement timeout' } };
       if (p.metodo !== 'POST' || p.tabela !== T_PEC) return null;
       conta++;
       return (recusar === 'todas' || conta === recusar) ? { status: 500, corpo: { message: 'statement timeout' } } : null;
@@ -93,7 +104,11 @@ function pedir(porta, caminho, corpo, papel) {
       }
       const soEstoq = await pedir(porta, '/api/defeitos/pedido/' + id2 + '/decidir', { acao: 'autorizar' }, 'estoquista');
       ok(soEstoq.status === 403, '  (o estoquista continua sem poder decidir: 403)');
-      recusar = 0;
+      // Codex (PR #694): o pedido ilegivel NAO deixa a decisao andar sem conferir as retiradas
+      recusar = 0; lerFalha = true;
+      const lf = await pedir(porta, '/api/defeitos/pedido/' + id2 + '/decidir', { acao: 'recusar' });
+      lerFalha = false;
+      ok(lf.status === 503 && lf.json.ok === false && pg.tabela(T_PED).find((x) => x.id === id2).status === 'pendente', '[RETIRADA-A291] pedido ilegivel na decisao: 503, segue PENDENTE (' + lf.status + ')');
       const e = await pedir(porta, '/api/defeitos/pedido/' + id2 + '/decidir', { acao: 'autorizar' });
       ok(e.status === 200 && e.json.ok === true && pg.tabela(T_PED).find((x) => x.id === id2).status === 'autorizado', '[RETIRADA-A291] com o banco de volta, a decisao anota e anda (' + e.status + ')');
       ok(ret().length === 4 && ret().filter((x) => x.endsWith('pedido #' + id2 + ' (SKU-S)')).length === 2 && coms() === 4, '  e as duas retiradas daquele pedido estao gravadas, uma vez cada: ' + ret().length);
@@ -122,7 +137,7 @@ function pedir(porta, caminho, corpo, papel) {
       console.log('\n── conserto · ' + emp.nome);
       const login = await s.pedir(emp.rota + '/api/auth/login', { metodo: 'POST', corpo: { usuario: 'esto', senha: 's1' } });
       const cookie = ((login.headers['set-cookie'] || []).find((x) => /^sessao/.test(x)) || '').split(';')[0];
-      const corpo = { shipment_id: 'ENVIO-A291-' + emp.nome, nf_numero: '4321', nf_chave: '3526' + '0'.repeat(40), produto_sku: 'SKU-S', produto_titulo: 'Luminaria', descricao: 'cupula trincada', peca: 'cupula', doador_id: 77 };
+      const corpo = { shipment_id: 'ENVIO-A291-' + emp.nome, nf_numero: '4321', nf_chave: '3526' + '0'.repeat(40), produto_sku: 'SKU-S', produto_titulo: 'Luminaria', descricao: 'cupula trincada', peca: 'cupula', doador_id: 77, operacao_id: 'op-1' };
       const consertos = () => pg.tabela(emp.dev).filter((d) => /CONSERTADO/.test(d.problema_descricao || '')).length;
       const rets = () => pg.tabela(emp.pec).filter((r) => String(r.defeito_id) === '77');
       const mandar = () => s.pedir(emp.rota + '/api/triagem/consertado', { metodo: 'POST', cookie, corpo });
@@ -142,9 +157,13 @@ function pedir(porta, caminho, corpo, papel) {
       const r0 = rets()[0] || {};
       ok(r0.peca === 'cupula' && r0.quem === 'esto' && !!r0.usada_em, '  a retirada diz a peca, quem tirou e pra onde foi: ' + JSON.stringify({ peca: r0.peca, quem: r0.quem, usada_em: r0.usada_em }));
 
+      // Codex (PR #694): outro conserto com a MESMA NF e outra operacao grava a sua retirada (nao e repeticao)
+      const outro = await s.pedir(emp.rota + '/api/triagem/consertado', { metodo: 'POST', cookie, corpo: Object.assign({}, corpo, { shipment_id: 'ENVIO-OUTRO-' + emp.nome, operacao_id: 'op-2' }) });
+      ok(outro.status === 200 && rets().length === 2, '[RETIRADA-A291] ' + emp.nome + ': 2o conserto, mesma NF e mesmo doador, outra operacao: 2 retiradas (' + outro.status + ', ' + rets().length + ')');
+
       // sem doador, o conserto segue como sempre (nenhuma retirada)
       const semDoador = await s.pedir(emp.rota + '/api/triagem/consertado', { metodo: 'POST', cookie, corpo: Object.assign({}, corpo, { shipment_id: 'ENVIO-SEM-DOADOR-' + emp.nome, doador_id: null, peca: '' }) });
-      ok(semDoador.status === 200 && consertos() === 2 && rets().length === 1, emp.nome + ': conserto sem doador: gravado, sem retirada (' + semDoador.status + ')');
+      ok(semDoador.status === 200 && consertos() === 3 && rets().length === 2, emp.nome + ': conserto sem doador: gravado, sem retirada (' + semDoador.status + ')');
     }
   } catch (e) {
     ok(false, 'excecao: ' + (e && e.stack));

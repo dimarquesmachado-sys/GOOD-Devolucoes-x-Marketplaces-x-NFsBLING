@@ -679,6 +679,9 @@ async function enviarProblema() {
       pc.fotos = fotosOk;
       pc.peca = (document.getElementById('conPeca') || {}).value || '';
       pc.doador_id = (document.getElementById('conDoador') || {}).value || null;
+      // Codex (PR #694): a identidade deste conserto — a mesma no reenvio, outra no proximo (zerada ao concluir)
+      if (!window._operacaoConserto) window._operacaoConserto = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+      pc.operacao_id = window._operacaoConserto;
       if (window._forcarTriagem) pc.forcar = true;
       var rc = await fetch((window.APP_BASE || '') + '/api/triagem/consertado', {
         method: 'POST', credentials: 'same-origin',
@@ -699,6 +702,7 @@ async function enviarProblema() {
         return;
       }
       if (semFotos) fecharModal('modalProblema');   // b778: sem camera, o modal ainda esta aberto
+      window._operacaoConserto = null;   // conserto gravado: o proximo e outra operacao
       toast('🔧 Consertado! Vai pro estoque.', 'ok');
       if (dc.aviso) toast('⚠️ ' + dc.aviso, 'warn');   // b823: salvo, mas com pendencia — avisa (como o aprovar)
       avisarFotosPendentes(dc, pc.fotos);   // b823
