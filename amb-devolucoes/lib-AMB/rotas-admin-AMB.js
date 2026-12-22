@@ -1991,7 +1991,13 @@ app.get('/api/admin/resolver-id-nf', requerAdmin, async (req, res) => {
 
     // Se nao veio o id interno, descobre pelo numero (varre /nfe)
     if (!idBling) {
-      const r = await buscarNFnoBlingPorNumero(numero, data, { maxPaginas: 50 });
+      // 22/12/2026 (auditoria do Codex A296: "O gerador perde a chave da venda no recurso a busca por numero") - a busca por
+      // numero era feita SEM a chave e ficava com a nota MAIS RECENTE daquele numero. Duas series com o mesmo numero (a 637
+      // serie 1 e a 637 serie 3): o gerador recebia o id da OUTRA venda e mandava a extensao emitir a devolucao em cima dela.
+      // Agora a chave vai junto (a busca ja filtra a serie) e a nota achada e CONFERIDA contra ela; sem chave e com mais de
+      // uma nota do mesmo numero, ninguem escolhe pelo dono.
+      const temChave = chave.length === 44;
+      const r = await buscarNFnoBlingPorNumero(numero, data, temChave ? { maxPaginas: 50, chave } : { maxPaginas: 50 });
       if (!r.ok) {
         return res.status(502).json({ ok: false, erro: 'Erro ao consultar o Bling ao buscar a NF' });
       }
@@ -2001,9 +2007,40 @@ app.get('/api/admin/resolver-id-nf', requerAdmin, async (req, res) => {
           erro: `NF ${numero} nao encontrada nas ultimas ${r.totalScanned || 0} NFs do Bling`,
         });
       }
-      idBling = String(r.match.id);
-      numeroNF = r.match.numero;
-      if (r.match.loja && r.match.loja.id != null) idLoja = String(r.match.loja.id);
+      const achadas = (Array.isArray(r.candidatas) && r.candidatas.length) ? r.candidatas : [r.match];
+      const chaveDe = (nf) => String((nf && nf.chaveAcesso) || '').replace(/\D/g, '');
+      const resumo = (nf) => ({ id: String(nf.id), numero: String(nf.numero || ''), serie: nf.serie != null ? String(nf.serie) : (chaveDe(nf).length === 44 ? chaveDe(nf).slice(22, 25).replace(/^0+/, '') : null), data: nf.dataEmissao || null });
+      let certa = null;
+      if (temChave) {
+        certa = achadas.find((nf) => chaveDe(nf) === chave) || null;
+        let naoLidas = 0;
+        if (!certa) {
+          // a lista do Bling nem sempre traz a chave: a que veio sem ela e conferida no detalhe (ate 5)
+          const semChaveNaLista = achadas.filter((nf) => chaveDe(nf).length !== 44);
+          naoLidas += Math.max(0, semChaveNaLista.length - 5);   // o que passar de 5 fica sem conferir: nao vira "nao e"
+          for (const c of semChaveNaLista.slice(0, 5)) {
+            const rD = await buscarNFePorId(c.id);
+            const det = rD.ok ? rD.data?.data : null;
+            if (!det) { naoLidas++; continue; }
+            if (chaveDe(det) === chave) { certa = det; break; }
+          }
+        }
+        if (!certa && naoLidas > 0) {
+          return res.status(503).json({ ok: false, erro: `Achei NF com o numero ${numero} no Bling, mas nao consegui conferir se e a deste card (o Bling nao devolveu o detalhe) — nada foi enviado, tente de novo` });
+        }
+        if (!certa) {
+          return res.status(409).json({ ok: false, outra_nota: true, candidatas: achadas.slice(0, 10).map(resumo),
+            erro: `Achei ${achadas.length} NF com o numero ${numero} no Bling, mas nenhuma e a deste card (a chave e outra — outra serie ou outra venda). Nada foi enviado pra extensao.` });
+        }
+      } else if (achadas.length > 1) {
+        return res.status(409).json({ ok: false, escolher: true, candidatas: achadas.slice(0, 10).map(resumo),
+          erro: `Ha ${achadas.length} NFs com o numero ${numero} no Bling (${achadas.slice(0, 10).map((nf) => 'serie ' + (resumo(nf).serie || '?') + ' de ' + String(nf.dataEmissao || '?').slice(0, 10)).join('; ')}) e este card nao tem a chave da NF de venda pra dizer qual e a dele. Nada foi enviado pra extensao.` });
+      } else {
+        certa = achadas[0];
+      }
+      idBling = String(certa.id);
+      numeroNF = certa.numero;
+      if (certa.loja && certa.loja.id != null) idLoja = String(certa.loja.id);
     }
 
     // Garante o idLoja: busca a NF individual (GET /nfe/{id}), que traz "loja".
