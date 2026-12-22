@@ -142,7 +142,8 @@
           // esteira. Ela manda `emitir: true`, e a devolucao sairia com os
           // itens da nota INTEIRA — o que este fluxo veio evitar.
           && c.dataset.sorascunho !== '1'
-          && faltasDoCard(c.dataset.id).length === 0)   // b500: devolucao PARCIAL so em rascunho, nunca no lote
+          && faltasDoCard(c.dataset.id).length === 0   // b500: devolucao PARCIAL so em rascunho, nunca no lote
+          && pecasSemConferenciaDoCard(c.dataset.id) === 0)   // A306: triado sem bipar com mais de uma peca na nota — confirma no botao do card
         .map(c => ({
           id: c.dataset.id,
           nfid: c.dataset.nfid || '',
@@ -157,12 +158,16 @@
       const puladosRascunho = marcados.filter(c => c.dataset.full !== '1' && temNF(c) && c.dataset.sorascunho === '1').length;
       const puladosParcial = marcados.filter(c => c.dataset.full !== '1' && temNF(c) && c.dataset.sorascunho !== '1'
         && faltasDoCard(c.dataset.id).length > 0).length;
-      const pulados = puladosSemNF + puladosRascunho + puladosParcial;
+      // A306 - triado sem bipar, nota com mais de uma peca: ninguem contou o que voltou; o lote nao pergunta, entao nao leva
+      const puladosSemConferir = marcados.filter(c => c.dataset.full !== '1' && temNF(c) && c.dataset.sorascunho !== '1'
+        && faltasDoCard(c.dataset.id).length === 0 && pecasSemConferenciaDoCard(c.dataset.id) > 0).length;
+      const pulados = puladosSemNF + puladosRascunho + puladosParcial + puladosSemConferir;
       const linhaFull = puladosFull > 0 ? `🏬 ${puladosFull} card(s) FULL serão pulados (NF de devolução é emitida pelo próprio marketplace).\n` : '';
       const linhasPulados =
         (puladosSemNF > 0 ? `⚠️ ${puladosSemNF} selecionado(s) SEM NF serão pulados (rode o 🔎 Buscar NFs pra eles).\n` : '') +
         (puladosRascunho > 0 ? `📝 ${puladosRascunho} card(s) "só rascunho" (estornadas sem retorno) serão pulados — gere a NF pelo botão do card.\n` : '') +
-        (puladosParcial > 0 ? `🧩 ${puladosParcial} card(s) com devolução PARCIAL (o que voltou não bate com a NF) serão pulados — gere em rascunho pelo botão do card.\n` : '');
+        (puladosParcial > 0 ? `🧩 ${puladosParcial} card(s) com devolução PARCIAL (o que voltou não bate com a NF) serão pulados — gere em rascunho pelo botão do card.\n` : '') +
+        (puladosSemConferir > 0 ? `🔢 ${puladosSemConferir} card(s) triados SEM BIPAR com mais de uma peça na nota serão pulados — confirme o que voltou pelo botão do card.\n` : '');
       if (fila.length === 0) {
         toast(puladosFull > 0 && pulados === 0
           ? 'Só tem card FULL selecionado — a NF de devolução deles é emitida pelo próprio marketplace (selo 🏬).'
@@ -515,6 +520,11 @@
     }
 
     async function confirmarGerarDevolucao(devolucaoId, idNFOriginalBling, nfNumero, emitir, chaveNF) {
+      // A306 - triado sem bipar, nota com mais de uma peca: o emitir direto so sai com a confirmacao marcada (o rascunho, sempre)
+      if (emitir && typeof composicaoPendente === 'function' && composicaoPendente()) {
+        toast('Triado sem bipar: marque que voltaram todas as peças da nota, ou gere o rascunho.', 'err');
+        return;
+      }
       if (!idsFiscaisOk()) return;   // trava: ids da AMB ausentes
       // v3.28: le o deposito ANTES de trocar o conteudo do modal pelo spinner
       const depModalEl = document.getElementById('depModal');
