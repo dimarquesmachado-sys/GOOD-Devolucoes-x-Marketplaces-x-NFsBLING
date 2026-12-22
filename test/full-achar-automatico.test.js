@@ -13,7 +13,7 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
     const reg = (m) => (p, ...f) => { const route = { path: p, methods: { [m]: true }, stack: f.map((h) => ({ handle: h })) }; stack.push({ route }); };
     const app = { stack, get: reg('get'), post: reg('post'), put: reg('put'), delete: reg('delete'), patch: reg('patch'), use() {} };
     const cards = [{ id: 1, nf_serie: '2', status: 'aprovado' }, { id: 2, nf_serie: '1', status: 'problema' }, { id: 3, nf_chave: '35260727548456000147550020000492861144343275', status: 'divergente' }];
-    const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, order() { return q; }, limit: async () => ({ data: cards, error: null }), or() { return q; }, range: async (a, b) => ({ data: cards.slice(a, b + 1), error: null }), eq() { return q; }, single: async () => ({ data: null }) };
+    const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, order() { return q; }, or(f) { if (/\.lt\./.test(String(f))) q._fim = true; else q._fim = false; return q; }, limit: async () => ({ data: q._fim ? [] : cards.map((c) => Object.assign({ criado_em: '2026-12-01T10:00:00Z' }, c)), error: null }), eq() { return q; }, single: async () => ({ data: null }) };
     const deps = { supabase: { from: () => q, storage: { from: () => ({}) } }, requerAdmin: (a, b, n) => n && n(), adminOk: () => true, sleep: async () => {}, chamarBling: async () => ({ ok: false }), chamarML: async () => ({ ok: false }), buscarNFnoML: async () => null, buscarNFePorId: async () => null, buscarNFBlindada: async () => null, resolverIdNFPorChave: async () => null, mapItensNF: () => [], tabelaDevolucoes: 'devolucoes_girassol', listarDepositos: async () => ({ ok: true, depositos: [] }) };
     delete require.cache[require.resolve(arq)];
     require(arq)(app, deps);
@@ -37,7 +37,7 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
       const stack = [];
       const reg = (m) => (p, ...f) => { const route = { path: p, methods: { [m]: true }, stack: f.map((h) => ({ handle: h })) }; stack.push({ route }); };
       const app = { stack, get: reg('get'), post: reg('post'), put: reg('put'), delete: reg('delete'), patch: reg('patch'), use() {} };
-      const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, order() { return q; }, limit: async () => ({ data: cards, error: null }), or() { return q; }, range: async (a, b) => ({ data: cards.slice(a, b + 1), error: null }), eq() { return q; }, single: async () => ({ data: null }) };
+      const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, order() { return q; }, or(f) { if (/\.lt\./.test(String(f))) q._fim = true; else q._fim = false; return q; }, limit: async () => ({ data: q._fim ? [] : cards.map((c) => Object.assign({ criado_em: '2026-12-01T10:00:00Z' }, c)), error: null }), eq() { return q; }, single: async () => ({ data: null }) };
       const deps = { supabase: { from: () => q, storage: { from: () => ({}) } }, requerAdmin: (a, b, n) => n && n(), adminOk: () => true, sleep: async () => {}, chamarBling: async () => ({ ok: false }), chamarML: async () => ({ ok: false }), buscarNFnoML: async () => null, buscarNFePorId: async () => null, buscarNFBlindada: async () => null, resolverIdNFPorChave: async () => null, mapItensNF: () => [], tabelaDevolucoes: 'devolucoes_amb', listarDepositos: async () => ({ ok: true, depositos: [] }) };
       delete require.cache[require.resolve(arq)];
       require(arq)(app, deps);
@@ -72,9 +72,15 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
       const reg = (m) => (p, ...f) => { const route = { path: p, methods: { [m]: true }, stack: f.map((h) => ({ handle: h })) }; stack.push({ route }); };
       const app = { stack, get: reg('get'), post: reg('post'), put: reg('put'), delete: reg('delete'), patch: reg('patch'), use() {} };
       const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, eq() { return q; }, single: async () => ({ data: null }),
-        or(f) { st.filtros.push(f); return q; }, order(c) { st.ordens.push(c); return q; },
-        limit: async () => ({ data: cards.slice(0, 500), error: null }),   // o caminho antigo: so as 500 primeiras
-        range: async (a, b) => { st.leituras++; if (opc && opc.falhaNa === st.leituras) return { data: null, error: { message: 'timeout' } }; return { data: cards.slice(a, Math.min(b + 1, a + 200)), error: null }; } };
+        // o banco falso pagina pelo CURSOR de verdade: o filtro `id.lt.N` da pagina seguinte comeca depois do card N
+        or(f) { st.filtros.push(f); const m = /id\.lt\.(\d+)/.exec(String(f)); if (m) q._depois = Number(m[1]); return q; }, order(c) { st.ordens.push(c); return q; },
+        limit: async () => {
+          st.leituras++; const depois = q._depois; q._depois = null;
+          if (opc && opc.falhaNa === st.leituras) return { data: null, error: { message: 'timeout' } };
+          const i = depois == null ? 0 : linhas.findIndex((c) => c.id === depois) + 1;
+          return { data: linhas.slice(i, i + 200), error: null };
+        } };
+      const linhas = cards.map((c) => Object.assign({ criado_em: '2026-12-01T10:00:00Z' }, c));
       const deps = { supabase: { from: () => q, storage: { from: () => ({}) } }, requerAdmin: (a, b, n) => n && n(), adminOk: () => true, sleep: async () => {}, chamarBling: async () => ({ ok: false }), chamarML: async () => ({ ok: false }) };
       delete require.cache[require.resolve(arq)];
       require(arq)(app, deps);

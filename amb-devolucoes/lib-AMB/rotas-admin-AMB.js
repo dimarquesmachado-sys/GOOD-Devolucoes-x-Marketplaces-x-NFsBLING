@@ -21,7 +21,7 @@ const { registrarNFDevolucao } = require('../../lib/registro-nf-devolucao');   /
 const { chavesReferenciadas } = require('../../lib/nf-referencias-xml');   // 22/12 (A294): a venda que o XML da devolucao referencia
 const { corrigirMarketplaceExibido } = require('../../lib/marketplace-exibido');   // b813: o canal do card, igual ao do painel
 const { outrosCardsQueLancaram, cardDeOutraVendaComANF } = require('../../lib/nf-devolucao-entre-cards');   // 22/12 (A297)
-const { lerFilaInteira } = require('../../lib/fila-inteira');   // 22/12 (A310): a lista da varredura do FULL, inteira e em paginas
+const { lerFilaInteira, depoisDe } = require('../../lib/fila-inteira');   // 22/12 (A310): a lista da varredura do FULL, inteira e em paginas
 
 module.exports = function registrarRotasAdminNF(app, deps) {
   const {
@@ -2446,12 +2446,12 @@ app.delete('/api/admin/devolucao/:id', requerAdmin, async (req, res) => {
          folga de 500 linhas, pra card do FULL nao ficar atras de serie 1 recente. */
       /* 22/12/2026 (auditoria do Codex A310): o corte de 500 vinha ANTES de eliminar serie 1, concluidos e os demais
          inelegiveis — com 500 linhas sem NF mais novas na frente, o card elegivel do FULL ficava de fora em TODAS as voltas.
-         Agora o concluido sai na consulta e a lista vem inteira, em paginas e com desempate (lib/fila-inteira.js). O
+         Agora o concluido sai na consulta e a lista vem inteira, em paginas por cursor (lib/fila-inteira.js). O
          orcamento nao muda: no maximo 3 buscas por volta — e o `_fullTentativas` (cada card espera a sua vez depois de
          tentar) e o que faz a fila andar ate o mais antigo. Leitura que falha = volta perdida, nunca meia lista. */
-      const lido = await lerFilaInteira(() => supabase.from(TAB).select('*')
+      const lido = await lerFilaInteira((cursor) => depoisDe(supabase.from(TAB).select('*')
         .is('nf_devolucao_id_bling', null).or('status.is.null,status.neq.concluido')
-        .gte(COL_CRIADO, desde).order(COL_CRIADO, { ascending: false }).order('id', { ascending: false }));
+        .gte(COL_CRIADO, desde).order(COL_CRIADO, { ascending: false }).order('id', { ascending: false }), cursor, COL_CRIADO), { campoData: COL_CRIADO });
       if (!lido.ok) { console.warn('[FULL-AUTO] nao li a lista dos cards sem NF (' + lido.erro + ') — tento na proxima volta'); return; }
       const data = lido.registros;
       const serie = (d) => { const s = String(d.nf_serie || '').trim().replace(/^0+/, ''); if (s) return s; const ch = String(d.nf_chave || '').replace(/\D/g, ''); return ch.length === 44 ? ch.substr(22, 3).replace(/^0+/, '') : ''; };
