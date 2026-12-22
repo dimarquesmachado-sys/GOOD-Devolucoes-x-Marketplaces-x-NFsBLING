@@ -3995,6 +3995,14 @@ app.get('/api/triagem/dividida/disponivel', requerEstoquista, async (req, res) =
   if (!supabase) return res.json({ ok: true, disponivel: false, motivo: 'Supabase nao configurado' });
   return res.json(Object.assign({ ok: true }, await divisaoDisponivelGood()));
 });
+// 22/12/2026 (auditoria do Codex A304) - o reenvio da mesma chave: identico e completo → os mesmos ids; faltando parte ou
+// com outras quantidades → 409, nada gravado (lib/triagem-dividida.js › conferirGravado)
+function respostaDoGrupoGravadoGood(linhas, div, chave) {
+  const conf = TRIAGEM_DIVIDIDA.conferirGravado(linhas, div, require('./lib/defeito-excluido').marcadoExcluido);
+  if (conf.situacao !== 'identico') return { status: 409, corpo: Object.assign({ grupo_triagem: chave }, TRIAGEM_DIVIDIDA.recusaDoReenvio(conf, linhas)) };
+  const p = conf.problemas[0] || {}, a = conf.aprovado || {};
+  return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, problemas: conf.problemas.map((x) => ({ id: x.id })), aprovado: { id: a.id || null } } };
+}
 app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (req, res) => {
   const dados = req.body || {};
   if (!String(dados.localizacao || '').trim()) return res.status(400).json({ ok: false, erro: 'Informe ONDE VAI GUARDAR o produto com defeito' });
@@ -4027,15 +4035,12 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
   const r = await umaVezPorGrupoGood(chave, async () => {
    try {
     // 1. a mesma chave: a resposta do 1o envio se perdeu — devolve o que ja esta gravado (nao grava de novo)
-    const ja = await supabase.from('devolucoes').select('id, tipo').eq('grupo_triagem', chave);
+    const ja = await supabase.from('devolucoes').select('id, tipo, status, estado_atual, itens_devolvidos').eq('grupo_triagem', chave);
     if (ja.error) {
       if (TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(ja.error)) return { status: 503, corpo: { ok: false, sem_coluna: true, erro: 'a divisao boas/defeito ainda nao esta ligada (falta o SQL do grupo_triagem) — nada foi gravado' } };
       return { status: 500, corpo: { ok: false, erro: ja.error.message } };
     }
-    if ((ja.data || []).length) {
-      const ps = ja.data.filter((x) => x.tipo === 'problema'), p = ps[0] || {}, a = ja.data.find((x) => x.tipo === 'aprovado') || {};
-      return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, problemas: ps.map((x) => ({ id: x.id })), aprovado: { id: a.id || null } } };
-    }
+    if ((ja.data || []).length) return respostaDoGrupoGravadoGood(ja.data, div, chave);   // 22/12 (A304): so e "o mesmo" com o conteudo igual e o grupo inteiro
     // 2. a mesma checagem de duplicata do /problema e do /aprovar (outra triagem deste pacote, nao o irmao)
     if (!dados.forcar) {
       const { data: existentes, error: errBusca } = await supabase.from('devolucoes')
@@ -4092,6 +4097,19 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
       if (error.code === '23505') return { status: 409, corpo: { ok: false, erro: 'duplicata', mensagem: 'Esta devolucao ja foi triada antes' } };
       console.error('[TRIAGEM] Erro Supabase (dividida):', error);
       return { status: 500, corpo: { ok: false, erro: error.message } };
+    }
+    // 22/12/2026 (A304) - DOIS PROCESSOS com a mesma chave: os dois consultaram "ja tem?" antes de qualquer um gravar (a porta
+    // umaVezPorGrupo so vale dentro de um processo) e os dois inseriram — eram 4 linhas. Gravei; confiro: se ha outro
+    // conjunto com a chave e ele e o "primeiro", apago o MEU e respondo com o dele (o outro processo faz a mesma conta).
+    {
+      const todas = await supabase.from('devolucoes').select('id, tipo, status, estado_atual, itens_devolvidos').eq('grupo_triagem', chave);
+      const q = todas.error ? { perdi: false } : TRIAGEM_DIVIDIDA.quemGravouPrimeiro(data || [], todas.data || []);
+      if (q.perdi) {
+        const del = await supabase.from('devolucoes').delete().in('id', (data || []).map((x) => x.id));
+        if (del.error) console.error('[TRIAGEM] DIVIDIDA em dobro (grupo ' + chave + ') e nao consegui apagar a minha copia:', del.error.message);
+        else console.log('[TRIAGEM] DIVIDIDA: outro processo gravou o grupo ' + chave + ' antes — apaguei a minha copia (' + (data || []).length + ' linha(s))');
+        return respostaDoGrupoGravadoGood(q.deles, div, chave);
+      }
     }
     const ps = (data || []).filter((x) => x.tipo === 'problema'), p = ps[0], a = (data || []).find((x) => x.tipo === 'aprovado');
     console.log(`[TRIAGEM] DIVIDIDA por ${req.usuario}: shipment=${shipment} defeito=${div.qtdDefeito} (${ps.length} ficha(s)) boas=${div.qtdBoas} grupo=${chave}`);

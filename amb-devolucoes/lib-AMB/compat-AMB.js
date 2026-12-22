@@ -1307,6 +1307,15 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
   router.get('/api/triagem/dividida/disponivel', auth.requerLogin, async (req, res) => {
     res.json(Object.assign({ ok: true }, await divisaoDisponivel()));
   });
+  // 22/12/2026 (auditoria do Codex A304) - o reenvio da mesma chave: identico e completo → os mesmos ids; faltando parte ou
+  // com outras quantidades → 409, nada gravado. As partes sao reconhecidas pelo CONTEUDO (itens_devolvidos), nao pelo
+  // `status`: na fabrica, concluir os cards troca o status e o reenvio devolvia os dois ids vazios com ok:true.
+  function respostaDoGrupoGravado(linhas, div, chave) {
+    const conf = TRIAGEM_DIVIDIDA.conferirGravado(linhas, div, require('../../lib/defeito-excluido').marcadoExcluido);
+    if (conf.situacao !== 'identico') return { status: 409, corpo: Object.assign({ grupo_triagem: chave }, TRIAGEM_DIVIDIDA.recusaDoReenvio(conf, linhas)) };
+    const p = conf.problemas[0] || {}, a = conf.aprovado || {};
+    return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, problemas: conf.problemas.map((x) => ({ id: x.id })), aprovado: { id: a.id || null } } };
+  }
   router.post('/api/triagem/dividida', auth.requerLogin, exigirFotosValidas, minimoDeFotosNoProblema, async (req, res) => {
     const d = comDescricao(corpo(req));
     if (!String(d.localizacao || '').trim()) return res.status(400).json({ ok: false, erro: 'Informe ONDE VAI GUARDAR o produto com defeito' });
@@ -1326,10 +1335,7 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
         // 1. a mesma chave: a resposta do 1o envio se perdeu — devolve o que ja esta gravado (nao grava de novo)
         const ja = await db.triagensDoGrupo(chave);
         if (!ja.ok) return TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(ja.erro) ? { status: 503, corpo: SEM_COLUNA } : { status: 502, corpo: { ok: false, erro: ja.erro } };
-        if (ja.registros.length) {
-          const ps = ja.registros.filter((x) => x.status === 'problema'), p = ps[0] || {}, a = ja.registros.find((x) => x.status === 'aprovado') || {};
-          return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, problemas: ps.map((x) => ({ id: x.id })), aprovado: { id: a.id || null } } };
-        }
+        if (ja.registros.length) return respostaDoGrupoGravado(ja.registros, div, chave);   // 22/12 (A304)
         // 2. todos (uma ficha por produto com defeito + as boas), num insert so
         const g = await db.registrarGrupoTriagem(grupo.problemas.map((pr) =>
           Object.assign({}, pr.dados, { problema_descricao: TRIAGEM_DIVIDIDA.descricaoDoDefeito(pr.dados.problema_descricao, pr.div), problema_fotos: fotos, status: 'problema', funcionario: req.usuario })
@@ -1337,6 +1343,18 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
           Object.assign({}, par.aprovado, { problema_descricao: TRIAGEM_DIVIDIDA.descricaoDasBoas(req.usuario, div, !!d.forcar), status: 'aprovado', funcionario: req.usuario }),
         ]), chave);
         if (!g.ok) return TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(g.erro) ? { status: 503, corpo: SEM_COLUNA } : { status: 502, corpo: { ok: false, erro: g.erro } };
+        // 22/12/2026 (A304) - dois processos com a mesma chave: gravei; se ha outro conjunto e ele e o "primeiro", apago o meu
+        // e respondo com o dele (a mesma conta nos dois lados — lib/triagem-dividida.js › quemGravouPrimeiro)
+        {
+          const todas = await db.triagensDoGrupo(chave);
+          const q = todas.ok ? TRIAGEM_DIVIDIDA.quemGravouPrimeiro(g.registros, todas.registros) : { perdi: false };
+          if (q.perdi) {
+            let erroDel = null;
+            try { const del = await db.cliente().from(db.tabelas.devolucoes).delete().in('id', g.registros.map((x) => x.id)); erroDel = del.error ? del.error.message : null; } catch (eD) { erroDel = eD.message; }
+            if (erroDel) console.error('[TRIAGEM] DIVIDIDA em dobro (grupo ' + chave + ') e nao consegui apagar a minha copia:', erroDel);
+            return respostaDoGrupoGravado(q.deles, div, chave);
+          }
+        }
         const psGravados = g.registros.filter((x) => x.status === 'problema');
         let a = g.registros.find((x) => x.status === 'aprovado');
         // 3. o resto (valor, link da DANFE, marketplace...), como nas outras rotas — as fotos e a lista ja foram no insert.
