@@ -9626,6 +9626,12 @@ app.post('/api/interno/evento-checkout', express.json({ limit: '1mb' }), async (
   }
 });
 
+// 21/12 - DE ONDE VEIO A NF DE DEVOLUCAO (o WMS do Mover pergunta, pro estoquista ver o canal, o pedido,
+// a NF de venda e o cliente no A guardar). A peca e a explicacao: lib/origem-da-devolucao.js.
+app.post('/api/interno/origem-da-devolucao', express.json({ limit: '50kb' }), require('./lib/origem-da-devolucao').criarRota({
+  supabase: () => supabase, adminKey: () => ADMIN_KEY, obterEmpresa: (chave) => require('./lib/empresas').obterEmpresa(chave),
+}));
+
 // ev1 - consulta pro Diego: /api/admin/eventos-checkout?k=ADMIN_KEY&q=CODIGO
 // (sem q = os 40 mais recentes; q casa por pedaco do codigo/pedido)
 app.get('/api/admin/eventos-checkout', async (req, res) => {
