@@ -21,6 +21,7 @@
 
 'use strict';
 const { PREFIXO_SEM_EMPRESA } = require('../../lib/empresas');   // b662 - nunca ler as envs da AMB por fallback
+const { lerFilaInteira } = require('../../lib/fila-inteira');   // (A310) a fila do painel, inteira e em paginas
 
 // b245 - FASE 3, passo 1: RECEBE a ficha em vez de importar o config da AMB.
 //
@@ -1039,9 +1040,17 @@ async function notasEspreita() {
 //   'finalizado' -> ja concluida (some das filas)
 // ============================================================
 
-async function listarFila({ status, limite = 80 } = {}) {
+// (A310, auditoria do Codex, 22/12/2026) `inteira: true` = a fila do painel do admin: TODAS as linhas daquele status, em
+// paginas, com desempate — as 80 mais recentes escondiam a pendencia mais antiga e o "total" era o tamanho da pagina.
+async function listarFila({ status, limite = 80, inteira = false } = {}) {
   const dbc = conectar();
   if (!dbc) return { ok: false, erro: erroInicial };
+  if (inteira) {
+    const r = await lerFilaInteira(() => dbc.from(T.devolucoes).select('*').eq('status', String(status))
+      .order('criado_em', { ascending: false }).order('id', { ascending: false }));
+    if (!r.ok) return { ok: false, erro: r.erro };
+    return { ok: true, total: r.registros.length, registros: r.registros };
+  }
   try {
     const r = await dbc.from(T.devolucoes)
       .select('*')

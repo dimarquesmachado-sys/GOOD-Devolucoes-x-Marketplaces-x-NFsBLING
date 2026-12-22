@@ -4444,21 +4444,31 @@ function ehDefeitoDeEstoqueManual(d) {
   return /^DEF-/.test(String((d && d.shipment_id) || ''));
 }
 
+const { lerFilaInteira } = require('./lib/fila-inteira');   // (A310) a fila fiscal inteira, em paginas
 // API: lista devolucoes pendentes (aprovadas + problemas)
 app.get('/api/admin/devolucoes', requerAdmin, async (req, res) => {
   if (!supabase) {
     return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
   }
   try {
-    const { data, error } = await supabase
-      .from('devolucoes')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(1000);
-
-    if (error) {
-      return res.status(500).json({ ok: false, erro: error.message });
-    }
+    // 22/12/2026 (auditoria do Codex A310: "Pendencias antigas desaparecem da fila fiscal"): esta rota lia os 1.000
+    // registros mais recentes — concluidos junto — e SO DEPOIS separava as filas. Com mil linhas mais novas na frente, a
+    // pendencia antiga (a que mais precisa de NF) sumia do painel sem aviso. Agora o que esta PENDENTE vem inteiro, em
+    // paginas e com desempate (lib/fila-inteira.js); os concluidos seguem sendo os mais recentes (so historico da tela).
+    // Falhou uma pagina = erro: meia fila nao e fila.
+    const TIPOS_DA_FILA = ['aprovado', 'problema', 'divergente'];
+    const [pend, conc] = await Promise.all([
+      lerFilaInteira(() => supabase.from('devolucoes').select('*').in('tipo', TIPOS_DA_FILA)
+        .neq('status', 'concluido')   // a coluna e NOT NULL com padrao 'pendente': nao ha "sem status" pra perder aqui
+        .order('created_at', { ascending: false }).order('id', { ascending: false })),
+      supabase.from('devolucoes').select('*').in('tipo', TIPOS_DA_FILA).eq('status', 'concluido')
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000),
+    ]);
+    if (!pend.ok) return res.status(500).json({ ok: false, erro: pend.erro });
+    if (conc.error) return res.status(500).json({ ok: false, erro: conc.error.message });
+    const idsPend = new Set(pend.registros.map((d) => d.id));   // concluido no meio da leitura: vale uma vez so
+    const data = pend.registros.concat((conc.data || []).filter((d) => !idsPend.has(d.id)))
+      .sort((a, b) => (String(a.created_at || '') < String(b.created_at || '') ? 1 : (String(a.created_at || '') > String(b.created_at || '') ? -1 : 0)));
 
     // v4.67 - ENTREGA PARCIAL: o mesmo pedido pode voltar em VARIAS caixas
     //

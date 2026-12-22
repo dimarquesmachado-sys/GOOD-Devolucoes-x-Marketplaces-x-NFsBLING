@@ -1669,9 +1669,9 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
       // dos marcadores), sem tocar o banco.
       const { corrigirMarketplaceExibido } = require('../../lib/marketplace-exibido');
       const [apr, prob, div] = await Promise.all([
-        db.listarFila({ status: 'aprovado' }),
-        db.listarFila({ status: 'problema' }),
-        db.listarFila({ status: 'divergente' }),
+        db.listarFila({ status: 'aprovado', inteira: true }),   // (A310) a fila INTEIRA: as 80 mais recentes escondiam a pendencia antiga
+        db.listarFila({ status: 'problema', inteira: true }),
+        db.listarFila({ status: 'divergente', inteira: true }),
       ]);
       // 17/12/2026 (auditoria do Codex A309: "O painel da fabrica mostra fila vazia quando o Supabase falha"): a fila que NAO
       // veio nao e fila vazia. Antes a falha de uma das 3 leituras virava lista vazia com sucesso e total menor — o admin via
