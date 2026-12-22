@@ -18,7 +18,8 @@ function historico(chave, recuperadas, descartadas, ativas) {
   for (let id = 1; id <= recuperadas + descartadas; id++) {
     e.item(id);
     e.banco.tabelas[e.n.ped].push({ id, defeito_id: id,
-      tipo: id <= recuperadas ? 'recuperado' : 'descarte', status: 'autorizado' });
+      // 22/12/2026 (A290): a ficha do teste tem 2 unidades — o pedido leva as DUAS (a que sai em parte: saida-parcial-por-unidade)
+      tipo: id <= recuperadas ? 'recuperado' : 'descarte', status: 'autorizado', quantidade: 2 });
   }
   for (let i = 1; i <= ativas; i++) {
     e.item(recuperadas + descartadas + i, { [e.ficha.defeitos.colunaData]: '2020-01-01T00:00:00Z' });

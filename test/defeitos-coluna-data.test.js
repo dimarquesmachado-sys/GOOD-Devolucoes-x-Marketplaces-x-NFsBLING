@@ -108,15 +108,22 @@ ok(/\.in\('tipo',\s*\['problema',\s*'defeito_estoque'\]\)/.test(SERVER),
    'o resto do server ja usava .in("tipo", ["problema","defeito_estoque"])');
 
 // a classificacao em abas e por TIPO, entao os novos caem na aba certa
-const clas = GOOD.slice(GOOD.indexOf('const situacaoDe'), GOOD.indexOf('const estado ='));
+const clas = GOOD.slice(GOOD.indexOf('const naAba'), GOOD.indexOf('const estado ='));
 // b312 (revisao Codex #269, rodada 2) - a checagem de exclusao (tipo,
 // status ou so a marca no estado_atual) virou a fonte unica
 // marcadoExcluido() (lib/defeito-excluido.js), usada aqui e em outros
 // pontos do ciclo (ficha, /excluir, relatorios) - ver test/ciclo-defeito-
 // tipos.test.js.
 ok(clas.includes('marcadoExcluido(x)'), 'a aba Excluidos separa usando a fonte unica marcadoExcluido()');
-ok(clas.includes("x.tipo === 'recuperado'"), 'Recuperados/Descartados por tipo');
-ok(clas.includes("|| 'defeito'"), '  e o resto cai em "defeito" (a aba Com Defeito)');
+// 22/12/2026 (A290) - a classificacao passou a ser POR UNIDADE (lib/defeitos-unidades.js › reparticao): o tipo terminal da
+// linha, as saidas autorizadas dos pedidos e o resto, que segue com defeito. O comportamento esta em
+// test/saida-parcial-por-unidade.test.js e test/defeitos-servidor-unico.test.js.
+ok(clas.includes('repDe(x)[aba] > 0') && clas.includes('repDe(x).principal'), 'Recuperados/Descartados/Com Defeito pela reparticao das unidades da ficha');
+{
+  const { reparticao } = require('../lib/defeitos-unidades');
+  ok(reparticao({ tipo: 'recuperado', defeito_qtd: 2 }).recuperado === 2 && reparticao({ tipo: 'descartado' }).principal === 'descartado', '  o tipo terminal da linha manda a ficha pra aba dele');
+  ok(reparticao({ tipo: 'problema', defeito_qtd: 2 }).defeito === 2 && reparticao({ tipo: 'problema' }).principal === 'defeito', '  e o resto cai em "defeito" (a aba Com Defeito)');
+}
 
 
 
@@ -130,7 +137,9 @@ const trechoCond = GOOD.slice(iniC, fimC);
 const condicoesDoEstado = new Function('modelo', trechoCond + '; return condicoesDoEstado;')(MODELO_GOOD);
 const idsForaDoEstado = new Function('modelo', trechoCond + '; return idsForaDoEstado;')(MODELO_GOOD);
 {
-  const porPedido = { '10': 'recuperado', '11': 'descartado', '12': 'recuperado' };
+  // (A290) o mapa guarda a reparticao das unidades de cada ficha, nao mais uma palavra
+  const R = { defeito: 0, recuperado: 1, descartado: 0 }, D = { defeito: 0, recuperado: 0, descartado: 1 };
+  const porPedido = { '10': R, '11': D, '12': R };
   const c = (e, pp = porPedido) => condicoesDoEstado(e, pp);
  
 
@@ -156,7 +165,7 @@ ok(c('descartado').includes('id.in.(11)'), 'aba Descartados: so o id descartado'
 
 ok(c('recuperado',{})==='tipo.eq.recuperado', 'sem historico antigo, so o tipo');
 
-const muitos={}; for(let i=0;i<200;i++) muitos[i]='recuperado';
+const muitos={}; for(let i=0;i<200;i++) muitos[i]=R;
 ok(c('recuperado',muitos).includes('defeito_excluido'), 'com 200 ids, volta ao filtro amplo (URL gigante quebraria a busca)');
 
 ok(c('todos').includes('defeito_excluido')&&c('todos').includes('recuperado'), 'todos = tudo');
@@ -165,12 +174,15 @@ ok(c('todos').includes('defeito_excluido')&&c('todos').includes('recuperado'), '
 // e a consulta usa mesmo a condicao (nao ficou hardcoded)
 // seg4.3: os terminais por PEDIDO saem da consulta ANTES do limite
 {
-  const pp = { '10': 'recuperado', '11': 'descartado' };
+  const R = { defeito: 0, recuperado: 1, descartado: 0 };
+  const pp = { '10': R, '11': { defeito: 0, recuperado: 0, descartado: 1 } };
   ok(idsForaDoEstado('defeito', pp).length === 2,
      'na aba Com Defeito, os ja resolvidos por pedido sao EXCLUIDOS da consulta');
   ok(idsForaDoEstado('recuperado', pp).length === 0,
      '  nas abas terminais nao se exclui nada (eles sao o alvo)');
-  const muitos = {}; for (let i = 0; i < 200; i++) muitos[i] = 'recuperado';
+  const muitos = {}; for (let i = 0; i < 200; i++) muitos[i] = R;
+  ok(idsForaDoEstado('defeito', { '10': R, '13': { defeito: 2, recuperado: 1, descartado: 0 } }).join() === '10',
+     '  (A290) a ficha que AINDA tem unidade com defeito nao e excluida da aba Com Defeito');
   ok(idsForaDoEstado('defeito', muitos).length === 0,
      '  com 200 ids, nao monta URL gigante (cai no pos-filtro JS)');
   ok(idsForaDoEstado('defeito', {}).length === 0, '  sem historico, nada a excluir');

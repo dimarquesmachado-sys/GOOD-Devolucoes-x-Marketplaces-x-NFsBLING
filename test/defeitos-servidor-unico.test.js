@@ -256,7 +256,9 @@ async function main() {
       e.item(6, { estado_atual: 'registro excluido por teste' });
       e.item(7); e.item(8, { tipo: 'defeito_excluido', estado_atual: null });
       e.item(9, { tipo: null }); // status problema legitimamente pode nao ter tipo na AMB
-      e.banco.tabelas[e.n.ped].push({ id: 10, defeito_id: 7, tipo: 'recuperado', status: 'autorizado' });
+      // 22/12/2026 (A290): a ficha do teste tem 2 unidades (item()); nestes casos da lista o pedido leva as DUAS — a ficha
+      // que sai so em parte tem o teste dela (test/saida-parcial-por-unidade.test.js)
+      e.banco.tabelas[e.n.ped].push({ id: 10, defeito_id: 7, tipo: 'recuperado', status: 'autorizado', quantidade: 2 });
       // 19/12 (A303): o problema CONCLUIDO e defeito ativo NAS TRES (na fabrica deixava de ser ao concluir); o concluido de
       // antes, sem a marca no tipo, nao volta pra lista (o dono: o passado "Só no relatório")
       e.item(11, { tipo: 'problema', status: 'concluido' });
@@ -289,7 +291,7 @@ async function main() {
       const e = criarEmpresa(chave);
       for (let id = 1; id <= 400; id++) {
         e.item(id);
-        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado' });
+        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado', quantidade: 2 });
       }
       for (let id = 401; id <= 600; id++) e.item(id, { [DADOS[chave].colunaData]: '2020-01-01T00:00:00Z' });
       const r = await e.pedir('GET', '/api/defeitos/lista');
@@ -309,7 +311,7 @@ async function main() {
         for (let id = 1; id <= total; id++) {
           const data = new Date(Date.UTC(2026, 0, 1) + id * 60000).toISOString();   // id maior = mais novo
           e.item(id, Object.assign({ [DADOS[chave].colunaData]: data }, id % 7 === 0 ? { tipo: 'problema', status: 'delivered' } : {}));
-          e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado' });
+          e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado', quantidade: 2 });
         }
         const legados = Array.from({ length: total }, (_, i) => i + 1).filter(id => id % 7 === 0);
         const r = await e.pedir('GET', '/api/defeitos/lista', { query: { estado: 'recuperado' } });
@@ -327,7 +329,7 @@ async function main() {
       const e = criarEmpresa(chave);
       for (let id = 1; id <= 1200; id++) {
         e.item(id, { [DADOS[chave].colunaData]: '2026-0' + (1 + (id % 9)) + '-01T00:00:00Z' });
-        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado' });
+        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado', quantidade: 2 });
       }
       for (let id = 1201; id <= 1500; id++) e.item(id, { [DADOS[chave].colunaData]: '2020-01-01T00:00:00Z' });
       const r = await e.pedir('GET', '/api/defeitos/lista');
@@ -342,7 +344,7 @@ async function main() {
       const e = criarEmpresa(chave);
       for (let id = 1; id <= 151; id++) {
         e.item(id, { [DADOS[chave].colunaData]: '2026-11-01T00:00:00Z' });
-        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado' });
+        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado', quantidade: 2 });
       }
       for (let i = 1; i <= 400; i++) {
         const id = 151 + i;   // i = 1 e a mais nova
@@ -359,7 +361,7 @@ async function main() {
       const e = criarEmpresa(chave);
       for (let id = 1; id <= 151; id++) {
         e.item(id, { produto_sku: 'SKU-MESMO' });
-        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado' });
+        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado', quantidade: 2 });
       }
       for (let id = 152; id <= 400; id++) e.item(id, { produto_sku: 'SKU-MESMO', tipo: 'recuperado' });
       const r = await e.pedir('GET', '/api/defeitos/lista', { query: { estado: 'recuperado', q: 'sku-mesmo' } });
@@ -372,7 +374,7 @@ async function main() {
       const data = (i) => new Date(Date.UTC(2026, 0, 1) + i * 60000).toISOString();
       for (let id = 1; id <= 700; id++) {
         e.item(id, { produto_sku: 'SKU-MESMO', [DADOS[chave].colunaData]: data(id <= 151 ? 2000 + id : id) });   // recuperadas mais novas
-        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: id <= 151 ? 'recuperado' : 'descarte', status: 'autorizado' });
+        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: id <= 151 ? 'recuperado' : 'descarte', status: 'autorizado', quantidade: 2 });
       }
       for (let id = 701; id <= 1200; id++) e.item(id, { produto_sku: 'SKU-MESMO', tipo: 'recuperado', [DADOS[chave].colunaData]: data(3000 + id) });
       const r = await e.pedir('GET', '/api/defeitos/lista', { query: { estado: 'recuperado', q: 'sku-mesmo' } });
@@ -385,7 +387,7 @@ async function main() {
     await caso(chave + ': 7 recuperadas por pedido com teto de 3 linhas por consulta: o mapa le as paginas seguintes', async () => {
       const banco = criarBanco(); banco.maxRows = 3;
       const e = criarEmpresa(chave, banco, { tamanhoDaPagina: 3 });
-      for (let id = 1; id <= 7; id++) { e.item(id); e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado' }); }
+      for (let id = 1; id <= 7; id++) { e.item(id); e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado', quantidade: 2 }); }
       e.item(8);
       const r = await e.pedir('GET', '/api/defeitos/lista');
       assert.equal(r.statusCode, 200);
@@ -398,7 +400,7 @@ async function main() {
       const e = criarEmpresa(chave); const registros = [];
       for (let id = 1; id <= 400; id++) {
         registros.push(e.item(id));
-        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado' });
+        e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado', quantidade: 2 });
       }
       for (let id = 401; id <= 600; id++) e.item(id, { [DADOS[chave].colunaData]: '2020-01-01T00:00:00Z' });
       Object.assign(registros[0], { tipo: 'defeito_excluido', estado_atual: null });
@@ -432,7 +434,7 @@ async function main() {
       e.item(1, { tipo: 'defeito_excluido', estado_atual: null });
       e.item(2, { tipo: 'problema', status: 'cancelled', estado_atual: null });
       e.item(3, { estado_atual: 'REGISTRO EXCLUIDO por teste' });
-      for (const id of [1, 2, 3]) e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado' });
+      for (const id of [1, 2, 3]) e.banco.tabelas[e.n.ped].push({ id, defeito_id: id, tipo: 'recuperado', status: 'autorizado', quantidade: 2 });
       const r = await e.pedir('GET', '/api/defeitos/lista', { query: { estado: 'recuperado' } });
       assert.equal(r.statusCode, 200); assert.deepEqual(r.body.itens, []);
       assert.deepEqual(r.body.contagem, { defeito: 0, recuperado: 0, descartado: 0, excluido: 3 });
@@ -534,7 +536,8 @@ async function main() {
       let bling = 0;
       const e = criarEmpresa(chave, criarBanco(), { chamarBling: async () => { bling++; throw new Error('descarte nao gera entrada'); } });
       const original = e.item(1);
-      const p = await e.pedir('POST', '/api/defeitos/pedido', { body: { tipo: 'descarte', defeito_id: 1 } });
+      // 22/12/2026 (A290): a ficha do teste tem 2 unidades — o descarte e das DUAS (a ficha so fecha quando todas saem)
+      const p = await e.pedir('POST', '/api/defeitos/pedido', { body: { tipo: 'descarte', defeito_id: 1, quantidade: 2 } });
       assert.equal(p.statusCode, 200); assert.equal(p.body.pedido.status, 'pendente');
       const opts = { params: { id: String(p.body.pedido.id) }, body: { acao: 'autorizar' } };
       assert.equal((await e.pedir('POST', '/api/defeitos/pedido/:id/decidir', opts)).statusCode, 403);
@@ -551,7 +554,7 @@ async function main() {
     await caso(chave + ': recusa do tipo terminal usa status fallback somente quando modelo permite', async () => {
       const e = criarEmpresa(chave); const original = e.item(1);
       e.banco.recusarTipoTerminal(e.n.dev);
-      e.banco.tabelas[e.n.ped].push({ id: 1, defeito_id: 1, tipo: 'descarte', status: 'pendente' });
+      e.banco.tabelas[e.n.ped].push({ id: 1, defeito_id: 1, tipo: 'descarte', status: 'pendente', quantidade: 2 });   // (A290) as 2 unidades da ficha
       const r = await e.pedir('POST', '/api/defeitos/pedido/:id/decidir', {
         params: { id: '1' }, papel: 'admin', body: { acao: 'autorizar' },
       });
