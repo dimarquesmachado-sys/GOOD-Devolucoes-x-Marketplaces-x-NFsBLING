@@ -1367,10 +1367,11 @@ router.put('/api/admin/registrar-devolucao-gerada/:id', auth.requerAdmin, async 
   if (!nf_devolucao_id_bling && !nf_devolucao_numero) {
     return res.status(400).json({ ok: false, erro: 'sem dados da NF gerada' });
   }
-  res.json(await db.atualizarTriagem(req.params.id, {
-    nf_devolucao_id_bling: nf_devolucao_id_bling ? String(nf_devolucao_id_bling) : null,
-    nf_devolucao_numero: nf_devolucao_numero ? String(nf_devolucao_numero) : null,
-  }));
+  // 22/12/2026 (auditoria do Codex A298) - a MESMA regra e o MESMO formato da GOOD (lib/registro-nf-devolucao.js): nao troca
+  // a NF que o card ja tem, e o card ausente ou a falha do banco voltam com o HTTP de erro (era 200 com ok:false).
+  const r = await require('../lib/registro-nf-devolucao').registrarNFDevolucao(db.cliente(), db.tabelas.devolucoes, req.params.id,
+    { idBling: nf_devolucao_id_bling, numero: nf_devolucao_numero });
+  res.status(r.status).json(r.corpo);
 });
 
 /** Debug com 1 clique: o que cada card da espreita esta recebendo
