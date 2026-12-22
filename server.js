@@ -4724,6 +4724,21 @@ app.post('/api/triagem/consertado', requerEstoquista, exigirFotosValidas, async 
     + (peca ? (' | peca usada: ' + peca) : '')
     + (doadorId ? (' | retirada do defeito #' + doadorId) : '');
 
+  // 22/12/2026 (auditoria do Codex A291: "O conserto pode terminar sem registrar de onde veio a peca") — a retirada do
+  // doador era gravada DEPOIS do conserto, com o resultado ignorado: o conserto dizia "ok" e a ficha do doador seguia
+  // oferecendo a peca que ja saiu. Agora ela vem ANTES e e conferida; sem gravar, o conserto nao e criado (tente de
+  // novo). Repetir nao duplica: a identidade e (doador, peca, destino) — lib/retirada-do-doador.js. O doador CONTINUA
+  // em defeito: isto e a nota permanente do que saiu dele.
+  if (doadorId && peca) {
+    const usadaEm = dados.nf_numero ? ('NF ' + dados.nf_numero) : (dados.order_id ? ('pedido ' + dados.order_id)
+      : ('envio ' + String(dados.shipment_id || dados.nf_chave || dados.magalu_protocolo)));
+    const ret = await require('./lib/retirada-do-doador').anotarRetirada(supabase, 'pecas_retiradas', { defeitoId: doadorId, peca, usadaEm, quem: req.usuario });
+    if (!ret.ok) {
+      console.warn('[CONSERTO] nao gravou a peca retirada:', ret.erro);
+      return res.status(503).json({ ok: false, erro: 'nao consegui anotar de qual peca com defeito saiu a parte (#' + doadorId + ') — o conserto NAO foi gravado, tente de novo' });
+    }
+  }
+
   try {
     const { data, error } = await supabase
       .from('devolucoes')
@@ -4765,18 +4780,7 @@ app.post('/api/triagem/consertado', requerEstoquista, exigirFotosValidas, async 
       return res.status(500).json({ ok: false, erro: m });
     }
 
-    // nota permanente no item que doou a peca (ele CONTINUA em defeito)
-    if (doadorId && peca) {
-      try {
-        await supabase.from('pecas_retiradas').insert([{
-          defeito_id: doadorId,
-          peca: peca,
-          usada_em: (dados.nf_numero ? ('NF ' + dados.nf_numero) : (dados.order_id ? ('pedido ' + dados.order_id) : null)),
-          quem: req.usuario,
-        }]);
-      } catch (e) { console.warn('[CONSERTO] nao gravou a peca retirada:', e.message); }
-    }
-
+    // (a nota no item que doou a peca ja foi gravada acima, ANTES do conserto — A291)
     try { await enviarEmailProblema({ ...data, problema_descricao: infoConserto }, [], req.usuario); } catch (e) { /* email e best-effort */ }
     await gravarMarketplaceTriagem(data.id, dados);
     return res.json({ ok: true, id: data.id, conserto: infoConserto });
