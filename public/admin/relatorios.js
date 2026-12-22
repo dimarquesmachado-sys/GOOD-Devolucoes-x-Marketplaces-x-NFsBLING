@@ -260,7 +260,9 @@ function ordenarPor(col) {
 
 function renderizarTabela(devolucoes) {
   const wrap = document.getElementById('tabelaWrap');
-  document.getElementById('tabelaTitulo').textContent = `📋 Devoluções (${devolucoes.length})`;
+  // (A312) a devolucao dividida na triagem (boas + com defeito) e UMA devolucao em dois registros: o titulo contava 2
+  const nDevolucoes = new Set(devolucoes.map((d) => (d.grupo_triagem ? 'g:' + d.grupo_triagem : 'id:' + d.id))).size;
+  document.getElementById('tabelaTitulo').textContent = `📋 Devoluções (${nDevolucoes})` + (nDevolucoes !== devolucoes.length ? ` · ${devolucoes.length} linhas` : '');
 
   if (devolucoes.length === 0) {
     wrap.innerHTML = '<div class="empty-state">Nenhuma devolução encontrada com esses filtros.</div>';
