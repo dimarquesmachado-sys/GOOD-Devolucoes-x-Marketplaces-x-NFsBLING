@@ -9664,6 +9664,13 @@ app.post('/api/interno/origem-da-devolucao', express.json({ limit: '50kb' }), re
   supabase: () => supabase, adminKey: () => ADMIN_KEY, obterEmpresa: (chave) => require('./lib/empresas').obterEmpresa(chave),
 }));
 
+// 22/12 (A308) - O QUE A TRIAGEM DECIDIU DA NF DE DEVOLUCAO (o WMS do Mover pergunta antes de deixar guardar: quantas
+// pecas BOAS e quantas com DEFEITO de cada produto — pra peca com defeito nao entrar em posicao boa). A peca e a
+// explicacao: lib/triagem-da-devolucao.js.
+app.post('/api/interno/triagem-da-devolucao', express.json({ limit: '50kb' }), require('./lib/triagem-da-devolucao').criarRota({
+  supabase: () => supabase, adminKey: () => ADMIN_KEY, obterEmpresa: (chave) => require('./lib/empresas').obterEmpresa(chave),
+}));
+
 // ev1 - consulta pro Diego: /api/admin/eventos-checkout?k=ADMIN_KEY&q=CODIGO
 // (sem q = os 40 mais recentes; q casa por pedaco do codigo/pedido)
 app.get('/api/admin/eventos-checkout', async (req, res) => {
