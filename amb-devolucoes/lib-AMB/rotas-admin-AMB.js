@@ -753,7 +753,10 @@ app.post('/api/admin/full-lancar-estoque/:id', requerAdmin, async (req, res) => 
           return res.status(503).json({ ok: false, reserva_presa: !soltou, erro: 'nao consegui conferir se outro card desta mesma NF ja lancou o estoque (' + irm.erro + ') — NADA foi lancado; tente de novo' + presa });
         }
         const o = irm.cards[0]; const fazendo = /^LANCANDO/.test(String(o.estoque_deposito || ''));
-        return res.status(409).json({ ok: false, ja_lancado: true, por_outro_card: String(o.id), reserva_presa: !soltou,
+        /* Codex #699: 'fazendo' = o irmao esta lancando AGORA (ou os dois recuaram juntos): nada entrou ainda.
+           ja_lancado:true faria o painel fechar o modal e travar o botao como "Estoque ja lancado"; sem a flag
+           ele so avisa o erro e deixa o botao livre pra tentar de novo. */
+        return res.status(409).json({ ok: false, ja_lancado: !fazendo, irmao_lancando: fazendo, por_outro_card: String(o.id), reserva_presa: !soltou,
           erro: 'o estoque da NF de devolucao ' + (reg.nf_devolucao_numero || reg.nf_devolucao_id_bling) + ' (a nota INTEIRA) '
             + (fazendo ? 'esta sendo lancado agora pelo card #' + o.id : 'ja foi lancado pelo card #' + o.id + (o.estoque_deposito ? ' no deposito ' + o.estoque_deposito : '') + ' em ' + String(o.estoque_lancado_em).slice(0, 16).replace('T', ' '))
             + ' — este card e da mesma nota; lancar de novo dobraria o estoque' + presa });

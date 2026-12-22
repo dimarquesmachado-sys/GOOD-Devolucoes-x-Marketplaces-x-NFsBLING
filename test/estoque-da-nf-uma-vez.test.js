@@ -59,6 +59,7 @@ async function montar(tabela) {
     ok(m.posts.length <= 1 && [x, y].filter((r) => r.status === 200).length === m.posts.length,
       '[ESTOQUE-A297] os dois cards irmaos ao mesmo tempo: no maximo UM POST (' + m.posts.length + '; respostas ' + x.status + '/' + y.status + ')');
     m.demorar(0);
+    ok([x, y].filter((r) => r.status === 409 && r.corpo.irmao_lancando).every((r) => r.corpo.ja_lancado === false), '[ESTOQUE-A297] 409 de "irmao lancando agora" nao diz ja_lancado (o painel nao pode travar como lancado se nada entrou)');
     if (m.posts.length === 0) { const z = await m.lancar(1); ok(z.status === 200 && m.posts.length === 1 && !m.card(2).estoque_lancado_em, '  (os dois recuaram) tentando de novo, um lanca: 1 POST'); }
     else ok([m.card(1), m.card(2)].filter((k) => k.estoque_lancado_em).length === 1, '  e so um dos dois cards fica marcado como lancado');
     await m.pg.parar();
