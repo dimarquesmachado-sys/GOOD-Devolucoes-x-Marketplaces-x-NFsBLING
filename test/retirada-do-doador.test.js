@@ -23,14 +23,21 @@ let falhas = 0;
 const { anotarRetirada } = require('../lib/retirada-do-doador');
 const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o); };
 
-// Codex (PR #694): a corrida — o indice unico barra a 2a gravacao e isso e SUCESSO (ja), nao erro
-(async () => {
-  const mk = (insErr) => ({ from: () => { const q = { select: () => q, eq: () => q, limit: () => q, insert: () => q, then: (f) => f(q.__ins ? { error: insErr } : { data: [] }) }; q.insert = () => { q.__ins = true; return q; }; return q; } });
-  const e23505 = { code: '23505', message: 'duplicate key' };
-  const r1 = await anotarRetirada(mk(e23505), 't', { defeitoId: 1, peca: 'x', usadaEm: 'NF 1 [op]' });
-  ok(r1.ok === true && r1.ja === true, '[RETIRADA-A291] corrida (23505 no insert): conta como ja gravada');
-  const r2 = await anotarRetirada(mk(e23505), 't', { defeitoId: 1, peca: 'x', usadaEm: '' });
-  ok(r2.ok === false, '  sem destino a 23505 continua erro');
+// Codex (PR #694): A CORRIDA — duas gravacoes simultaneas da mesma retirada (o pedido e a decisao do admin, dois reenvios):
+// as duas leem "nao tem" e gravam. Fica UMA linha; uma das chamadas responde `ja` (e quem recebe `ja` nao comenta de novo).
+const corrida = (async () => {
+  const pgC = await subirPostgrest();
+  const dbc = createClient(pgC.url, 'k', { auth: { persistSession: false } });
+  const o = { defeitoId: 5, peca: 'cupula', usadaEm: 'pedido #9 (SKU-S)', quem: 't' };
+  const [a, b] = await Promise.all([anotarRetirada(dbc, 'pecas_retiradas', o), anotarRetirada(dbc, 'pecas_retiradas', o)]);
+  const linhas = pgC.tabela('pecas_retiradas').length;
+  ok(a.ok && b.ok && linhas === 1 && [a.ja, b.ja].filter((x) => x === true).length === 1,
+    '[RETIRADA-A291] corrida: duas gravacoes simultaneas da mesma retirada deixam UMA linha, e uma responde "ja" (' + linhas + ' linha(s), ja=' + a.ja + '/' + b.ja + ')');
+  const c = await anotarRetirada(dbc, 'pecas_retiradas', Object.assign({}, o, { usadaEm: 'pedido #10 (SKU-S)' }));
+  ok(c.ok && c.ja === false && pgC.tabela('pecas_retiradas').length === 2, '  outro destino e outra retirada (2 linhas)');
+  const d = await Promise.all([anotarRetirada(dbc, 'pecas_retiradas', Object.assign({}, o, { usadaEm: '' })), anotarRetirada(dbc, 'pecas_retiradas', Object.assign({}, o, { usadaEm: '' }))]);
+  ok(d.every((x) => x.ok && x.ja === false) && pgC.tabela('pecas_retiradas').length === 4, '  sem destino nao ha identidade: cada chamada grava a sua (como sempre foi)');
+  await pgC.parar();
 })();
 function pedir(porta, caminho, corpo, papel) {
   return new Promise((resolve, reject) => {
@@ -43,6 +50,7 @@ function pedir(porta, caminho, corpo, papel) {
 }
 
 (async () => {
+  await corrida;
   // ═══ A. o pedido, nas tres fichas ═══
   for (const chave of ['good', 'ambtotal', 'girassol']) {
     const pg = await subirPostgrest();
@@ -158,8 +166,8 @@ function pedir(porta, caminho, corpo, papel) {
       ok(r0.peca === 'cupula' && r0.quem === 'esto' && !!r0.usada_em, '  a retirada diz a peca, quem tirou e pra onde foi: ' + JSON.stringify({ peca: r0.peca, quem: r0.quem, usada_em: r0.usada_em }));
 
       // Codex (PR #694): outro conserto com a MESMA NF e outra operacao grava a sua retirada (nao e repeticao)
-      const outro = await s.pedir(emp.rota + '/api/triagem/consertado', { metodo: 'POST', cookie, corpo: Object.assign({}, corpo, { shipment_id: 'ENVIO-OUTRO-' + emp.nome, operacao_id: 'op-2' }) });
-      ok(outro.status === 200 && rets().length === 2, '[RETIRADA-A291] ' + emp.nome + ': 2o conserto, mesma NF e mesmo doador, outra operacao: 2 retiradas (' + outro.status + ', ' + rets().length + ')');
+      const outro = await s.pedir(emp.rota + '/api/triagem/consertado', { metodo: 'POST', cookie, corpo: Object.assign({}, corpo, { forcar: true, operacao_id: 'op-2' }) });
+      ok(outro.status === 200 && rets().length === 2, '[RETIRADA-A291] ' + emp.nome + ': 2o conserto do MESMO pacote (mesma NF, mesmo envio, mesmo doador), outra operacao: 2 retiradas (' + outro.status + ', ' + rets().length + ')');
 
       // sem doador, o conserto segue como sempre (nenhuma retirada)
       const semDoador = await s.pedir(emp.rota + '/api/triagem/consertado', { metodo: 'POST', cookie, corpo: Object.assign({}, corpo, { shipment_id: 'ENVIO-SEM-DOADOR-' + emp.nome, doador_id: null, peca: '' }) });
