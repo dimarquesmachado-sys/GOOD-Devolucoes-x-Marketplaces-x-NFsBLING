@@ -486,6 +486,8 @@ async function divisaoRespondida() {
     toast('Conferindo se dá pra separar as peças boas…', 'warn');
     await new Promise((r) => { est.pronta.then(r, r); setTimeout(r, DIVISAO_ESPERA_MS); });   // o que vier primeiro: a resposta ou o prazo
     if (window._divisao !== est) return false;   // o modal foi aberto de novo enquanto esperava: este clique nao vale mais
+    const modal = document.getElementById('modalProblema');
+    if (modal && !modal.classList.contains('show')) return false;   // cancelou o modal enquanto esperava: o clique nao vale mais (nao abre camera nem envia)
     if (est.consulta === 'respondida') {
       if (!est.ativa) return true;   // o servidor disse que a divisao nao esta ligada: o Problema de sempre
       // a pergunta das boas apareceu DEPOIS do clique: ele ainda nao a viu — para aqui, sem enviar

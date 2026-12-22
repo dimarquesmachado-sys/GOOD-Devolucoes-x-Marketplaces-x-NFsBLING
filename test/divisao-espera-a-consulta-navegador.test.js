@@ -157,6 +157,21 @@ const QTD = { '48500000001': 3, '48500000009': 1 };
       if (disp.soltar) disp.soltar();
       await page.evaluate(() => { DIVISAO_ESPERA_MS = 8000; });
 
+      // ── 4b. cancelou o modal enquanto esperava: a acao nao retoma (nem camera, nem envio) ──
+      disp.modo = 'segurar-coluna';
+      await prepararPacote('48500000001', 3);
+      const antes4b = total();
+      await page.evaluate(() => {
+        window.__camAbriu = 0; window.abrirCamera = () => { window.__camAbriu++; };
+        window.__acaoTerminou = false;
+        acaoProblema().then(() => { window.__acaoTerminou = true; }, () => { window.__acaoTerminou = true; });
+      });
+      await page.waitForTimeout(300);
+      await page.evaluate(() => fecharModal('modalProblema'));
+      disp.soltar();
+      await page.waitForFunction(() => window.__acaoTerminou === true, null, { timeout: 12000 });
+      ok((await page.evaluate(() => window.__camAbriu)) === 0 && total() === antes4b, '[ESPERA-A305] ' + e.nome + ': cancelou o modal enquanto esperava — a acao NAO retoma (camera nao abre, nada enviado)');
+
       // ── 5. o que nao muda ──
       disp.modo = 'coluna';
       await prepararPacote('48500000001', 3);
