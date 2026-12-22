@@ -4444,7 +4444,7 @@ function ehDefeitoDeEstoqueManual(d) {
   return /^DEF-/.test(String((d && d.shipment_id) || ''));
 }
 
-const { lerFilaInteira } = require('./lib/fila-inteira');   // (A310) a fila fiscal inteira, em paginas
+const { lerFilaInteira, depoisDe } = require('./lib/fila-inteira');   // (A310) a fila fiscal inteira, em paginas
 // API: lista devolucoes pendentes (aprovadas + problemas)
 app.get('/api/admin/devolucoes', requerAdmin, async (req, res) => {
   if (!supabase) {
@@ -4458,9 +4458,9 @@ app.get('/api/admin/devolucoes', requerAdmin, async (req, res) => {
     // Falhou uma pagina = erro: meia fila nao e fila.
     const TIPOS_DA_FILA = ['aprovado', 'problema', 'divergente'];
     const [pend, conc] = await Promise.all([
-      lerFilaInteira(() => supabase.from('devolucoes').select('*').in('tipo', TIPOS_DA_FILA)
+      lerFilaInteira((cursor) => depoisDe(supabase.from('devolucoes').select('*').in('tipo', TIPOS_DA_FILA)
         .neq('status', 'concluido')   // a coluna e NOT NULL com padrao 'pendente': nao ha "sem status" pra perder aqui
-        .order('created_at', { ascending: false }).order('id', { ascending: false })),
+        .order('created_at', { ascending: false }).order('id', { ascending: false }), cursor, 'created_at'), { campoData: 'created_at' }),
       supabase.from('devolucoes').select('*').in('tipo', TIPOS_DA_FILA).eq('status', 'concluido')
         .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000),
     ]);
@@ -4486,11 +4486,17 @@ app.get('/api/admin/devolucoes', requerAdmin, async (req, res) => {
     try {
       const pedidos = [...new Set(data.map(d => d.order_id).filter(Boolean))];
       if (pedidos.length && supabase) {
-        const { data: cap, error: errCap } = await supabase
-          .from('devolucoes_capturadas')
-          .select('pedido, marketplace, tipo_tiktok, status, shipment, rastreio, visto_por_ultimo, claim_id:cru->>claim_id, return_sn:cru->>return_sn, no_cd_ml:cru->>no_cd_ml, produto_qtd')   // 14/10: etiqueta trocada na mesma claim; b812: unidades da venda (ML)
-          .in('pedido', pedidos.slice(0, 300));
-        if (errCap) throw new Error(errCap.message || String(errCap));
+        // (Codex #703) em LOTES de 200: a fila agora vem inteira, e cortar nos 300 primeiros pedidos tirava o selo de
+        // entrega parcial de card que continua na tela
+        const cap = [];
+        for (let i = 0; i < pedidos.length; i += 200) {
+          const { data: lote, error: errCap } = await supabase
+            .from('devolucoes_capturadas')
+            .select('pedido, marketplace, tipo_tiktok, status, shipment, rastreio, visto_por_ultimo, claim_id:cru->>claim_id, return_sn:cru->>return_sn, no_cd_ml:cru->>no_cd_ml, produto_qtd')   // 14/10: etiqueta trocada na mesma claim; b812: unidades da venda (ML)
+            .in('pedido', pedidos.slice(i, i + 200));
+          if (errCap) throw new Error(errCap.message || String(errCap));
+          cap.push(...(lote || []));
+        }
         comParcial = devParcial.anotar(data, devParcial.esperadoDeCapturadas(cap || []));
       }
     } catch (e) {
