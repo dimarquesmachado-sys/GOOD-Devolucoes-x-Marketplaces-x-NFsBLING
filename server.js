@@ -4733,9 +4733,11 @@ app.post('/api/triagem/consertado', requerEstoquista, exigirFotosValidas, async 
     // Codex (PR #694): o numero da NF nao distingue dois consertos (serie/emitente repetem, 2 unidades na mesma NF). A identidade
     // e o `operacao_id` que a tela gera por conserto (o mesmo no reenvio); sem ele nao ha como reconhecer repeticao — grava direto.
     const opId = String(dados.operacao_id || '').trim().slice(0, 64);
-    const usadaEm = opId ? ((dados.nf_numero ? ('NF ' + dados.nf_numero) : (dados.order_id ? ('pedido ' + dados.order_id)
-      : ('envio ' + String(dados.shipment_id || dados.nf_chave || dados.magalu_protocolo)))) + ' [' + opId + ']') : '';
-    const ret = await require('./lib/retirada-do-doador').anotarRetirada(supabase, 'pecas_retiradas', { defeitoId: doadorId, peca, usadaEm, quem: req.usuario });
+    // O destino (o texto que a ficha do doador mostra) e gravado SEMPRE, com ou sem a identidade.
+    const envio = dados.shipment_id || dados.nf_chave || dados.magalu_protocolo;
+    const destino = dados.nf_numero ? ('NF ' + dados.nf_numero) : (dados.order_id ? ('pedido ' + dados.order_id) : (envio ? ('envio ' + envio) : ''));
+    const usadaEm = destino + (opId ? ' [' + opId + ']' : '');
+    const ret = await require('./lib/retirada-do-doador').anotarRetirada(supabase, 'pecas_retiradas', { defeitoId: doadorId, peca, usadaEm, quem: req.usuario, semIdentidade: !opId });
     if (!ret.ok) {
       console.warn('[CONSERTO] nao gravou a peca retirada:', ret.erro);
       return res.status(503).json({ ok: false, erro: 'nao consegui anotar de qual peca com defeito saiu a parte (#' + doadorId + ') — o conserto NAO foi gravado, tente de novo' });

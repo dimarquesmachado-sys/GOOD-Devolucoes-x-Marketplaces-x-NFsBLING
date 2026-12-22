@@ -49,6 +49,24 @@ function pedir(porta, caminho, corpo, papel) {
   });
 }
 
+// Codex (PR #694, 2a rodada): a identidade do conserto e DO PACOTE — a funcao de producao da tela (public/js/triagem.js)
+{
+  const vm = require('vm');
+  const { entreMarcadores } = require('./_recorte');
+  const fonte = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'js', 'triagem.js'), 'utf8');
+  const caixa = { window: {} }; vm.createContext(caixa);
+  vm.runInContext(entreMarcadores(fonte, 'function operacaoDoConserto(pc) {', 'async function enviarProblema() {') + '\nthis.op = operacaoDoConserto;', caixa);
+  const A = { shipment_id: 'E1', nf_numero: '4321', produto_sku: 'SKU-S' }, B = { shipment_id: 'E2', nf_numero: '4321', produto_sku: 'SKU-S' };
+  const a1 = caixa.op(A), a2 = caixa.op(A);
+  ok(/^[a-z0-9]{12,}$/.test(a1) && a1 === a2, '[RETIRADA-A291] tela: o reenvio do MESMO pacote leva a mesma identidade do conserto');
+  const b1 = caixa.op(B);
+  ok(b1 !== a1, '[RETIRADA-A291] tela: desistir e consertar OUTRO pacote (mesma NF, mesmo SKU) da identidade NOVA — a retirada dele nao e tomada por repeticao');
+  ok(caixa.op(Object.assign({}, A, { produto_sku: 'SKU-T' })) !== caixa.op(A), '  outro item do mesmo envio tambem');
+  const a3 = caixa.op(A); caixa.window._operacaoConserto = null;   // (o que a tela faz quando o conserto e gravado)
+  ok(caixa.op(A) !== a3, '  e depois de gravado, o proximo conserto do mesmo pacote e outra operacao');
+  ok(/pc\.operacao_id = operacaoDoConserto\(pc\);/.test(fonte) && /window\._operacaoConserto = null;/.test(fonte), '  o envio usa a funcao e zera ao gravar');
+}
+
 (async () => {
   await corrida;
   // ═══ A. o pedido, nas tres fichas ═══
@@ -170,6 +188,18 @@ function pedir(porta, caminho, corpo, papel) {
       ok(outro.status === 200 && rets().length === 2, '[RETIRADA-A291] ' + emp.nome + ': 2o conserto do MESMO pacote (mesma NF, mesmo envio, mesmo doador), outra operacao: 2 retiradas (' + outro.status + ', ' + rets().length + ')');
 
       // sem doador, o conserto segue como sempre (nenhuma retirada)
+      // a tela antiga (em cache) nao manda a operacao: o destino continua gravado (o texto da ficha do doador) e cada
+      // conserto anota a sua retirada, como sempre foi — nada de "envio undefined", nada de destino vazio
+      const antes = rets().length;
+      const semOp = Object.assign({}, corpo, { forcar: true }); delete semOp.operacao_id;
+      const v1 = await s.pedir(emp.rota + '/api/triagem/consertado', { metodo: 'POST', cookie, corpo: semOp });
+      const v2 = await s.pedir(emp.rota + '/api/triagem/consertado', { metodo: 'POST', cookie, corpo: semOp });
+      const novas = rets().slice(antes);
+      ok(v1.status === 200 && v2.status === 200 && novas.length === 2 && novas.every((r) => r.usada_em && !/\[|undefined/.test(r.usada_em)),
+        '[RETIRADA-A291] ' + emp.nome + ': sem a operacao da tela, o destino segue gravado e cada conserto anota a sua: ' + JSON.stringify(novas.map((r) => r.usada_em)));
+      for (const r of novas) { const t = pg.tabela(emp.pec); t.splice(t.indexOf(r), 1); }
+      for (let i = 0; i < 2; i++) { const t = pg.tabela(emp.dev); const u = t.filter((d) => /CONSERTADO/.test(d.problema_descricao || '')).pop(); t.splice(t.indexOf(u), 1); }
+
       const semDoador = await s.pedir(emp.rota + '/api/triagem/consertado', { metodo: 'POST', cookie, corpo: Object.assign({}, corpo, { shipment_id: 'ENVIO-SEM-DOADOR-' + emp.nome, doador_id: null, peca: '' }) });
       ok(semDoador.status === 200 && consertos() === 3 && rets().length === 2, emp.nome + ': conserto sem doador: gravado, sem retirada (' + semDoador.status + ')');
     }

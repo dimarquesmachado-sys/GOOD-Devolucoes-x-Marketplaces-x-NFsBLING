@@ -1434,8 +1434,13 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
     // doador era gravada DEPOIS do conserto e o resultado, ignorado (o helper nao lanca: devolve { ok: false }). Agora
     // vem ANTES e e conferida; sem gravar, o conserto nao e criado. Repetir nao duplica (lib/retirada-do-doador.js).
     if (doador) {
+      const opConserto = String(d.operacao_id || '').trim().slice(0, 64);
       const ret = await require('../../lib/retirada-do-doador').anotarRetirada(db.cliente(), db.tabelas.pecasRetiradas, {
-        defeitoId: doador, peca: peca || problema, usadaEm: d.operacao_id ? (String(d.shipment_id || d.nf_chave || d.order_id || d.nf_numero || d.magalu_protocolo || '') + ' [' + String(d.operacao_id).slice(0, 64) + ']') : '', quem: req.usuario });
+        defeitoId: doador, peca: peca || problema, quem: req.usuario,
+        // o destino (o texto que a ficha do doador mostra) e gravado SEMPRE; a identidade do conserto (a `operacao_id` da
+        // tela, a mesma no reenvio) entra nele quando vem — sem ela nao ha como reconhecer repeticao: grava a sua, como antes
+        usadaEm: String(d.shipment_id || d.nf_chave || d.order_id || d.nf_numero || d.magalu_protocolo || '') + (opConserto ? ' [' + opConserto + ']' : ''),
+        semIdentidade: !opConserto });
       if (!ret.ok) {
         return res.status(503).json({ ok: false, erro: 'nao consegui anotar de qual peca com defeito saiu a parte (#' + doador + ') — o conserto NAO foi gravado, tente de novo' });
       }
