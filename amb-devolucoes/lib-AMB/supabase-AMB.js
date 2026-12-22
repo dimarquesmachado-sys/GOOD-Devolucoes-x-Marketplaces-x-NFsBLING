@@ -264,7 +264,7 @@ async function registrarGrupoTriagem(lista, grupo) {
   }));
   try {
     const r = await db.from(T.devolucoes).insert(linhas).select();
-    if (r.error) return { ok: false, erro: r.error.message };
+    if (r.error) return { ok: false, erro: r.error.message, codigo: r.error.code };   // PR #700: o codigo (23505) diz que outro envio gravou antes
     return { ok: true, registros: r.data || [] };
   } catch (e) {
     return { ok: false, erro: e.message };
@@ -275,7 +275,8 @@ async function triagensDoGrupo(grupo) {
   const db = conectar();
   if (!db) return { ok: false, erro: erroInicial };
   try {
-    const r = await db.from(T.devolucoes).select('id, status, tipo').eq('grupo_triagem', grupo);
+    // 22/12 (A304): + estado_atual e itens_devolvidos — a parte e reconhecida pelo CONTEUDO dela, nao pelo status (que concluir troca)
+    const r = await db.from(T.devolucoes).select('id, status, tipo, estado_atual, itens_devolvidos, criado_em').eq('grupo_triagem', grupo);
     if (r.error) return { ok: false, erro: r.error.message };
     return { ok: true, registros: r.data || [] };
   } catch (e) {
