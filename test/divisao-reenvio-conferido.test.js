@@ -48,7 +48,7 @@ const EMPRESAS = [
     const meus = lote('c1', 'c2'), deles = lote('a1', 'a2').concat(lote('b1', 'b2'));
     const q = DIV.quemGravouPrimeiro(meus, meus.concat(deles));
     ok(q.perdi === true && q.deles.length === 2 && DIV.conferirGravado(q.deles, div).situacao === 'identico', 'PR #700 P2: tres envios — o perdedor responde com UM lote completo (identico), nao com os dois somados');
-    ok(DIV.grupoJaGravadoPorOutro({ code: '23505', message: 'duplicate key value violates unique constraint "uq_devolucoes_amb_grupo_parte"' }) && !DIV.grupoJaGravadoPorOutro({ code: '23505', message: 'devolucoes_pkey' }), 'PR #700 P1: so o indice da parte do grupo conta como "outro gravou antes"');
+    ok(DIV.grupoJaGravadoPorOutro({ code: '23505', message: 'duplicate key value violates unique constraint "uq_devolucoes_amb_grupo_boas"' }) && !DIV.grupoJaGravadoPorOutro({ code: '23505', message: 'devolucoes_pkey' }), 'PR #700 P1: so o indice do card das boas conta como "outro gravou antes"');
   }
 
   let pg = null, rest = null, s = null, s2 = null;
@@ -75,8 +75,10 @@ const EMPRESAS = [
       return ((r.headers['set-cookie'] || []).find((x) => x.startsWith(e.cookie + '=')) || '').split(';')[0];
     };
 
-    // PR #700 (P1): o banco arbitra — o indice unico da parte do grupo (o SQL que roda antes do deploy)
-    pg.sql(require('fs').readFileSync(require('path').join(__dirname, '..', 'sql', '2026-12-22-grupo-triagem-parte-unica.sql'), 'utf8'));
+    // PR #700 (P1): o banco arbitra — o indice unico do card das BOAS (sql/2026-12-22-grupo-triagem-boas-unica.sql; o banco
+    // de teste ja sobe com ele). A corrida dos dois processos roda dos dois jeitos: SEM o indice (a conferencia depois de
+    // gravar) e COM ele (o banco recusa o 2o insert inteiro).
+    const SQL_INDICE = require('fs').readFileSync(require('path').join(__dirname, '..', 'sql', '2026-12-22-grupo-triagem-boas-unica.sql'), 'utf8');
 
     for (const e of EMPRESAS) {
       console.log('\n── ' + e.nome + ' (devolucoes' + e.sufixo + ')');
@@ -95,15 +97,31 @@ const EMPRESAS = [
 
       // 1. DOIS PROCESSOS, a mesma chave ao mesmo tempo, com 500 ms de atraso no insert (os dois passam do "ja tem?")
       pg.sql(`create or replace function public.atraso_a304() returns trigger language plpgsql as $f$ begin perform pg_sleep(0.5); return new; end $f$`);
-      pg.sql(`create trigger atraso_a304 before insert on public.${T} for each statement execute function public.atraso_a304()`);
+      let ja = {};
       const k1 = 'grp-a304-' + e.nome.toLowerCase() + '-0001';
-      const [ra, rb] = await Promise.all([mandar(s, c1, corpo(1, itens(2), k1)), mandar(s2, c2, corpo(1, itens(2), k1))]);
-      pg.sql(`drop trigger atraso_a304 on public.${T}`);
-      const ja = json(ra) || {}, jb = json(rb) || {};
-      const g1 = doGrupo(k1);
-      ok(ra.status === 200 && rb.status === 200 && g1.length === 2, '[DIVISAO-A304] ' + e.nome + ': dois processos, a mesma chave ao mesmo tempo — ficam 2 linhas no banco (eram 4): ' + g1.length + ' (' + ra.status + '/' + rb.status + ')');
-      ok(ja.problema && jb.problema && ja.problema.id && String(ja.problema.id) === String(jb.problema.id) && String(ja.aprovado.id) === String(jb.aprovado.id) && g1.some((l) => String(l.id) === String(ja.problema.id)) && g1.some((l) => String(l.id) === String(ja.aprovado.id)),
-        '[DIVISAO-A304] ' + e.nome + ': e os dois envios recebem os MESMOS ids, os que ficaram no banco');
+      for (const modo of ['sem o indice', 'com o indice']) {
+        if (modo === 'sem o indice') pg.sql(`drop index if exists public.uq_${T}_grupo_boas`); else pg.sql(SQL_INDICE);
+        const temIndice = Number(pg.sql(`select count(*) from pg_indexes where schemaname = 'public' and indexname = 'uq_${T}_grupo_boas'`).trim()) === 1;
+        ok(temIndice === (modo === 'com o indice'), '  (' + modo + ': o indice do card das boas ' + (temIndice ? 'existe' : 'nao existe') + ')');
+        const k = modo === 'sem o indice' ? 'grp-a304-' + e.nome.toLowerCase() + '-0000' : k1;
+        const n = modo === 'sem o indice' ? 2 : 1;
+        pg.sql(`create trigger atraso_a304 before insert on public.${T} for each statement execute function public.atraso_a304()`);
+        const [ra, rb] = await Promise.all([mandar(s, c1, corpo(n, itens(2), k)), mandar(s2, c2, corpo(n, itens(2), k))]);
+        pg.sql(`drop trigger atraso_a304 on public.${T}`);
+        ja = json(ra) || {}; const jb = json(rb) || {};
+        const g1 = doGrupo(k);
+        ok(ra.status === 200 && rb.status === 200 && g1.length === 2, '[DIVISAO-A304] ' + e.nome + ' (' + modo + '): dois processos, a mesma chave ao mesmo tempo — ficam 2 linhas no banco (eram 4): ' + g1.length + ' (' + ra.status + '/' + rb.status + ')');
+        ok(ja.problema && jb.problema && ja.problema.id && String(ja.problema.id) === String(jb.problema.id) && String(ja.aprovado.id) === String(jb.aprovado.id) && g1.some((l) => String(l.id) === String(ja.problema.id)) && g1.some((l) => String(l.id) === String(ja.aprovado.id)),
+          '[DIVISAO-A304] ' + e.nome + ' (' + modo + '): e os dois envios recebem os MESMOS ids, os que ficaram no banco');
+      }
+      // (PR #700) com o indice no banco, a divisao com o MESMO SKU em duas linhas da nota (duas fichas de defeito do mesmo
+      // produto + as boas) continua cabendo — um indice por parte (condicao + SKU) a recusaria
+      const k8 = 'grp-a304-' + e.nome.toLowerCase() + '-0008';
+      const duasLinhas = [{ sku: 'SKU-X-' + e.nome, titulo: 'Abajur', qtd: 2, valor_unit: 30, boas: 1 }, { sku: 'SKU-X-' + e.nome, titulo: 'Abajur', qtd: 1, valor_unit: 80, boas: 0 }];
+      const r8 = await mandar(s, c1, corpo(8, duasLinhas, k8)); const j8 = json(r8) || {};
+      ok(r8.status === 200 && j8.ok === true && doGrupo(k8).length === 3 && (j8.problemas || []).length === 2, '[DIVISAO-A304] ' + e.nome + ': com o indice, o MESMO SKU em duas linhas (2 fichas de defeito + as boas) continua gravando: ' + r8.status + ', ' + doGrupo(k8).length + ' linha(s)');
+      const r8b = await mandar(s, c1, corpo(8, duasLinhas, k8)); const j8b = json(r8b) || {};
+      ok(r8b.status === 200 && j8b.ja_gravado === true && doGrupo(k8).length === 3, '  e o reenvio dele e reconhecido como o mesmo (3 linhas, nada novo)');
 
       // 2. a repeticao identica devolve os mesmos ids
       const r2 = await mandar(s, c1, corpo(1, itens(2), k1)); const j2 = json(r2) || {};
