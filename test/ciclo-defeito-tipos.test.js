@@ -178,7 +178,9 @@ const modeloGood = require('../lib/empresas').obterEmpresa('good').defeitos;
 // usa ILIKE (case-insensitive) - uma marca gravada com case diferente do
 // usual passava pelo SQL mas continuava "ativa" na classificacao.
 {
-  ok(/situacaoDe = \(x\) => \{[\s\S]{0,80}if \(marcadoExcluido\(x\)\) return 'excluido';/.test(src),
+  // 22/12/2026 (A290): a classificacao virou por unidade — `naAba` (a aba) e `situacaoDe` (a principal), as duas pela fonte unica
+  ok(/naAba = \(x, aba\) => \{[\s\S]{0,80}if \(marcadoExcluido\(x\)\) return aba === 'excluido';/.test(src)
+     && /situacaoDe = \(x\) => \(marcadoExcluido\(x\) \? 'excluido'/.test(src),
      '⚠️ situacaoDe() usa a fonte unica marcadoExcluido() (case-insensitive)');
 }
 
