@@ -498,6 +498,11 @@ async function divisaoRespondida() {
   // nao respondeu a tempo, ou falhou: a escolha e do estoquista, nao do acaso
   if (confirm('Não consegui conferir agora se dá pra separar as peças BOAS deste pacote.\n\nOK = enviar TUDO como problema (sem separar as boas)\nCancelar = tentar de novo')) {
     est.semDividir = true;
+    // "TUDO como problema" = o total bipado: a quantidade com defeito acompanha (senao iria 3 voltaram e 1 de defeito)
+    let totalBipado = 0;
+    try { totalBipado = (montarPayloadTriagem().itens_devolvidos || []).reduce((s, i) => s + (Number(i.qtd) || 0), 0); } catch (e) { totalBipado = 0; }
+    const qtdEl = document.getElementById('problemaQtd');
+    if (qtdEl && totalBipado > 0) qtdEl.value = String(totalBipado);
     return true;
   }
   prepararDivisao();   // tenta de novo (nova consulta, a mesma tela)
@@ -743,7 +748,7 @@ async function enviarProblema() {
 
   try {
     const localizacao = (document.getElementById('problemaLocal') ? document.getElementById('problemaLocal').value : '').trim();
-    const defeitoQtd = Math.max(1, parseInt(document.getElementById('problemaQtd') ? document.getElementById('problemaQtd').value : '1', 10) || 1);
+    let defeitoQtd = Math.max(1, parseInt(document.getElementById('problemaQtd') ? document.getElementById('problemaQtd').value : '1', 10) || 1);
     const payload = montarPayloadTriagem();
     payload.descricao = descricao;
     payload.fotos = fotosOk;
@@ -795,6 +800,9 @@ async function enviarProblema() {
 
     // 13/12 (passo 06): com peca BOA, grava o par (problema + aprovado) numa chamada so; com 0 boas, o de sempre
     if (!(await divisaoRespondida())) return;   // 22/12 (A305): nao envia o Problema comum com a pergunta das boas ainda no ar
+    // a espera pode ter ajustado a quantidade ("TUDO como problema"): o payload montado antes dela fica velho
+    defeitoQtd = Math.max(1, parseInt(document.getElementById('problemaQtd') ? document.getElementById('problemaQtd').value : '1', 10) || 1);
+    payload.defeito_qtd = defeitoQtd;
     const esc = divisaoEscolhida();
     if (esc && esc.erro) { toast(esc.erro, 'err'); return; }
     const dividida = !!(esc && esc.boas > 0);
