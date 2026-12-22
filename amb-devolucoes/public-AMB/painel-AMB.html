@@ -1553,6 +1553,58 @@
         return faltasDevolucaoParcial(reg);
       } catch (e) { return []; }
     }
+    /* A306 (auditoria do Codex, 14/12/2026) - TRIADO SEM BIPAR: a quantidade do card vem da VENDA e a lista do que voltou
+       fica vazia. Sem outro sinal de parcial, `faltasDevolucaoParcial` responde "nenhuma falta" — e uma nota de 3 pecas em
+       que so 1 chegou saia inteira, no botao e no lote. Uma peca com defeito declarada nao prova que as outras vieram.
+       A triagem sem bipagem continua valendo; o que muda e o EMITIR DIRETO: com mais de uma peca na nota e ninguem tendo
+       contado, quem emite confirma que voltaram todas. Na duvida, o rascunho (sempre liberado) deixa conferir no Bling.
+       Devolve quantas pecas a nota tem quando falta essa conferencia; 0 quando nao falta (bipou, e parcial conhecida —
+       ja so rascunho —, ou a nota e de uma peca so: o pacote que chegou e ela). */
+    function pecasSemConferencia(reg) {
+      if (!reg) return 0;
+      if (Array.isArray(reg.itens_devolvidos) && reg.itens_devolvidos.length) return 0;
+      if (faltasDevolucaoParcial(reg).length) return 0;
+      var nf = Array.isArray(reg.nf_itens) ? reg.nf_itens : [];
+      var total = nf.length
+        ? nf.reduce(function (t, i) { return t + (Number(i.quantidade || i.qtd) || 0); }, 0)
+        : Math.max(Number(reg.produto_qtd_original) || 0, Number(reg.produto_qtd) || 0);
+      if (nf.length > 1 && total < nf.length) total = nf.length;   // linha sem quantidade ainda e uma linha a mais
+      return total > 1 ? total : 0;
+    }
+    function pecasSemConferenciaDoCard(devolucaoId) {
+      try {
+        if (typeof dados === 'undefined' || !dados) return 0;
+        var reg = [].concat(dados.aprovadas || [], dados.problemas || [], dados.divergentes || []).find(function (x) { return String(x.id) === String(devolucaoId); });
+        return pecasSemConferencia(reg);
+      } catch (e) { return 0; }
+    }
+    // o "Gerar + Emitir" deste modal ainda espera a confirmacao? (lido por quem libera o botao e por quem emite)
+    function composicaoPendente() {
+      if (!window._devSemConferir) return false;
+      var chk = document.getElementById('chkComposicao');
+      return !(chk && chk.checked);
+    }
+    function aoConfirmarComposicao() {
+      var b = document.getElementById('btnGerarEmitir');
+      if (b) b.disabled = composicaoPendente() || !!window._devParcial || !window._gerarDepPronto;
+    }
+    function pedeConfirmacaoDaComposicao() {
+      try {
+        var n = window._devSemConferir;
+        var bEmitir = document.getElementById('btnGerarEmitir');
+        if (!n || !bEmitir || document.getElementById('avisoComposicao')) return;
+        bEmitir.disabled = true;
+        bEmitir.title = 'Triado sem bipar: confirme que voltaram as ' + n + ' peças, ou gere o rascunho';
+        var av = document.createElement('label');
+        av.id = 'avisoComposicao';
+        av.style.cssText = 'display:block;background:#fff3e0;border:2px solid #ef6c00;color:#e65100;border-radius:8px;padding:8px 11px;margin:8px 0;font-size:13px;line-height:1.45;cursor:pointer;';
+        av.innerHTML = '⚠️ <b>Triado sem bipar</b> — a nota tem <b>' + n + ' peças</b> e ninguém contou o que voltou. O Bling copia a nota inteira. ' +
+          'Na dúvida, use o <b>rascunho</b> e confira lá.<br>' +
+          '<input type="checkbox" id="chkComposicao" onchange="aoConfirmarComposicao()" style="vertical-align:middle;margin-right:6px;">' +
+          '<b>Conferi: voltaram as ' + n + ' peças</b> (libera o Gerar + Emitir)';
+        bEmitir.parentNode.insertBefore(av, bEmitir.parentNode.firstChild);
+      } catch (e) { /* protecao extra: falhar aqui nao pode travar o modal */ }
+    }
     function travaDevolucaoParcial(devolucaoId) {
       try {
         var faltas = faltasDoCard(devolucaoId);
@@ -1573,7 +1625,8 @@
     function abrirModalGerarDevolucao(devolucaoId, idNFOriginalBling, nfNumero, produtoTitulo, chaveNF, cliente, skuItem, dataVenda, statusTriagem, serieNFOriginal, soRascunho) {
       var _idParcial = arguments[0];   // b500: o 1o parametro e o id do card (o nome muda entre as telas)
       window._devParcial = faltasDoCard(_idParcial).length > 0;   // lido por quem libera os botoes (deposito carrega depois)
-      setTimeout(function () { travaDevolucaoParcial(_idParcial); }, 60);   // devolucao parcial so em rascunho
+      window._devSemConferir = pecasSemConferenciaDoCard(_idParcial);   // A306: triado sem bipar, nota com mais de uma peca
+      setTimeout(function () { travaDevolucaoParcial(_idParcial); pedeConfirmacaoDaComposicao(); }, 60);   // devolucao parcial so em rascunho
       window._devolucaoIdAtual = devolucaoId;   // b308 - pra rota conferir vinculo
       chaveNF = chaveNF || '';
       // b287 (pedido dele, 19/08) - o padrao do deposito segue a FILA de onde
@@ -1588,10 +1641,12 @@
       // b491 (Codex #407) - divergente so gera RASCUNHO: a NF sai com os itens da NF original, e emitir
       // direto lancaria estoque do SKU vendido em vez do que voltou.
       var ehDivergente = /divergen/i.test(String(statusTriagem || ''));
+      window._gerarDepPronto = !ehProblema;   // A306: o emitir do Problema so libera com o deposito carregado — a confirmacao nao passa por cima
       // b491 (Codex #407) - ate o deposito carregar o select vale '' e o confirmar cairia no GERAL;
       // por isso, quando o padrao e DEFEITOS, os botoes so liberam depois da lista montada.
       function liberarBotoesGerar() {
-        ['btnGerarRascunho', 'btnGerarEmitir'].forEach(function (id) { var b = document.getElementById(id); if (b && !(id === 'btnGerarEmitir' && window._devParcial)) b.disabled = false; });   // b500: parcial nunca libera o emitir
+        ['btnGerarRascunho', 'btnGerarEmitir'].forEach(function (id) { var b = document.getElementById(id); if (b && !(id === 'btnGerarEmitir' && composicaoPendente()) && !(id === 'btnGerarEmitir' && window._devParcial)) b.disabled = false; });   // b500: parcial nunca libera o emitir · A306: sem bipar, so depois de confirmar
+        window._gerarDepPronto = true;
       }
       // E o nome: "DEFEITOS API" e deposito da GOOD; na AMB chama so
       // "DEFEITOS". Por isso parei de cravar id — o depMonta acha o
