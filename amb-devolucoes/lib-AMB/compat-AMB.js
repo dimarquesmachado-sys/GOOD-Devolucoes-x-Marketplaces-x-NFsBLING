@@ -998,6 +998,10 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
     }
   });
 
+  // 21/12/2026 - quantos volumes (caixas) cada produto tem, pro bipe da triagem — a MESMA peca da GOOD (lib/produto-volumes-ponte)
+  const { registrarRotaVolumes } = require('../../lib/produto-volumes-ponte');
+  registrarRotaVolumes(router, { requerLogin: auth.requerLogin, chaveEmpresa: cfgEmpresa.CHAVE_REGISTRO });
+
   // ─────────────────────────────────────────────────────────────────────
   // GET /api/produto/ean-por-sku/:sku
   // A listagem do Bling NAO traz o gtin — so o detalhe do produto traz.

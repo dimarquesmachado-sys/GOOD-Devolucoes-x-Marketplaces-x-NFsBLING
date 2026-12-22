@@ -85,6 +85,7 @@ function ativarBipagem() {
   document.getElementById('bipagemInput').value = '';
   document.getElementById('bipagemErro').style.display = 'none';
   const qualVelho = document.getElementById('bipagemQual'); if (qualVelho) qualVelho.remove();   // 17/12 (A307): a pergunta de outra triagem
+  const volVelho = document.getElementById('bipagemVolumes'); if (volVelho) volVelho.remove();   // 21/12: o aviso de caixas de outra triagem
   document.getElementById('bipagemForcar').style.display = 'none';
   document.getElementById('bipagemObservacao').value = '';
   document.getElementById('btnConfirmarAprovar').disabled = true;
@@ -105,6 +106,79 @@ function ativarBipagem() {
   };
   // Foca pra estoquista bipar direto
   setTimeout(() => inp.focus(), 200);
+
+  carregarVolumesDaBipagem();
+}
+
+// ═══ PRODUTO EM MAIS DE UM VOLUME (21/12/2026 — docs/PRODUTO-VOLUMES.md) ═══
+// O GH1T vem em 2 caixas com o mesmo EAN: o volume 1 e o EAN (ou o SKU), do 2o em diante o codigo e `SKU-parteN`. Uma unidade
+// so conta quando TODAS as caixas dela foram bipadas: a 1a caixa mostra "📦 caixa 1 de 2" e espera a outra. Quantos volumes cada
+// produto tem vem do Mover-Pedidos (GET /api/produto/volumes, a ponte). Sem a resposta ("nao sei"), a bipagem segue como sempre
+// (uma leitura por unidade) e AVISA — nunca conta como se soubesse que e 1 volume.
+// Enquanto a pergunta esta no ar, o bipe espera por ela (a 1a caixa nao pode contar a unidade inteira).
+function carregarVolumesDaBipagem() {
+  const estado = bipagemEstado;
+  const skus = [];
+  for (const it of estado.itensEsperados) { const s = String(it.sku || '').trim(); if (s && s !== '-' && skus.indexOf(s) === -1) skus.push(s); }
+  if (!skus.length) return null;
+  const pergunta = (async () => {
+    let d = null;
+    try {
+      const r = await fetch(`${window.APP_BASE || ''}/api/produto/volumes?skus=${encodeURIComponent(skus.join(','))}`);
+      d = await r.json();
+    } catch (e) { d = null; }
+    if (bipagemEstado !== estado) return;   // outra triagem comecou: a resposta nao e desta
+    estado.volumesCarregando = null;
+    if (!d || d.ok !== true || !d.volumes || typeof d.volumes !== 'object') { estado.volumesNaoSei = true; avisoVolumes('⚠ Não consegui saber se algum produto vem em mais de uma caixa — confira as caixas na mão.'); return; }
+    const semNumero = [];
+    estado.itensEsperados.forEach((it, idx) => {
+      const sku = String(it.sku || '').trim();
+      const n = d.volumes[sku];
+      if (Number.isInteger(n) && n >= 2 && n <= 9) { it.volumes = n; it.partes = []; atualizarLinhaItem(idx); }
+      else if (!(Number.isInteger(n) && n === 1) && sku && sku !== '-' && semNumero.indexOf(sku) === -1) semNumero.push(sku);   // (Codex #687) sem numero = nao sei
+    });
+    const multi = estado.itensEsperados.filter(it => it.volumes >= 2);
+    const partes = [];
+    if (multi.length) partes.push('📦 ' + multi.map(it => (it.sku || '-') + ' vem em ' + it.volumes + ' caixas').join(' · ') + ' — bipe o EAN e a etiqueta de cada caixa (SKU-parte2…).');
+    if (semNumero.length) { estado.volumesNaoSei = true; partes.push('⚠ Não consegui saber se ' + semNumero.join(', ') + ' vem em mais de uma caixa — confira as caixas na mão.'); }
+    if (partes.length) avisoVolumes(partes.join(' '));
+  })();
+  estado.volumesCarregando = pergunta;
+  return pergunta;
+}
+
+function avisoVolumes(texto) {
+  let box = document.getElementById('bipagemVolumes');
+  const contador = document.getElementById('bipagemContador');
+  if (!box) {
+    if (!contador || !contador.parentNode) return;
+    box = document.createElement('div');
+    box.id = 'bipagemVolumes';
+    box.style.cssText = 'margin-top:6px;background:#e3f2fd;border:1px solid #90caf9;border-radius:6px;padding:5px 8px;font-size:12px;color:#0d47a1;';
+    contador.parentNode.insertBefore(box, contador.nextSibling);
+  }
+  box.textContent = texto;
+}
+
+function atualizarLinhaItem(idx) {
+  const it = bipagemEstado.itensEsperados[idx];
+  const el = document.getElementById(`bipItem${idx}`);
+  if (!it || !el) return;
+  el.textContent = `${it.bipados}/${it.quantidade}` + (it.volumes >= 2 ? ` · 📦 caixa ${(it.partes || []).length}/${it.volumes}` : '');
+}
+
+// o volume que o codigo e: 1 = o EAN/SKU do item; N = `SKU-parteN` (N ate o numero de volumes do item); 0 = nao e deste item
+function volumeDoCodigo(it, codUpper, codDigitos) {
+  const eanDig = String(it.ean || '').replace(/\D/g, '');
+  if (eanDig && codDigitos.length >= 8 && eanDig === codDigitos) return 1;
+  // b818 (V-32): o EAN de AGORA no Bling (trocado depois da venda) vale junto com o da NF — eanTalvezTrocadoNaBipagem
+  const agoraDig = String(it.eanAgora || '').replace(/\D/g, '');
+  if (agoraDig && codDigitos.length >= 8 && agoraDig === codDigitos) return 1;
+  const sku = String(it.sku || '').trim().toUpperCase();
+  if (sku && sku !== '-' && sku === codUpper) return 1;
+  const m = /^(.+)-PARTE([2-9])$/.exec(codUpper);
+  if (m && sku && sku !== '-' && m[1] === sku && it.volumes >= Number(m[2])) return Number(m[2]);
+  return 0;
 }
 
 // v3.17.0 - mostra/esconde botao DEVOLUCAO PARCIAL conforme progresso
@@ -136,17 +210,9 @@ function processarBipagem(codigo, jaNoBling) {
   // 17/12 (auditoria do Codex A307): TODOS os itens que faltam e casam com o codigo — nao o primeiro. Dois produtos da
   // venda com o mesmo EAN: o bipe nao diz qual voltou, entao a tela PERGUNTA (antes contava sempre o 1o da nota).
   if (bipagemEstado.escolhaPendente) { beepErro(); mostrarQualProduto(bipagemEstado.escolhaPendente); return; }
-  const candidatos = bipagemEstado.itensEsperados.filter(it => {
-    if (it.bipados >= it.quantidade) return false;
-    const eanDig = String(it.ean || '').replace(/\D/g, '');
-    if (eanDig && codDigitos.length >= 8 && eanDig === codDigitos) return true;
-    // b818 (V-32): o EAN de AGORA no Bling (trocado depois da venda) vale junto com o da NF — eanTalvezTrocadoNaBipagem
-    const agoraDig = String(it.eanAgora || '').replace(/\D/g, '');
-    if (agoraDig && codDigitos.length >= 8 && agoraDig === codDigitos) return true;
-    const sku = String(it.sku || '').trim().toUpperCase();
-    if (sku && sku !== '-' && sku === codUpper) return true;
-    return false;
-  });
+  // 21/12 (volumes): a pergunta de quantas caixas cada produto tem ainda no ar — o bipe espera por ela
+  if (bipagemEstado.volumesCarregando) { const estado = bipagemEstado; return estado.volumesCarregando.then(() => { if (bipagemEstado === estado) return processarBipagem(codigo, jaNoBling); }); }
+  const candidatos = bipagemEstado.itensEsperados.filter(it => it.bipados < it.quantidade && volumeDoCodigo(it, codUpper, codDigitos) > 0);
   // um por produto (o mesmo SKU em duas linhas da nota e o mesmo produto: conta no 1o com saldo, como sempre)
   const porProduto = [];
   const vistos = new Set();
@@ -155,7 +221,7 @@ function processarBipagem(codigo, jaNoBling) {
     if (!vistos.has(chave)) { vistos.add(chave); porProduto.push(it); }
   }
   if (porProduto.length > 1) {
-    bipagemEstado.escolhaPendente = { codigo: cod, itens: porProduto };
+    bipagemEstado.escolhaPendente = { codigo: cod, itens: porProduto, volumes: porProduto.map(it => volumeDoCodigo(it, codUpper, codDigitos)) };
     beepErro();
     mostrarQualProduto(bipagemEstado.escolhaPendente);
     return;
@@ -163,7 +229,7 @@ function processarBipagem(codigo, jaNoBling) {
   const itemMatch = porProduto[0] || null;
 
   if (itemMatch) {
-    contarBipe(itemMatch);
+    contarBipe(itemMatch, volumeDoCodigo(itemMatch, codUpper, codDigitos));
   } else if (!jaNoBling && (pendente = eanTalvezTrocadoNaBipagem(codigo, codDigitos))) {
     // b818 (V-32): o EAN pode ter sido trocado no Bling depois da venda — pergunta o de agora; o erro (e a conta dele) só depois
     return pendente;   // a Promise: quem precisa do resultado final (a câmera) espera por ela
@@ -192,18 +258,47 @@ function mostrarQualProduto(escolha) {
     }).join('') + '</div>';
   box.querySelectorAll('button[data-qual]').forEach(function (b) {
     b.onclick = function () {
-      const it = escolha.itens[Number(b.getAttribute('data-qual'))];
+      const qual = Number(b.getAttribute('data-qual'));
+      const it = escolha.itens[qual];
       if (bipagemEstado.escolhaPendente !== escolha) return;
       bipagemEstado.escolhaPendente = null;
       box.remove();
-      if (it && it.bipados < it.quantidade) contarBipe(it);
+      if (it && it.bipados < it.quantidade) contarBipe(it, (escolha.volumes && escolha.volumes[qual]) || 1);
       const inp = document.getElementById('bipagemInput');
       if (inp) inp.focus();
     };
   });
 }
 
-function contarBipe(itemMatch) {
+function contarBipe(itemMatch, volume) {
+  // 21/12 (volumes): o produto em N caixas — a unidade so conta com as N; cada caixa uma vez
+  if (itemMatch.volumes >= 2) {
+    const idxV = bipagemEstado.itensEsperados.indexOf(itemMatch);
+    const v = volume || 1;
+    itemMatch.partes = itemMatch.partes || [];
+    if (itemMatch.partes.indexOf(v) !== -1) {
+      beepErro();
+      bipagemEstado.ultimaCaixa = { aceita: false, texto: 'Caixa ' + v + ' de ' + itemMatch.volumes + ' já bipada — bipe a OUTRA' };   // (Codex #687) pra camera
+      avisoVolumes('⚠ A caixa ' + v + ' de ' + itemMatch.volumes + ' do ' + (itemMatch.sku || '-') + ' já foi bipada — bipe a OUTRA caixa' + (v === 1 ? ' (SKU-parte2…)' : '') + '.');
+      return;
+    }
+    itemMatch.partes.push(v);
+    if (itemMatch.partes.length < itemMatch.volumes) {
+      beepOk();
+      bipagemEstado.ultimaCaixa = { aceita: true, texto: '📦 Caixa ' + itemMatch.partes.length + ' de ' + itemMatch.volumes + ' — bipe a outra caixa' };   // (Codex #687) pra camera
+      const faltam = [];
+      for (let k = 1; k <= itemMatch.volumes; k++) if (itemMatch.partes.indexOf(k) === -1) faltam.push(k === 1 ? 'o EAN' : itemMatch.sku + '-parte' + k);
+      // (Codex #687) so uma caixa voltou: a unidade NAO conta (o dono: "chegou só uma caixa → 1 de N, sem fechar a triagem") — e o
+      // Parcial com 0 unidade inteira gravaria produto_qtd 0, que o relatorio le como 1 (o legado `produto_qtd || 1`). A saida e
+      // Cancelar e guardar a caixa separada ate a outra chegar — a tela diz isso.
+      avisoVolumes('📦 ' + (itemMatch.sku || '-') + ': caixa ' + itemMatch.partes.length + ' de ' + itemMatch.volumes + ' — falta ' + faltam.join(', ') + '. Se a outra caixa não veio: Cancelar e guardar esta caixa separada até a outra chegar (a unidade só conta inteira).');
+      atualizarLinhaItem(idxV);
+      document.getElementById('bipagemErro').style.display = 'none';
+      return;
+    }
+    itemMatch.partes = [];   // a unidade completa: a proxima comeca do zero
+    avisoVolumes('✅ ' + (itemMatch.sku || '-') + ': as ' + itemMatch.volumes + ' caixas bipadas — 1 unidade contada.');
+  }
   {
     // ✅ BIPAGEM CORRETA
     itemMatch.bipados++;
@@ -217,8 +312,7 @@ function contarBipe(itemMatch) {
 
     // Atualiza contador por item
     const idx = bipagemEstado.itensEsperados.indexOf(itemMatch);
-    const elItem = document.getElementById(`bipItem${idx}`);
-    if (elItem) elItem.textContent = `${itemMatch.bipados}/${itemMatch.quantidade}`;
+    atualizarLinhaItem(idx);
 
     // Esconde erro se estava aparecendo
     document.getElementById('bipagemErro').style.display = 'none';

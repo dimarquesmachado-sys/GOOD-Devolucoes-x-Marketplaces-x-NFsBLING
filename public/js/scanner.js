@@ -130,7 +130,7 @@ function scannerLoop() {
         c.format !== 'qr_code' && c.format !== 'ean_13' && c.format !== 'ean_8');
       const naoQr = codes.find(c => c.format !== 'qr_code');
       const barras = (scannerModo === 'bipagem')
-        ? (ean || naoQr)              // produto: EAN na frente
+        ? (etiquetaDeVolume(codes) || ean || naoQr)   // produto: etiqueta de volume (SKU-parteN), depois EAN
         : (daEtiqueta || naoQr);      // etiqueta: Code128/ITF/PDF417 na frente
       const escolhido = (scannerModo === 'bipagem')
         ? (barras || qr || codes[0])     // produto: EAN na frente
@@ -328,6 +328,12 @@ function processarBipagemEtiqueta(codigo) {
   }, 800);
 }
 
+// 21/12 (Codex #687): na caixa 2 do produto em varios volumes o EAN (o mesmo da caixa 1) e a etiqueta `SKU-parteN`
+// aparecem juntos; se o EAN fosse na frente, a caixa 2 viraria "caixa repetida". A etiqueta vai primeiro.
+function etiquetaDeVolume(codes) {
+  return (codes || []).find(c => c.format !== 'qr_code' && /^[^\s]+-parte[2-9]$/i.test(String(c.rawValue || '').trim()));
+}
+
 // MODO BIPAGEM: bipou EAN -> chama processarBipagem() do bipagem.js
 // v3.14.9: scanner fica ABERTO entre leituras (pra bipar varias unidades em sequencia)
 async function processarLeituraBipagem(codigo) {
@@ -335,8 +341,12 @@ async function processarLeituraBipagem(codigo) {
 
   // EAN-13 ou EAN-8 - aceita qualquer string de digitos
   let codigoLimpo = codigo.replace(/[^0-9]/g, '');
+  // 21/12 (Codex #687): a etiqueta da caixa 2 em diante do produto em mais de um volume (`SKU-parteN`, docs/PRODUTO-VOLUMES.md)
+  // passa INTEIRA — sem isso virava so o "2" e era recusada
+  const volumeRotulo = /^[^\s]+-parte[2-9]$/i.test(String(codigo || '').trim());
+  if (volumeRotulo) codigoLimpo = String(codigo).trim();
 
-  if (codigoLimpo.length < 8 || codigoLimpo.length > 14) {
+  if (!volumeRotulo && (codigoLimpo.length < 8 || codigoLimpo.length > 14)) {
     beepErro();
     status.style.background = 'rgba(198,40,40,0.95)';
     status.textContent = `❌ EAN invalido: ${codigo.slice(0, 20)}`;
@@ -350,6 +360,7 @@ async function processarLeituraBipagem(codigo) {
 
   // Salva contador antes da bipagem pra detectar se aumentou (= acerto)
   const bipadoAntes = (typeof bipagemEstado !== 'undefined') ? bipagemEstado.totalBipado : 0;
+  if (typeof bipagemEstado !== 'undefined') bipagemEstado.ultimaCaixa = null;   // (Codex #687) a caixa que ESTA leitura aceitou/recusou
 
   // Chama o processador de bipagem (que valida o EAN, atualiza contadores, etc)
   if (typeof processarBipagem === 'function') {
@@ -375,6 +386,16 @@ async function processarLeituraBipagem(codigo) {
     status.textContent = '⚠️ Esse código serve pra ' + bipagemEstado.escolhaPendente.itens.length + ' produtos — toque no que voltou';
     setTimeout(() => {
       fecharCameraScanner();
+    }, 1500);
+  } else if (!acertou && typeof bipagemEstado !== 'undefined' && bipagemEstado.ultimaCaixa) {
+    // (Codex #687) o produto em mais de uma caixa: a caixa aceita (falta a outra) ou repetida — o aviso dela, nao "EAN nao confere"
+    const cx = bipagemEstado.ultimaCaixa;
+    status.style.background = cx.aceita ? 'rgba(46,125,50,0.95)' : 'rgba(245,124,0,0.95)';
+    status.textContent = (cx.aceita ? '✅ ' : '⚠️ ') + cx.texto;
+    setTimeout(() => {
+      status.style.background = 'rgba(0,0,0,0.85)';
+      status.textContent = 'Aponte para o EAN do produto';
+      scannerPaused = false;
     }, 1500);
   } else if (acertou) {
     // Acertou mas ainda falta - libera scanner pra proxima leitura

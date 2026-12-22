@@ -68,6 +68,12 @@ const VENDAS = {
       await page.route('**/api/espreita/retiro**', (route) => json(route, 200, { ok: true, itens: [] }));
       await page.route('**/api/triagem/status/**', (route) => json(route, 200, { ok: true, registros: [] }));
       await page.route('**/api/produto/imagem/**', (route) => json(route, 404, { ok: false }));
+      // 21/12 (produto em mais de um volume): ao abrir o Aprovar a bipagem pergunta quantas caixas cada produto tem — aqui, 1 caixa
+      // cada (o produto de sempre); e o bipe ESPERA essa resposta, entao o teste espera ela antes de bipar (ver `volumesProntos`)
+      await page.route('**/api/produto/volumes**', (route) => {
+        const skus = String(new URL(route.request().url()).searchParams.get('skus') || '').split(',').filter(Boolean);
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, volumes: Object.fromEntries(skus.map((s) => [s, 1])) }) });
+      });
       await page.route('**/api/nf/buscar-links-bling/**', (route) => json(route, 200, { ok: false }));
       await page.route('**/api/defeitos/**', (route) => json(route, 200, { ok: true, unidades: [], itens: [] }));
       // o servidor de teste nao tem banco: o "ligado?" e as gravacoes respondem o que o teste mandar, e guardam o que chegou
@@ -100,7 +106,7 @@ const VENDAS = {
       };
       const bipar = async (eans) => {
         await page.click('.triagem-btn-aprovar');
-        await page.waitForFunction(() => document.getElementById('modalAprovar').classList.contains('show'), null, { timeout: 8000 });
+        await page.waitForFunction(() => document.getElementById('modalAprovar').classList.contains('show'), null, { timeout: 8000 }); await page.waitForFunction(() => typeof bipagemEstado === 'undefined' || !bipagemEstado.volumesCarregando, null, { timeout: 8000 });
         await page.waitForSelector('#bipagemInput', { state: 'visible', timeout: 8000 });
         for (const ean of eans) { await page.fill('#bipagemInput', ean); await page.press('#bipagemInput', 'Enter'); await page.waitForTimeout(120); }
         await page.evaluate(() => fecharModal('modalAprovar'));   // viu o defeito: fecha o ✅ e vai no ⚠️
