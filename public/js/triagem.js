@@ -431,6 +431,10 @@ function abrirModalProblema() {
   var bc = document.getElementById('boxConserto');
   if (bc) bc.style.display = 'none';
   if (document.getElementById('conPeca')) document.getElementById('conPeca').value = '';
+  // 22/12 (auditoria A293) - o doador do pacote ANTERIOR nao fica no seletor: cada abertura comeca sem opcoes, e a
+  // consulta de uma abertura anterior (que ainda pode chegar) deixa de valer - ver consultarDefeitosMesmoSku
+  if (document.getElementById('conDoador')) document.getElementById('conDoador').innerHTML = '';
+  window._defeitosConsulta = (window._defeitosConsulta || 0) + 1;
   window._defeitosMesmoSku = [];
   // b778 - "Sem fotos" (so admin): desmarcado a cada abertura; a caixa so aparece pra sessao de admin
   var semF = document.getElementById('chkSemFotos');
@@ -578,9 +582,24 @@ async function consultarDefeitosMesmoSku() {
     sku = p && p.produto_sku ? p.produto_sku : null;
   } catch (e) { sku = null; }
   if (!sku) return;
+  // 22/12 (auditoria do Codex de 12/2026, A293) - A RESPOSTA ATRASADA NAO TROCA O DOADOR DO PACOTE ATUAL. Abrir o
+  // Problema no pacote A e logo depois no B: se a consulta de A chegasse por ultimo, ela reescrevia as opcoes de
+  // doador do B - e o "Consertei" mandava um doador de OUTRO produto. A resposta so vale se ainda e a consulta
+  // desta abertura, com o modal aberto e o MESMO SKU selecionado; a vencida nao mexe em nada.
+  var minha = window._defeitosConsulta;
+  var aindaVale = function () {
+    if (window._defeitosConsulta !== minha) return false;
+    var m = document.getElementById('modalProblema');
+    if (!m || !m.classList.contains('show')) return false;
+    try {
+      var pa = (typeof montarPayloadTriagem === 'function') ? montarPayloadTriagem() : null;
+      return !!(pa && pa.produto_sku === sku);
+    } catch (e) { return false; }
+  };
   try {
     var r = await fetch((window.APP_BASE || '') + '/api/defeitos/por-sku?sku=' + encodeURIComponent(sku), { credentials: 'same-origin' });
     var d = await r.json();
+    if (!aindaVale()) return;
     if (!d.ok || !d.itens || d.itens.length === 0) return;
     window._defeitosMesmoSku = d.itens;
     var esc = function (t) {
