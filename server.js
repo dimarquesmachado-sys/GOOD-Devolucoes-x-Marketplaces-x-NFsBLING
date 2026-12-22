@@ -4094,6 +4094,10 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
     const { data, error } = await supabase.from('devolucoes').insert(linhasProblema.concat([linhaAprovado])).select();
     if (error) {
       if (TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(error)) return { status: 503, corpo: { ok: false, sem_coluna: true, erro: 'a divisao boas/defeito ainda nao esta ligada (falta o SQL do grupo_triagem) — nada foi gravado' } };
+      if (TRIAGEM_DIVIDIDA.grupoJaGravadoPorOutro(error)) {   // PR #700: o banco arbitrou — outro envio gravou este grupo antes
+        const outro = await supabase.from('devolucoes').select('id, tipo, status, estado_atual, itens_devolvidos').eq('grupo_triagem', chave);
+        if (!outro.error && (outro.data || []).length) return respostaDoGrupoGravadoGood(outro.data, div, chave);
+      }
       if (error.code === '23505') return { status: 409, corpo: { ok: false, erro: 'duplicata', mensagem: 'Esta devolucao ja foi triada antes' } };
       console.error('[TRIAGEM] Erro Supabase (dividida):', error);
       return { status: 500, corpo: { ok: false, erro: error.message } };

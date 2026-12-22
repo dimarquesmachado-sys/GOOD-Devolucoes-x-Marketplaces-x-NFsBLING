@@ -1342,6 +1342,10 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
         ).concat([
           Object.assign({}, par.aprovado, { problema_descricao: TRIAGEM_DIVIDIDA.descricaoDasBoas(req.usuario, div, !!d.forcar), status: 'aprovado', funcionario: req.usuario }),
         ]), chave);
+        if (!g.ok && TRIAGEM_DIVIDIDA.grupoJaGravadoPorOutro({ code: g.codigo, message: g.erro })) {   // PR #700: o banco arbitrou — outro envio gravou antes
+          const outro = await db.triagensDoGrupo(chave);
+          if (outro.ok && outro.registros.length) return respostaDoGrupoGravado(outro.registros, div, chave);
+        }
         if (!g.ok) return TRIAGEM_DIVIDIDA.colunaDoGrupoFalta(g.erro) ? { status: 503, corpo: SEM_COLUNA } : { status: 502, corpo: { ok: false, erro: g.erro } };
         // 22/12/2026 (A304) - dois processos com a mesma chave: gravei; se ha outro conjunto e ele e o "primeiro", apago o meu
         // e respondo com o dele (a mesma conta nos dois lados — lib/triagem-dividida.js › quemGravouPrimeiro)

@@ -40,6 +40,17 @@ const EMPRESAS = [
     ok(DIV.quemGravouPrimeiro([{ id: 'b-uuid' }], [{ id: 'a-uuid' }, { id: 'b-uuid' }]).perdi === true && DIV.quemGravouPrimeiro([{ id: 'a-uuid' }], [{ id: 'a-uuid' }, { id: 'b-uuid' }]).perdi === false, '  com id de texto (uuid da GOOD) os dois lados concordam em quem fica');
   }
 
+  // PR #700 (P2): com tres envios, quem perdeu responde com UM lote (nao os dois lotes juntos)
+  {
+    const div = DIV.dividirItens([{ sku: 'A', qtd: 3, boas: 2 }]);
+    const L = (id, cond, qtd) => ({ id, itens_devolvidos: [{ sku: 'A', qtd, condicao: cond }] });
+    const lote = (a, b) => [L(a, 'defeito', 1), L(b, 'bom', 2)];
+    const meus = lote('c1', 'c2'), deles = lote('a1', 'a2').concat(lote('b1', 'b2'));
+    const q = DIV.quemGravouPrimeiro(meus, meus.concat(deles));
+    ok(q.perdi === true && q.deles.length === 2 && DIV.conferirGravado(q.deles, div).situacao === 'identico', 'PR #700 P2: tres envios — o perdedor responde com UM lote completo (identico), nao com os dois somados');
+    ok(DIV.grupoJaGravadoPorOutro({ code: '23505', message: 'duplicate key value violates unique constraint "uq_devolucoes_amb_grupo_parte"' }) && !DIV.grupoJaGravadoPorOutro({ code: '23505', message: 'devolucoes_pkey' }), 'PR #700 P1: so o indice da parte do grupo conta como "outro gravou antes"');
+  }
+
   let pg = null, rest = null, s = null, s2 = null;
   try {
     pg = await subirPostgres();
@@ -63,6 +74,9 @@ const EMPRESAS = [
       const r = await srv.pedir(e.rota + '/api/auth/login', { metodo: 'POST', corpo: { usuario: 'esto', senha: 's1' } });
       return ((r.headers['set-cookie'] || []).find((x) => x.startsWith(e.cookie + '=')) || '').split(';')[0];
     };
+
+    // PR #700 (P1): o banco arbitra — o indice unico da parte do grupo (o SQL que roda antes do deploy)
+    pg.sql(require('fs').readFileSync(require('path').join(__dirname, '..', 'sql', '2026-12-22-grupo-triagem-parte-unica.sql'), 'utf8'));
 
     for (const e of EMPRESAS) {
       console.log('\n── ' + e.nome + ' (devolucoes' + e.sufixo + ')');

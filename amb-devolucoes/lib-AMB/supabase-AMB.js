@@ -264,7 +264,7 @@ async function registrarGrupoTriagem(lista, grupo) {
   }));
   try {
     const r = await db.from(T.devolucoes).insert(linhas).select();
-    if (r.error) return { ok: false, erro: r.error.message };
+    if (r.error) return { ok: false, erro: r.error.message, codigo: r.error.code };   // PR #700: o codigo (23505) diz que outro envio gravou antes
     return { ok: true, registros: r.data || [] };
   } catch (e) {
     return { ok: false, erro: e.message };
