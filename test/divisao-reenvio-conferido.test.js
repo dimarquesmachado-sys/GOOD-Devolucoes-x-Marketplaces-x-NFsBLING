@@ -53,6 +53,13 @@ const EMPRESAS = [
     const meus = lote('c1', 'c2'), deles = lote('a1', 'a2').concat(lote('b1', 'b2'));
     const q = DIV.quemGravouPrimeiro(meus, meus.concat(deles));
     ok(q.perdi === true && q.deles.length === 2 && DIV.conferirGravado(q.deles, div).situacao === 'identico', 'PR #700 P2: tres envios — o perdedor responde com UM lote completo (identico), nao com os dois somados');
+    // (P2 2a rodada) duas fichas de defeito com o mesmo SKU e qtd no lote vencedor: o lote sai inteiro (3 linhas), nao 2
+    const div2 = DIV.dividirItens([{ sku: 'A', qtd: 1, boas: 0 }, { sku: 'A', qtd: 1, boas: 0 }, { sku: 'B', qtd: 2, boas: 2 }]);
+    const R = (id, t, sku, qtd, cond) => ({ id, created_at: t, itens_devolvidos: [{ sku, qtd, condicao: cond }] });
+    const lote2 = (t, p) => [R(p + '1', t, 'A', 1, 'defeito'), R(p + '2', t, 'A', 1, 'defeito'), R(p + '3', t, 'B', 2, 'bom')];
+    const meus2 = lote2('2026-01-01T00:00:03Z', 'c'), deles2 = lote2('2026-01-01T00:00:02Z', 'b').concat(lote2('2026-01-01T00:00:01Z', 'a'));
+    const q2 = DIV.quemGravouPrimeiro(meus2, meus2.concat(deles2));
+    ok(q2.perdi === true && q2.deles.length === 3 && q2.deles.every((l) => l.id[0] === 'a') && DIV.conferirGravado(q2.deles, div2).situacao === 'identico', 'PR #700 P2: o lote vencedor mantem as assinaturas repetidas (3 linhas, nao 2)');
     ok(DIV.grupoJaGravadoPorOutro({ code: '23505', message: 'duplicate key value violates unique constraint "uq_devolucoes_amb_grupo_boas"' }) && !DIV.grupoJaGravadoPorOutro({ code: '23505', message: 'devolucoes_pkey' }), 'PR #700 P1: so o indice do card das boas conta como "outro gravou antes"');
   }
 
