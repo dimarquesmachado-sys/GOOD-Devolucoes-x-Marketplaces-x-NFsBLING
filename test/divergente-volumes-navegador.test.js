@@ -155,10 +155,18 @@ const PRODUTOS = { 'GH1T': { id: 11, codigo: 'GH1T', nome: 'Guincho', gtin: '789
       await abrir('48100000006');
       aceitar = false;
       r = await bipar('GH1T-parte2', false);
-      ok(dialogos.length === 1 && /caixa 2 do MESMO produto da NF/.test(dialogos[0]) && !r.ligado && pedidos.length === 0, '⚠️ a caixa do MESMO produto da NF: pergunta antes, e recusando não busca nada (' + (dialogos[0] || '').slice(0, 60) + ')');
+      ok(dialogos.length === 1 && /caixa 2 do MESMO produto da NF/.test(dialogos[0]) && !r.ligado && JSON.stringify(pedidos) === JSON.stringify(['GH1T-parte2?ean=1', 'GH1T']),
+        '⚠️ a caixa do MESMO produto da NF: pergunta DEPOIS de provar que é a caixa, e recusando não segue (' + (dialogos[0] || '').slice(0, 60) + ')');
       aceitar = true;
       r = await bipar('GH1T-parte2');
       ok(dialogos.length === 1 && r.correto && r.correto.sku === 'GH1T', '  confirmando, segue (o GH1T)');
+      // (Codex #688) NF = KIT e devolveram o SKU de verdade `KIT-parte2` (outro produto): nao ha aviso de "mesmo produto"
+      skuDaNota = 'KIT';
+      await abrir('48100000017');
+      aceitar = false;
+      r = await bipar('KIT-parte2');
+      ok(dialogos.length === 0 && r.correto && r.correto.sku === 'KIT-parte2' && r.correto.idBling === 13 && r.ligado, '⚠️ Codex #688: o SKU `KIT-parte2` de verdade (NF = KIT) é outro produto: sem aviso de "mesmo produto" (' + dialogos.join('|') + ')');
+      aceitar = true;
       skuDaNota = 'KC6';
 
       ok(errosJs.length === 0, '  sem erro de JavaScript na página' + (errosJs.length ? ': ' + errosJs.join(' | ') : ''));

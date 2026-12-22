@@ -852,12 +852,6 @@ async function buscarProdutoDivergente() {
   // `-parteN` e registra com ELE. A caixa de numero maior que os volumes do produto nao vale (GH1T-parte3 de um produto de 2).
   const mParte = /^(.+)-parte([2-9])$/i.exec(codigo);
   const skuEsperado = String(divergenteEstado.produtoEsperado.sku || '').trim().toUpperCase();
-  if (mParte && skuEsperado && skuEsperado !== '?' && mParte[1].trim().toUpperCase() === skuEsperado) {
-    if (!confirm('Esse codigo é a caixa ' + mParte[2] + ' do MESMO produto da NF original. Tem certeza que é divergente? Se sim, continua.')) {
-      return;
-    }
-  }
-
   // Verifica se nao bipou o MESMO produto da NF (seria erro - se for igual nao eh divergente)
   if (divergenteEstado.produtoEsperado.ean === codigo || divergenteEstado.produtoEsperado.sku === codigo) {
     if (!confirm('Esse codigo é o MESMO da NF original. Tem certeza que é divergente? Se sim, continua.')) {
@@ -901,6 +895,12 @@ async function buscarProdutoDivergente() {
         if (nVol !== null && Number(mParte[2]) > nVol) {
           d = { motivo: 'O produto ' + base + ' vem em ' + nVol + ' caixa' + (nVol > 1 ? 's' : '') + ' — não existe a caixa ' + mParte[2] + '.' };
         } else {
+          // Codex #688: o aviso "e a caixa N do MESMO produto da NF" so cabe aqui, com o codigo inteiro ja provado inexistente e o
+          // produto base conferido — antes disso `KIT-parte2` pode ser um SKU de verdade (outro produto) e o aviso mentiria.
+          if (skuEsperado && skuEsperado !== '?' && base.toUpperCase() === skuEsperado &&
+              !confirm('Esse codigo é a caixa ' + mParte[2] + ' do MESMO produto da NF original. Tem certeza que é divergente? Se sim, continua.')) {
+            return;
+          }
           produto = db.produto;
           caixa = { n: Number(mParte[2]), de: nVol };
         }
