@@ -1431,16 +1431,25 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
       (peca ? ` | peca usada: ${peca}` : '') +
       (doador ? ` | retirada do defeito #${doador}` : '');
 
+    // 22/12/2026 (auditoria do Codex A291: "O conserto pode terminar sem registrar de onde veio a peca") — a retirada do
+    // doador era gravada DEPOIS do conserto e o resultado, ignorado (o helper nao lanca: devolve { ok: false }). Agora
+    // vem ANTES e e conferida; sem gravar, o conserto nao e criado. Repetir nao duplica (lib/retirada-do-doador.js).
+    if (doador) {
+      const opConserto = String(d.operacao_id || '').trim().slice(0, 64);
+      const ret = await require('../../lib/retirada-do-doador').anotarRetirada(db.cliente(), db.tabelas.pecasRetiradas, {
+        defeitoId: doador, peca: peca || problema, quem: req.usuario,
+        // o destino (o texto que a ficha do doador mostra) e gravado SEMPRE; a identidade do conserto (a `operacao_id` da
+        // tela, a mesma no reenvio) entra nele quando vem — sem ela nao ha como reconhecer repeticao: grava a sua, como antes
+        usadaEm: String(d.shipment_id || d.nf_chave || d.order_id || d.nf_numero || d.magalu_protocolo || '') + (opConserto ? ' [' + opConserto + ']' : ''),
+        semIdentidade: !opConserto });
+      if (!ret.ok) {
+        return res.status(503).json({ ok: false, erro: 'nao consegui anotar de qual peca com defeito saiu a parte (#' + doador + ') — o conserto NAO foi gravado, tente de novo' });
+      }
+    }
     const r = await db.registrarTriagem({
       ...d, status: 'aprovado', funcionario: req.usuario, problema_descricao: texto,
     });
     if (!r.ok) return res.json(r);
-    if (doador) {
-      try {
-        await db.registrarPecaRetirada({ defeitoId: doador, peca: peca || problema,
-          usadaEm: d.shipment_id || d.nf_chave || null, quem: req.usuario });
-      } catch (e) { /* o conserto ja foi gravado; a retirada e complemento */ }
-    }
     // b497 (Codex #411): este fluxo tambem recebe itens_devolvidos da tela
     res.json({ ...(await completarRegistro(r, d)), consertado: true });
   });

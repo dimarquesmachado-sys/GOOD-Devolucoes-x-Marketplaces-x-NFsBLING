@@ -643,6 +643,18 @@ function eanDoSku(sku) {
   return it && it.ean ? it.ean : null;
 }
 
+// Codex (PR #694): A IDENTIDADE DESTE CONSERTO — a mesma no reenvio (a retirada do doador nao e anotada duas vezes),
+// outra no proximo conserto. Ela e DO PACOTE em que nasceu (envio/NF/pedido + o item): quem desiste de um conserto que
+// falhou e vai consertar OUTRO pacote recebe uma identidade nova — com a antiga, a retirada do 2o seria tomada por
+// repeticao do 1o e nao seria anotada. Zerada quando o conserto e gravado (o proximo, mesmo do mesmo pacote, e outro).
+function operacaoDoConserto(pc) {
+  var de = [pc && pc.shipment_id, pc && pc.nf_chave, pc && pc.order_id, pc && pc.nf_numero, pc && pc.magalu_protocolo, pc && pc.produto_sku]
+    .map(function (v) { return v == null ? '' : String(v); }).join('|');
+  var o = window._operacaoConserto;
+  if (!o || o.de !== de) o = window._operacaoConserto = { de: de, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10) };
+  return o.id;
+}
+
 async function enviarProblema() {
   const fotos = window.fotosUploadadas || [];
   const fotosOk = fotos.filter(f => !f.uploading && f.url).map(f => f.url);
@@ -698,6 +710,7 @@ async function enviarProblema() {
       pc.fotos = fotosOk;
       pc.peca = (document.getElementById('conPeca') || {}).value || '';
       pc.doador_id = (document.getElementById('conDoador') || {}).value || null;
+      pc.operacao_id = operacaoDoConserto(pc);
       if (window._forcarTriagem) pc.forcar = true;
       var rc = await fetch((window.APP_BASE || '') + '/api/triagem/consertado', {
         method: 'POST', credentials: 'same-origin',
@@ -718,6 +731,7 @@ async function enviarProblema() {
         return;
       }
       if (semFotos) fecharModal('modalProblema');   // b778: sem camera, o modal ainda esta aberto
+      window._operacaoConserto = null;   // conserto gravado: o proximo e outra operacao
       toast('🔧 Consertado! Vai pro estoque.', 'ok');
       if (dc.aviso) toast('⚠️ ' + dc.aviso, 'warn');   // b823: salvo, mas com pendencia — avisa (como o aprovar)
       avisarFotosPendentes(dc, pc.fotos);   // b823
