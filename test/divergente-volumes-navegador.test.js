@@ -24,7 +24,8 @@ const venda = (codigo, sku) => ({
   claim: null, avisos: [], tentativas: [],
 });
 // o "Bling": GH1T (2 caixas), SOLTO (nao sei os volumes) e o SKU que termina em -parte2 de verdade
-const PRODUTOS = { 'GH1T': { id: 11, codigo: 'GH1T', nome: 'Guincho', gtin: '7890000000011' }, 'SOLTO': { id: 12, codigo: 'SOLTO', nome: 'Solto', gtin: '' }, 'KIT-PARTE2': { id: 13, codigo: 'KIT-parte2', nome: 'Kit literal', gtin: '' } };
+const PRODUTOS = { 'GH1T': { id: 11, codigo: 'GH1T', nome: 'Guincho', gtin: '7890000000011' }, 'SOLTO': { id: 12, codigo: 'SOLTO', nome: 'Solto', gtin: '' }, 'KIT-PARTE2': { id: 13, codigo: 'KIT-parte2', nome: 'Kit literal', gtin: '' },
+  'KIT': { id: 14, codigo: 'KIT', nome: 'Outro produto (KIT)', gtin: '' }, 'PARECIDO': { id: 15, codigo: 'PARECIDO-X', nome: 'Parecido', gtin: '' } };
 
 (async () => {
   const env = {
@@ -56,19 +57,20 @@ const PRODUTOS = { 'GH1T': { id: 11, codigo: 'GH1T', nome: 'Guincho', gtin: '789
       await page.route('**/api/triagem/status/**', (route) => json(route, 200, { ok: true, registros: [] }));
       await page.route('**/api/produto/imagem/**', (route) => json(route, 404, { ok: false }));
       await page.route('**/api/nf/buscar-links-bling/**', (route) => json(route, 200, { ok: false }));
-      let volumes = { ok: true, volumes: { GH1T: 2 } };
+      let volumes = { ok: true, volumes: { GH1T: 2, PARECIDO: 2 } };
       // (como o Mover-Pedidos responde: cada SKU na grafia PEDIDA, sem diferença de caixa)
       await page.route('**/api/produto/volumes**', (route) => {
         if (!volumes) return json(route, 502, { ok: false, nao_sei: true });
         const pedidosV = String(new URL(route.request().url()).searchParams.get('skus') || '').split(',').filter(Boolean);
         return json(route, 200, { ok: true, volumes: Object.fromEntries(pedidosV.map((x) => [x, volumes.volumes[x.toUpperCase()] || 1])) });
       });
-      const pedidos = [];
+      const pedidos = []; let falha = null;
       await page.route('**/api/produto/ean-por-sku/**', (route) => {
         const u = new URL(route.request().url());
         const cod = decodeURIComponent(u.pathname.split('/api/produto/ean-por-sku/')[1] || '');
         pedidos.push(cod + (u.searchParams.get('ean') === '1' ? '?ean=1' : ''));
         const p = PRODUTOS[cod.toUpperCase()];
+        if (falha && falha.cod === cod.toUpperCase()) return json(route, falha.status, falha.corpo);
         return json(route, 200, p ? { ok: true, encontrado: true, sku: cod, produto: p } : { ok: true, encontrado: false, sku: cod });
       });
       const gravados = [];
@@ -117,12 +119,31 @@ const PRODUTOS = { 'GH1T': { id: 11, codigo: 'GH1T', nome: 'Guincho', gtin: '789
       await abrir('48100000003');
       r = await bipar('SOLTO-parte2');
       ok(r.correto && r.correto.sku === 'SOLTO' && /caixa 2 — é o mesmo produto/.test(r.info) && !/caixa 2 de/.test(r.info), '  sem saber os volumes: a caixa vale (o produto é o SKU), sem dizer "de N"');
-      volumes = { ok: true, volumes: { GH1T: 2 } };
+      volumes = { ok: true, volumes: { GH1T: 2, PARECIDO: 2 } };
 
       // 4. o SKU que TERMINA em -parte2 de verdade: e ele, sem procurar outro
       await abrir('48100000004');
       r = await bipar('KIT-parte2');
       ok(r.correto && r.correto.sku === 'KIT-parte2' && r.correto.idBling === 13 && !/caixa/.test(r.info) && pedidos.length === 1, '  o SKU que termina em -parte2 de verdade continua sendo ele (uma busca só)');
+
+      // (Codex #688) a busca do codigo inteiro FALHOU (500 na GOOD, ok:false nas instancias): nao prova que nao existe — o SKU
+      // `KIT-parte2` de verdade NAO vira o `KIT`
+      for (const f of [{ status: 500, corpo: { ok: false, erro: 'Bling 500' } }, { status: 200, corpo: { ok: false, erro: 'falha no Bling' } }]) {
+        falha = Object.assign({ cod: 'KIT-PARTE2' }, f);
+        await abrir('48100000014');
+        r = await bipar('KIT-parte2');
+        ok(r.correto && r.correto.sku === 'KIT-parte2' && r.correto.idBling === null && pedidos.length === 1, '⚠️ Codex #688: a busca do código inteiro falhou (' + f.status + '): não troca pelo KIT — ' + JSON.stringify(r.correto));
+      }
+      // a busca do SKU de antes do -parteN falhou: fica o codigo bipado, com o aviso de buscar de novo
+      falha = { cod: 'GH1T', status: 500, corpo: { ok: false, erro: 'Bling 500' } };
+      await abrir('48100000015');
+      r = await bipar('GH1T-parte2');
+      ok(r.correto && r.correto.sku === 'GH1T-parte2' && r.correto.idBling === null && /Não consegui consultar o produto GH1T/.test(r.info), '  a busca do SKU de antes do -parteN falhou: avisa pra buscar de novo (não inventa)');
+      falha = null;
+      // o Bling devolve um PARECIDO pro SKU de antes do -parteN: nao e ele
+      await abrir('48100000016');
+      r = await bipar('PARECIDO-parte2');
+      ok(r.correto && r.correto.sku === 'PARECIDO-parte2' && r.correto.idBling === null, '  o produto devolvido com OUTRO código (parecido) não vale');
 
       // 5. o que nao existe de jeito nenhum: como sempre
       await abrir('48100000005');

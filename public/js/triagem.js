@@ -880,12 +880,17 @@ async function buscarProdutoDivergente() {
     let produto = d.encontrado ? d.produto : null;
 
     // 21/12 (volumes): o codigo inteiro nao e produto e tem cara de etiqueta de caixa — o produto e o SKU de antes do `-parteN`
+    // (Codex #688) so depois de o Bling dizer, de forma CONCLUSIVA, que o codigo inteiro nao existe (ok:true, encontrado:false) — a
+    // busca que FALHOU nao prova nada: o SKU `KIT-parte2` de verdade nao pode virar o `KIT` por causa de um erro. E o produto do SKU
+    // de antes do `-parteN` so vale com o codigo conferido (nunca o parecido); a busca dele que falha fica no codigo bipado, com aviso.
     let caixa = null;
-    if (!produto && mParte) {
+    if (!produto && mParte && d && d.ok === true && d.encontrado === false && !d.ambiguo) {
       const base = mParte[1].trim();
       let db = null;
       try { db = await (await fetch(`${window.APP_BASE || ''}/api/produto/ean-por-sku/${encodeURIComponent(base)}`)).json(); } catch (e) { db = null; }
-      if (db && db.encontrado && db.produto) {
+      if (!db || db.ok !== true || typeof db.encontrado !== 'boolean') {
+        d = { motivo: 'Não consegui consultar o produto ' + base + ' no Bling agora — busque de novo.' };
+      } else if (db.encontrado && db.produto && String(db.produto.codigo || '').trim().toUpperCase() === base.toUpperCase()) {
         // quantas caixas o produto tem (a mesma rota da bipagem); "nao sei" nao recusa a caixa — so nao diz o "de N"
         let nVol = null;
         try {
