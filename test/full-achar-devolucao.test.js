@@ -66,8 +66,14 @@ const certa = { id: 'C49304', numero: '49304', serie: '2', chaveAcesso: chave(2,
     // 7) Codex #406 (P2): a certa SEM chave na lista nao some atras de 16 com chave da mesma serie
     const comChave = Array.from({ length: 16 }, (_, i) => lista(i + 500, { contato: { nome: 'Joana Lima' }, valorNota: 77, chaveAcesso: chave(2, 900 + i) }));
     const det7 = { C49304: certa }; comChave.forEach((x) => { det7[x.id] = Object.assign({}, x, { serie: '2', itens: [] }); });
-    r = await cenario(arq, { paginas: [comChave.concat([{ id: 'C49304', numero: '49304', dataEmissao: '2026-08-25', contato: { nome: 'Marcos Vieira Lima' }, valorNota: 897.9 }])], detalhes: det7 })();
-    ok(r.status === 200 && r.corpo.nf_devolucao_numero === '49304', '⚠️ Codex #406 (P2): a certa sem chave na lista e conferida mesmo com 16 da mesma serie na frente');
+    // 22/12/2026 (A295): com 17 candidatas, 2 ficam fora das 15 conferidas — a 1a volta NAO vincula por semelhanca (valor +
+    // nome, sem XML) com nota ainda por ler: 503 incompleta. A 2a volta retoma de onde parou (as descartadas nao gastam mais
+    // conferencia), termina a busca e vincula a certa.
+    const achar7 = await cenario(arq, { paginas: [comChave.concat([{ id: 'C49304', numero: '49304', dataEmissao: '2026-08-25', contato: { nome: 'Marcos Vieira Lima' }, valorNota: 897.9 }])], detalhes: det7 });
+    r = await achar7();
+    ok(r.status === 503 && r.corpo.incompleto === true && !r.gravado.nf_devolucao_id_bling, '⚠️ A295: 17 candidatas — a 1a volta nao vincula por semelhanca com 2 ainda por ler (503 incompleta)');
+    r = await achar7();
+    ok(r.status === 200 && r.corpo.nf_devolucao_numero === '49304', '⚠️ Codex #406 (P2) + A295: a 2a volta retoma, termina a busca e a certa (sem chave na lista, 16 da mesma serie na frente) e vinculada');
     // 8) Codex #406 (P2): 16 candidatas so-nome sem chave na lista, nenhuma serve — o corte de 15 nao vira 404
     const sem16 = Array.from({ length: 16 }, (_, i) => lista(i + 600));
     r = await cenario(arq, { paginas: [sem16], detalhes: Object.fromEntries(sem16.map((x) => [x.id, Object.assign({}, x, { serie: '1' })])) })();

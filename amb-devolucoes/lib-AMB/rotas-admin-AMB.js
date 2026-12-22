@@ -17,6 +17,7 @@
 // ============================================================
 
 const drenagem = require('../../lib/drenagem');   // b730 (P2-06): timers do retrofit param no SIGTERM; rodada para entre cards
+const { chavesReferenciadas } = require('../../lib/nf-referencias-xml');   // 22/12 (A294): a venda que o XML da devolucao referencia
 const { corrigirMarketplaceExibido } = require('../../lib/marketplace-exibido');   // b813: o canal do card, igual ao do painel
 
 module.exports = function registrarRotasAdminNF(app, deps) {
@@ -311,6 +312,28 @@ app.get('/api/admin/sonda-nf-entrada/:id', requerAdmin, async (req, res) => {
   }
 });
 
+// 22/12/2026 (auditoria do Codex A295: "retomar a varredura") - as candidatas JA conferidas e descartadas com certeza (outra
+// serie, XML de outra venda, sem prova nenhuma) ficam guardadas 30 min por card: a nova tentativa nao gasta de novo com
+// elas as 15 conferencias da volta — segue de onde parou e chega na 16a. Quem ainda concorre (ou nao pode ser lida) fica
+// marcada como 'concorre': continua na fila, mas ATRAS das que ainda nao foram conferidas (senao as mesmas 15 voltariam
+// sempre e a 16a nunca seria lida).
+const _fullDescartadas = new Map();   // id do card -> Map(id da NF -> { ts, motivo })
+const FULL_DESCARTE_MS = 30 * 60 * 1000;
+function _descartadasDoCard(idCard) {
+  const m = _fullDescartadas.get(String(idCard));
+  if (!m) return new Map();
+  for (const [k, v] of m) if (Date.now() - v.ts > FULL_DESCARTE_MS) m.delete(k);
+  return m;
+}
+function _descartarDoCard(idCard, idNF, motivo, res) {
+  const k = String(idCard);
+  if (!_fullDescartadas.has(k)) {
+    if (_fullDescartadas.size >= 500) _fullDescartadas.delete(_fullDescartadas.keys().next().value);   // teto: nao cresce sem fim
+    _fullDescartadas.set(k, new Map());
+  }
+  _fullDescartadas.get(k).set(String(idNF), { ts: Date.now(), motivo, res: res || null });
+}
+
 app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
   if (!supabase) return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
   try {
@@ -368,6 +391,9 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
       // Codex #406 (P2): sem retentativa aqui — o chamarBling ja tem a dele (429 virava ate 12 chamadas por pagina)
       const r = await chamarBling(url, req._fundo ? { fundo: true } : undefined);   // Codex #410: automatico = fundo
       if (!r.ok) { incompleto = 'o Bling nao respondeu a pagina ' + pg + ' das notas de entrada (HTTP ' + (r.status || '?') + ')'; break; }
+      // 22/12/2026 (A295): HTTP 200 SEM a lista (`data` ausente ou que nao e lista) nao e "acabaram as notas" — e resposta
+      // quebrada. Encerrava a varredura como fim normal e a busca concluia "nao existe" sem ter lido.
+      if (!r.data || !Array.isArray(r.data.data)) { incompleto = 'o Bling respondeu a pagina ' + pg + ' das notas de entrada sem a lista'; break; }
       if (pg === MAX_PG && (r.data?.data || []).length === 100) incompleto = 'a janela tem mais de ' + (MAX_PG * 100) + ' notas de entrada — so varri as ' + (MAX_PG * 100) + ' primeiras';
       const lista = r.data?.data || [];
       if (lista.length === 0) break;
@@ -378,7 +404,8 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
         const bateNome = nomeBateComNF(nomeNF);
         const bateValor = valorEsperado > 0 && nf.valorNota != null &&
           Math.abs(Number(nf.valorNota) - valorEsperado) < 0.05;
-        if (bateNome || bateValor) candidatos.push(nf);
+        // a paginacao pode repetir a mesma nota (importacao durante a varredura): conta uma vez so
+        if ((bateNome || bateValor) && !candidatos.some((c) => String(c.id) === String(nf.id))) candidatos.push(nf);
       }
       if (lista.length < 100) break;
     }
@@ -402,10 +429,23 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
     // b809 (V-24): quantas parecidas sairam por serem de OUTRA serie (aqui pela chave da lista; mais abaixo, pelo detalhe) —
     // a dica do 404 diz o que a busca fez de fato, em vez de "nenhuma bateu" com candidata contada
     let foraDaSerie = totalCandidatas - candidatos.length;
-    candidatos.sort((a, b) => (forcaPrevia(b) - forcaPrevia(a)) || (new Date(b.dataEmissao || 0) - new Date(a.dataEmissao || 0)));
+    // (A295) as ja conferidas e descartadas nesta meia hora saem da fila — e voltam pra conta do diagnostico
+    let deOutraVenda = 0;
+    const jaDescartadas = _descartadasDoCard(req.params.id);
+    for (let ci = candidatos.length - 1; ci >= 0; ci--) {
+      const dsc = jaDescartadas.get(String(candidatos[ci].id));
+      if (!dsc || dsc.motivo === 'concorre') continue;
+      if (dsc.motivo === 'serie') foraDaSerie++; else if (dsc.motivo === 'outra_venda') deOutraVenda++;
+      candidatos.splice(ci, 1);
+    }
+    // nunca lida = 0; vista sem XML lido (precisa de nova tentativa) = 1; vista com resultado reaproveitavel = 2
+    const jaVista = (nf) => { const g = jaDescartadas.get(String(nf.id)); return !g ? 0 : (g.motivo === 'concorre' && !g.res ? 1 : 2); };
+    candidatos.sort((a, b) => (jaVista(a) - jaVista(b)) || (forcaPrevia(b) - forcaPrevia(a)) || (new Date(b.dataEmissao || 0) - new Date(a.dataEmissao || 0)));
     let naoVerificadas = 0;
     // Codex #406 (P2): o que o corte de 15 deixa de fora nao foi lido — sem achado, isso nunca vira 404 definitivo
-    let cortadas = Math.max(0, candidatos.length - 15);
+    // 22/12/2026 (A295): contado DEPOIS da conferencia — o que ficou sem ler nesta volta e ja foi lido numa anterior (dentro
+    // da meia hora) entra com o resultado guardado, nao como "cortada"
+    let cortadas = 0; let lidas = 0;
 
     // ═══════════════════════════════════════════════════════════════════
     // b143 - CASAR POR EVIDENCIA, NAO POR NOME.
@@ -428,6 +468,7 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
 
     async function pontuar(nf) {
       let pts = 0; const porque = []; let evidencia = false; let xmlFalhou = false;   // Codex #406 (P1): prova da TRANSACAO (XML ou valor)
+      let outraVenda = false;   // (A294) o XML referencia NF de venda e nenhuma e a deste card
       if (skuCard && Array.isArray(nf.itens) &&
           nf.itens.some(it => String(it.codigo || '').trim().toUpperCase() === skuCard)) {
         pts += 3; porque.push('mesmo SKU');
@@ -445,20 +486,32 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
           const rx = await fetch(nf.xml, { signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(Math.min(8000, restante)) : undefined });
           if (rx.ok) {
             const txt = await rx.text();
-            if (txt.replace(/\D/g, '').includes(chaveVenda)) { pts += 6; porque.push('XML referencia a NF de venda'); evidencia = true; }
+            // 22/12/2026 (auditoria do Codex A294) - a REFERENCIA ESTRUTURADA: a devolucao diz no XML (<refNFe>) de qual
+            // venda ela e. Cita a nossa = prova. Cita venda(s) e nenhuma e a nossa = e de OUTRA venda: sai da disputa
+            // (seguia concorrendo por mesmo SKU + mesmo valor, e em empate vencia a primeira da fila). Sem referencia
+            // estruturada nenhuma, vale a chave no texto, como era.
+            const refs = chavesReferenciadas(txt);
+            if (refs.includes(chaveVenda) || (!refs.length && txt.replace(/\D/g, '').includes(chaveVenda))) { pts += 6; porque.push('XML referencia a NF de venda'); evidencia = true; }
+            else if (refs.length) outraVenda = true;
+          } else {
+            xmlFalhou = true;   // (A295) XML com HTTP de erro tambem e "nao li" — so a excecao marcava
           }
         } catch (e) { xmlFalhou = true; /* sem o XML, decide pelos outros sinais — mas a busca fica INCOMPLETA */ }
       }
-      return { pts, porque, evidencia, xmlFalhou, xml: porque.includes('XML referencia a NF de venda') };
+      return { pts, porque, evidencia, xmlFalhou, outraVenda, xml: porque.includes('XML referencia a NF de venda') };
     }
 
     // Confirma a serie 2 na NF completa (a lista pode nao trazer serie)
     let melhor = null;
+    // (A294) quem concorre: `provadas` = o XML cita a NF de venda deste card; `parecidas` = sem essa prova, mas com o
+    // valor batendo e 3+ pontos (o que antes bastava pra vincular a "melhor")
+    const provadas = []; const parecidas = [];
     const aConferir = candidatos.slice(0, 15);
     for (let k = 0; k < aConferir.length; k++) {
       const cand = aConferir[k];
       // Codex #406 (P2): prazo estourado — o que sobrou nao foi lido (503 incompleto, nunca 404)
-      if (Date.now() > LIMITE_VARREDURA) { cortadas += aConferir.length - k; break; }
+      if (Date.now() > LIMITE_VARREDURA) break;
+      lidas = k + 1;
       await sleep(400);
       const rFull = await buscarNFePorId(cand.id, req._fundo ? { fundo: true } : undefined);
       const nfc = (rFull.ok && rFull.data?.data) ? rFull.data.data : null;
@@ -476,19 +529,49 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
       //
       // `serieReg` e a serie do card (da venda). A entrada tem que bater.
       const serieOk = !!sNF && sNF !== '1' && (!serieReg || sNF === serieReg);
-      if (!serieOk) { if (sNF) foraDaSerie++; continue; }   // sem serie nenhuma (rascunho) nao e "outra serie"
+      if (!serieOk) { if (sNF) { foraDaSerie++; _descartarDoCard(req.params.id, cand.id, 'serie'); } continue; }   // sem serie nenhuma (rascunho) nao e "outra serie"
       const p = await pontuar(nfc);
       if (p.xmlFalhou) naoVerificadas++;      // XML que nao veio pode ser justamente a prova
+      // (A294) o XML diz que esta nota e a devolucao de OUTRA venda: nao concorre, por mais parecida que seja
+      if (p.outraVenda) { deOutraVenda++; _descartarDoCard(req.params.id, cand.id, 'outra_venda'); continue; }
       /* Codex #406 (P1): SKU + um pedaco de nome nao prova que e a devolucao DESTA venda (Joao Silva x
          Maria Silva, mesmo produto) — so concorre quem tem prova da transacao: o XML citando a venda
          ou o valor batendo. Vincular nota alheia abriria lancamento de estoque em cima dela. */
-      if (!p.evidencia) continue;
+      if (!p.evidencia) { _descartarDoCard(req.params.id, cand.id, p.xmlFalhou ? 'concorre' : 'sem_prova'); continue; }
+      _descartarDoCard(req.params.id, cand.id, 'concorre', p.xmlFalhou ? null : { nf: { id: nfc.id, numero: nfc.numero }, pts: p.pts, porque: p.porque, xml: p.xml });
       if (!melhor || p.pts > melhor.pts) melhor = { nf: nfc, ...p };
-      if (p.pts >= 9) break;                 // chave + SKU: nao ha o que melhorar
+      if (p.xml) provadas.push({ nf: nfc, ...p }); else if (p.pts >= 3) parecidas.push({ nf: nfc, ...p });
+      // (A294) sem o atalho "chave + SKU: nao ha o que melhorar": parar na 1a provada escondia a 2a nota que cita a MESMA
+      // venda (duas devolucoes da mesma venda) — e ai a ordem da fila decidia de novo. Le as (ate 15) candidatas.
     }
 
-    // Codex #406 (P1): busca incompleta so aceita prova cabal (XML) — a melhor nota pode estar na parte que nao li
-    if (melhor && melhor.pts >= 3 && (!(incompleto || naoVerificadas > 0) || melhor.xml)) {
+    // 22/12/2026 (auditoria do Codex A294 e A295) - A DECISAO:
+    //   · UMA nota cujo XML cita a NF de venda → vincula (prova fiscal; vale mesmo com a busca incompleta);
+    //   · sem essa prova, so com a busca COMPLETA (paginas, detalhes, XMLs e nenhuma candidata cortada pelo limite de 15
+    //     ou pelo prazo — o corte nao entrava na conta) e UMA so parecida → vincula, como era;
+    //   · mais de uma concorrendo (duas provadas, ou duas parecidas) → NAO vincula nenhuma: fica pra conferencia. Em
+    //     empate vencia a primeira da fila — a ordem do Bling decidia a nota do estoque.
+    for (const c of candidatos.slice(lidas)) {
+      const g = jaDescartadas.get(String(c.id));
+      if (g && g.motivo === 'concorre' && g.res) { if (g.res.xml) provadas.push(g.res); else if (g.res.pts >= 3) parecidas.push(g.res); }
+      else if (g && g.motivo === 'concorre') naoVerificadas++;   // vista, mas o XML nao veio: segue sem conferir
+      else cortadas++;                                          // nunca lida (limite de 15 ou prazo)
+    }
+    const buscaIncompleta = !!(incompleto || naoVerificadas > 0 || cortadas > 0);
+    const concorrentes = provadas.length ? provadas : (buscaIncompleta ? [] : parecidas);
+    if (concorrentes.length > 1) {
+      const nums = concorrentes.map((c) => 'nº ' + (c.nf.numero || '?')).join(', ');
+      console.log(`[FULL-VINCULAR] ${req.params.id}: ${concorrentes.length} notas concorrem (${nums}) — nada vinculado`);
+      return res.status(409).json({ ok: false, conferir: true,
+        erro: 'Achei ' + concorrentes.length + ' notas de entrada serie ' + serieReg + ' que servem pra este card (' + nums + ') e '
+          + (provadas.length ? 'todas citam a NF de venda dele' : 'nenhuma traz a prova (o XML citando a NF de venda)')
+          + ' — NAO vinculei nenhuma. Confira no Bling qual e a devolucao deste card.',
+        parecidas: concorrentes.map((c) => ({ id: String(c.nf.id), numero: String(c.nf.numero || ''), sinais: c.porque })),
+        diag: { janela: { de: ini, ate: fim }, notas_de_entrada_varridas: varridas, candidatas: totalCandidatas } });
+    }
+    const escolhida = concorrentes.length === 1 ? concorrentes[0] : null;
+    if (escolhida) {
+      melhor = escolhida;
       const nf = melhor.nf;
 
       const { error: errUpd } = await supabase
@@ -541,7 +624,8 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
               ? 'Varri as notas mas nenhuma bateu por nome nem por valor - confira o valor do card e o nome na nota'
               : (foraDaSerie >= totalCandidatas
                   ? 'Havia ' + totalCandidatas + ' nota(s) parecida(s) por nome ou valor, mas de outra serie - nenhuma da serie ' + serieReg + ', que e a da NF de venda deste card'
-                  : 'Havia nota(s) parecida(s) por nome ou valor, mas nenhuma com prova de que e a devolucao desta venda: precisa ser da serie ' + serieReg + ' e ter o XML dela citando a NF de venda, ou o valor junto com o nome ou o SKU')),
+                  : (deOutraVenda > 0 ? deOutraVenda + ' nota(s) parecida(s) sao a devolucao de OUTRA venda (o XML delas cita outra NF) e ficaram fora. ' : '')
+                    + 'Havia nota(s) parecida(s) por nome ou valor, mas nenhuma com prova de que e a devolucao desta venda: precisa ser da serie ' + serieReg + ' e ter o XML dela citando a NF de venda, ou o valor junto com o nome ou o SKU')),
       },
     });
   } catch (e) {
