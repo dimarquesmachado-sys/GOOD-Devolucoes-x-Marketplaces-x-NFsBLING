@@ -461,12 +461,47 @@ function toggleSemFotos() {
   b.textContent = semFotosMarcado() ? '📤 Enviar sem fotos' : b.dataset.rotuloCamera;
 }
 // o botao do modal: com "Sem fotos" marcado (admin) envia direto; senao abre a camera, como sempre
-function acaoProblema() {
+async function acaoProblema() {
   const consertando = !!(document.getElementById('chkConsertei') || {}).checked;   // "consegui consertar" segue o fluxo proprio (/consertado), sem a divisao
+  if (!consertando && !(await divisaoRespondida())) return;   // 22/12 (A305): a pergunta "da pra separar as boas?" ainda nao voltou
   const esc = consertando ? null : divisaoEscolhida();   // 13/12 (passo 06): confere as boas ANTES das fotos
   if (esc && esc.erro) { toast(esc.erro, 'err'); return; }
   if (semFotosMarcado()) return enviarProblema();   // vai com as fotos que ja tiver subido (0 a 5), sem exigir 6
   return abrirCamera();
+}
+
+// 22/12/2026 (auditoria do Codex A305: "A disponibilidade da divisao chega depois do envio"). Com mais de uma peca bipada,
+// o modal pergunta ao servidor se da pra separar as boas — e ate a resposta chegar a divisao fica INATIVA. Quem enviava
+// nesse intervalo gravava o Problema comum com as 3 pecas e 1 de defeito: as 2 boas ficavam sem condicao nenhuma.
+// Agora o envio ESPERA a resposta (ate 8 s, avisando). Chegou e da pra separar → para e mostra a pergunta das boas.
+// Nao chegou, ou a consulta falhou → nao decide sozinho: pergunta se vai TUDO como problema (o fluxo de sempre, escolhido)
+// ou tenta de novo. Sem a coluna no banco (a resposta "nao disponivel") segue o Problema de sempre, como ja era.
+//   → true = pode seguir com o envio · false = parou (o estoquista responde a pergunta das boas, ou vai tentar de novo)
+var DIVISAO_ESPERA_MS = 8000;   // (var: o teste do navegador encurta a espera)
+async function divisaoRespondida() {
+  const est = window._divisao;
+  if (!est || !est.consulta || est.consulta === 'respondida') return true;
+  if (est.semDividir) return true;   // ja escolheu, nesta abertura, mandar tudo como problema
+  if (est.consulta === 'pendente') {
+    toast('Conferindo se dá pra separar as peças boas…', 'warn');
+    await new Promise((r) => { est.pronta.then(r, r); setTimeout(r, DIVISAO_ESPERA_MS); });   // o que vier primeiro: a resposta ou o prazo
+    if (window._divisao !== est) return false;   // o modal foi aberto de novo enquanto esperava: este clique nao vale mais
+    const modal = document.getElementById('modalProblema');
+    if (modal && !modal.classList.contains('show')) return false;   // cancelou o modal enquanto esperava: o clique nao vale mais (nao abre camera nem envia)
+    if (est.consulta === 'respondida') {
+      if (!est.ativa) return true;   // o servidor disse que a divisao nao esta ligada: o Problema de sempre
+      // a pergunta das boas apareceu DEPOIS do clique: ele ainda nao a viu — para aqui, sem enviar
+      toast('Dá pra separar: diga quantas voltaram BOAS (0 se nenhuma) e envie de novo.', 'warn');
+      return false;
+    }
+  }
+  // nao respondeu a tempo, ou falhou: a escolha e do estoquista, nao do acaso
+  if (confirm('Não consegui conferir agora se dá pra separar as peças BOAS deste pacote.\n\nOK = enviar TUDO como problema (sem separar as boas)\nCancelar = tentar de novo')) {
+    est.semDividir = true;
+    return true;
+  }
+  prepararDivisao();   // tenta de novo (nova consulta, a mesma tela)
+  return false;
 }
 
 // ================ 13/12 (Norte do Codex · passo 06) - AS PECAS BOAS NA MESMA TRIAGEM ================
@@ -486,7 +521,8 @@ function novaChaveDoGrupo() {
 async function prepararDivisao() {
   const box = document.getElementById('problemaDivisao');
   const qtd = document.getElementById('problemaQtd');
-  const estado = { chave: novaChaveDoGrupo(), ativa: false, itens: [] };
+  // (A305) `consulta`: null = nao ha o que perguntar (uma peca, ou sem bipagem) · 'pendente' · 'respondida' · 'falhou'
+  const estado = { chave: novaChaveDoGrupo(), ativa: false, itens: [], consulta: null, pronta: null, semDividir: false };
   window._divisao = estado;
   if (qtd) { qtd.readOnly = false; qtd.style.background = '#fff'; }
   if (!box) return;
@@ -509,15 +545,30 @@ async function prepararDivisao() {
   }
   if (total < 2) return;   // uma peca so: o Problema de sempre
   let disp = null;
+  estado.consulta = 'pendente';
+  let avisarPronta = null;
+  estado.pronta = new Promise((r) => { avisarPronta = r; });
   try {
     const r = await fetch((window.APP_BASE || '') + '/api/triagem/dividida/disponivel', { credentials: 'same-origin' });
     disp = await r.json();
   } catch (e) { disp = null; }
-  if (window._divisao !== estado) return;   // o modal ja foi aberto de novo (outra triagem): esta resposta nao vale
+  // (A305) "nao sei" != "nao da": so a resposta do servidor (ok, com o sim ou o nao) encerra a pergunta; rede caida,
+  // resposta quebrada ou o "nao deu pra conferir agora" deixam a consulta como FALHOU — o envio pergunta antes de seguir
+  const respondeu = !!(disp && disp.ok === true && (disp.disponivel === true || /coluna/i.test(String(disp.motivo || ''))));
+  estado.consulta = respondeu ? 'respondida' : 'falhou';
+  if (window._divisao !== estado) { avisarPronta(); return; }   // o modal ja foi aberto de novo (outra triagem): esta resposta nao vale
+  if (!respondeu) {
+    box.innerHTML = '<div style="font-size:12px;color:#5d4037;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:6px 8px;">'
+      + '⚠️ Não consegui conferir se dá pra separar as peças boas. Ao enviar, você escolhe: tentar de novo ou mandar tudo como problema.</div>';
+    box.style.display = 'block';
+    avisarPronta();
+    return;
+  }
   if (!disp || !disp.disponivel) {
     box.innerHTML = '<div style="font-size:12px;color:#5d4037;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;padding:6px 8px;">'
       + 'ℹ️ Separar as peças boas ainda não está disponível — este registro vai inteiro como problema.</div>';
     box.style.display = 'block';
+    avisarPronta();
     return;
   }
   estado.ativa = true;
@@ -539,6 +590,7 @@ async function prepararDivisao() {
   box.style.display = 'block';
   if (qtd) { qtd.readOnly = true; qtd.style.background = '#f5f5f5'; }
   atualizarDivisao();
+  avisarPronta();
 }
 // o que o estoquista escolheu: null (sem divisao) | { erro } | { boas, defeito, itens: [{..., boas}] }
 function divisaoEscolhida() {
@@ -742,6 +794,7 @@ async function enviarProblema() {
     }
 
     // 13/12 (passo 06): com peca BOA, grava o par (problema + aprovado) numa chamada so; com 0 boas, o de sempre
+    if (!(await divisaoRespondida())) return;   // 22/12 (A305): nao envia o Problema comum com a pergunta das boas ainda no ar
     const esc = divisaoEscolhida();
     if (esc && esc.erro) { toast(esc.erro, 'err'); return; }
     const dividida = !!(esc && esc.boas > 0);
