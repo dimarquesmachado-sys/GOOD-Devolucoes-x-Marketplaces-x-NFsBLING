@@ -8,7 +8,7 @@ let falhas = 0;
 const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o); };
 const CH_VENDA = '35260727548456000147550020000492861144343275';
 const chave = (serie, n) => '3526082754845600014755' + String(serie).padStart(3, '0') + String(n).padStart(9, '0') + '1158076413';
-function cenario(arq, { paginas, detalhes, falharPagina, falharDetalhe, regExtra }) {
+function cenario(arq, { paginas, detalhes, falharPagina, falharDetalhe, regExtra, outrosCards }) {
   const handlers = {};
   const app = { get: (p, ...f) => { handlers['GET ' + p] = f[f.length - 1]; }, post: (p, ...f) => { handlers['POST ' + p] = f[f.length - 1]; }, put() {}, delete() {}, patch() {}, use() {} };
   const reg = { id: 7, nf_chave: CH_VENDA, nf_serie: '2', nf_data_emissao: '2026-07-27T19:52:40-03:00', buyer_nome: 'Marcos Vieira Lima', produto_valor_unit: 897.9, produto_qtd: 1, produto_sku: 'PM1' };
@@ -16,7 +16,8 @@ function cenario(arq, { paginas, detalhes, falharPagina, falharDetalhe, regExtra
   const gravado = {};
   const sb = { from: () => {
     const q = { _upd: null,
-      select() { return q; }, eq() { return q; }, is() { return q; },
+      select() { return q; }, eq() { return q; }, is() { return q; }, neq() { return q; }, limit: async () => ({ data: outrosCards || [], error: null }),   // (A297) a consulta dos outros cards da mesma NF
+
       single: async () => ({ data: reg, error: null }),
       update(o) { q._upd = o; Object.assign(gravado, o); return { eq: async () => ({ error: null }), then: undefined }; } };
     return q; }, storage: { from: () => ({}) } };

@@ -19,6 +19,7 @@
 const drenagem = require('../../lib/drenagem');   // b730 (P2-06): timers do retrofit param no SIGTERM; rodada para entre cards
 const { chavesReferenciadas } = require('../../lib/nf-referencias-xml');   // 22/12 (A294): a venda que o XML da devolucao referencia
 const { corrigirMarketplaceExibido } = require('../../lib/marketplace-exibido');   // b813: o canal do card, igual ao do painel
+const { outrosCardsQueLancaram, cardDeOutraVendaComANF } = require('../../lib/nf-devolucao-entre-cards');   // 22/12 (A297)
 
 module.exports = function registrarRotasAdminNF(app, deps) {
   const {
@@ -573,6 +574,11 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
     if (escolhida) {
       melhor = escolhida;
       const nf = melhor.nf;
+      // 22/12/2026 (A297) - a mesma NF em dois cards so e divisao se for a MESMA venda; ja ligada a card de OUTRA venda, recusa
+      const alheio = await cardDeOutraVendaComANF(supabase, TAB, req.params.id, nf.id, reg.nf_chave);
+      if (!alheio.ok) return res.status(503).json({ ok: false, incompleto: true, erro: 'Achei a NF ' + nf.numero + ' mas nao consegui conferir se ela ja esta ligada a outro card (' + alheio.erro + ') — nada vinculado, tente de novo' });
+      if (alheio.card) return res.status(409).json({ ok: false, conferir: true, em_outro_card: String(alheio.card.id),
+        erro: 'A NF de entrada ' + nf.numero + ' ja esta ligada ao card #' + alheio.card.id + ', que e de OUTRA venda (NF ' + (alheio.card.nf_numero || '?') + ') — NAO vinculei. Confira qual dos dois cards e o dono dessa nota.' });
 
       const { error: errUpd } = await supabase
         .from(TAB)
@@ -729,6 +735,38 @@ app.post('/api/admin/full-lancar-estoque/:id', requerAdmin, async (req, res) => 
     }
     if (!reservou || !reservou.length) {
       return res.status(409).json({ ok: false, ja_lancado: true, erro: 'outro lancamento desta devolucao comecou agora mesmo — atualize a pagina' });
+    }
+    /* 22/12/2026 (auditoria do Codex A297: "A mesma NF pode comandar dois lancamentos de estoque em cartoes irmaos") - a
+       reserva acima e POR CARD, e o lancamento do Bling e da NOTA INTEIRA. Devolucao dividida em dois cards (o bom e o com
+       problema) com a mesma NF: cada card passava na propria reserva e mandava o seu POST — o estoque da nota entrava duas
+       vezes. Agora, com a reserva DESTE card ja feita, confiro os outros cards da mesma NF: se algum ja lancou (ou esta
+       lancando), devolvo a minha reserva e nao chamo o Bling. A ordem importa (reserva → confere): dois ao mesmo tempo se
+       enxergam e os dois recuam — nunca os dois lancam. Sem conseguir conferir, tambem nao lanca.
+       `forcar:true` (a decisao consciente, depois de conferir no Bling) pula a conferencia, como pula a do proprio card. */
+    if (!forcar) {
+      const irm = await outrosCardsQueLancaram(supabase, TAB, req.params.id, reg.nf_devolucao_id_bling);
+      if (!irm.ok || irm.cards.length) {
+        let soltou = false;
+        try { const { error: eS } = await supabase.from(TAB).update({ estoque_lancado_em: null, estoque_deposito: null }).eq('id', req.params.id).eq('estoque_deposito', marca); soltou = !eS; } catch (eS) { soltou = false; }
+        const presa = soltou ? '' : ' (a marca de "em andamento" NAO saiu deste card)';
+        if (!irm.ok) {
+          return res.status(503).json({ ok: false, reserva_presa: !soltou, erro: 'nao consegui conferir se outro card desta mesma NF ja lancou o estoque (' + irm.erro + ') — NADA foi lancado; tente de novo' + presa });
+        }
+        // (Codex #699) LANCADO e LANCANDO nao sao a mesma resposta. Com os dois cards ao mesmo tempo, os dois veem a reserva
+        // um do outro e recuam SEM nenhum POST: dizer `ja_lancado` ali fazia o painel fechar a janela e marcar "Estoque ja
+        // lancado ✓" nos dois, com estoque nenhum no Bling. Reserva em andamento do irmao = "tente de novo" (a janela
+        // fica aberta, o botao volta); so o lancamento CONCLUIDO do irmao e `ja_lancado`.
+        const feito = irm.cards.find((k) => !/^LANCANDO/.test(String(k.estoque_deposito || '')));
+        const nota = 'o estoque da NF de devolucao ' + (reg.nf_devolucao_numero || reg.nf_devolucao_id_bling) + ' (a nota INTEIRA) ';
+        if (!feito) {
+          const o = irm.cards[0];
+          return res.status(409).json({ ok: false, tente_de_novo: true, outro_card_lancando: String(o.id), reserva_presa: !soltou,
+            erro: nota + 'esta sendo lancado agora pelo card #' + o.id + ', que e da mesma nota — NADA foi lancado por este. Espere alguns segundos e tente de novo; se continuar assim, o lancamento do card #' + o.id + ' ficou em andamento (ou interrompido): confira por ele' + presa });
+        }
+        return res.status(409).json({ ok: false, ja_lancado: true, por_outro_card: String(feito.id), reserva_presa: !soltou,
+          erro: nota + 'ja foi lancado pelo card #' + feito.id + (feito.estoque_deposito ? ' no deposito ' + feito.estoque_deposito : '') + ' em ' + String(feito.estoque_lancado_em).slice(0, 16).replace('T', ' ')
+            + ' — este card e da mesma nota; lancar de novo dobraria o estoque' + presa });
+      }
     }
     const url = `https://api.bling.com.br/Api/v3/nfe/${reg.nf_devolucao_id_bling}/lancar-estoque/${deposito}`;
     /* Codex #405 (P1): a fila do Bling pode REJEITAR antes de enviar — o chamarBling da GOOD
@@ -1064,6 +1102,11 @@ app.post('/api/admin/vincular-devolucao-existente/:id', requerAdmin, async (req,
       return res.status(achou.status || 404).json({ ok: false, erro: achou.erro, candidatas: achou.candidatas || 0, parecidas: achou.parecidas || [] });
     }
     const nf = achou.nf;
+    // 22/12/2026 (A297) - idem ao Achar do FULL: ja ligada a card de OUTRA venda, recusa
+    const alheio = await cardDeOutraVendaComANF(supabase, TAB, req.params.id, nf.id, reg.nf_chave);
+    if (!alheio.ok) return res.status(503).json({ ok: false, erro: 'Achei a NF ' + nf.numero + ' mas nao consegui conferir se ela ja esta ligada a outro card (' + alheio.erro + ') — nada vinculado, tente de novo' });
+    if (alheio.card) return res.status(409).json({ ok: false, em_outro_card: String(alheio.card.id),
+      erro: 'A NF de devolucao ' + nf.numero + ' ja esta ligada ao card #' + alheio.card.id + ', que e de OUTRA venda (NF ' + (alheio.card.nf_numero || '?') + ') — NAO vinculei. Confira qual dos dois cards e o dono dessa nota.' });
     const { error: errUpd } = await supabase
       .from(TAB)
       .update({
