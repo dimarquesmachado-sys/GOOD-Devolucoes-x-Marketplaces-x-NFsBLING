@@ -58,7 +58,7 @@ const cards = (col) => [
       r = await reg(4, { nf_devolucao_id_bling: '8004', nf_devolucao_numero: '999' });
       ok(r.status === 409 && card(4).nf_devolucao_numero === '777' && !card(4).nf_devolucao_id_bling, emp.nome + ': card com OUTRO numero informado a mao: conflito, nada muda (' + r.status + ')');
       r = await reg(4, { nf_devolucao_id_bling: '8004', nf_devolucao_numero: '777' });
-      ok(r.status === 200 && r.j.ok === true, '  e o mesmo numero ja informado: repeticao valida (' + r.status + ')');
+      ok(r.status === 200 && r.j.ok === true && card(4).nf_devolucao_id_bling === '8004', '[REGISTRO-A298] ' + emp.nome + ': o mesmo numero ja informado, sem id — repeticao valida E completa o id do Bling (' + r.status + ', id ' + card(4).nf_devolucao_id_bling + ')');
 
       // o rascunho (sem numero) que foi emitido: a mesma nota, agora com numero — completa o card
       r = await reg(5, { nf_devolucao_id_bling: '9100', nf_devolucao_numero: '455' });
@@ -94,6 +94,18 @@ const cards = (col) => [
       pg.ganchos.interceptar = null;
       const c = pg.tabela('devolucoes').find((x) => x.id === id);
       ok(r.status === 409 && c.nf_devolucao_id_bling !== '7001' && c.nf_devolucao_numero !== '601', '[REGISTRO-A298] corrida: ' + rotulo + ' entra no card entre a leitura e a gravacao — a gravacao condicional nao passa por cima (' + r.status + ')');
+    }
+  }
+  // o card some entre a leitura e a gravacao que completa o numero/id: nao confirma (le de novo -> 404)
+  {
+    const dbc = createClient(pg.url, 'k', { auth: { persistSession: false } });
+    for (const [id, linha, rotulo] of [[60, { nf_devolucao_id_bling: '7100', nf_devolucao_numero: null }, 'completar o numero'], [61, { nf_devolucao_id_bling: null, nf_devolucao_numero: '620' }, 'completar o id']]) {
+      pg.tabela('devolucoes').push(Object.assign({ id }, linha));
+      let feito = false;
+      pg.ganchos.interceptar = (p) => { if (p.metodo === 'PATCH' && p.tabela === 'devolucoes' && !feito) { feito = true; const t = pg.tabela('devolucoes'); t.splice(t.findIndex((x) => x.id === id), 1); } return null; };
+      const r = await registrarNFDevolucao(dbc, 'devolucoes', id, { idBling: linha.nf_devolucao_id_bling || '7101', numero: linha.nf_devolucao_numero || '621' });
+      pg.ganchos.interceptar = null;
+      ok(r.status === 404 && r.corpo.ok === false, '[REGISTRO-A298] card apagado entre a leitura e a gravacao de ' + rotulo + ' — 404, nao confirma (' + r.status + ')');
     }
   }
   await pg.parar();
