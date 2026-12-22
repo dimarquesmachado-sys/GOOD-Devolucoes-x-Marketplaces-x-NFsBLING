@@ -1645,7 +1645,7 @@
       // b491 (Codex #407) - ate o deposito carregar o select vale '' e o confirmar cairia no GERAL;
       // por isso, quando o padrao e DEFEITOS, os botoes so liberam depois da lista montada.
       function liberarBotoesGerar() {
-        ['btnGerarRascunho', 'btnGerarEmitir'].forEach(function (id) { var b = document.getElementById(id); if (b && !(id === 'btnGerarEmitir' && (window._devParcial || composicaoPendente()))) b.disabled = false; });   // b500: parcial nunca libera o emitir · A306: sem bipar, so depois de confirmar
+        ['btnGerarRascunho', 'btnGerarEmitir'].forEach(function (id) { var b = document.getElementById(id); if (b && !(id === 'btnGerarEmitir' && composicaoPendente()) && !(id === 'btnGerarEmitir' && window._devParcial)) b.disabled = false; });   // b500: parcial nunca libera o emitir · A306: sem bipar, so depois de confirmar
         window._gerarDepPronto = true;
       }
       // E o nome: "DEFEITOS API" e deposito da GOOD; na AMB chama so
