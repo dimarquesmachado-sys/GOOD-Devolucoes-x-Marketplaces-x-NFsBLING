@@ -752,10 +752,19 @@ app.post('/api/admin/full-lancar-estoque/:id', requerAdmin, async (req, res) => 
         if (!irm.ok) {
           return res.status(503).json({ ok: false, reserva_presa: !soltou, erro: 'nao consegui conferir se outro card desta mesma NF ja lancou o estoque (' + irm.erro + ') — NADA foi lancado; tente de novo' + presa });
         }
-        const o = irm.cards[0]; const fazendo = /^LANCANDO/.test(String(o.estoque_deposito || ''));
-        return res.status(409).json({ ok: false, ja_lancado: true, por_outro_card: String(o.id), reserva_presa: !soltou,
-          erro: 'o estoque da NF de devolucao ' + (reg.nf_devolucao_numero || reg.nf_devolucao_id_bling) + ' (a nota INTEIRA) '
-            + (fazendo ? 'esta sendo lancado agora pelo card #' + o.id : 'ja foi lancado pelo card #' + o.id + (o.estoque_deposito ? ' no deposito ' + o.estoque_deposito : '') + ' em ' + String(o.estoque_lancado_em).slice(0, 16).replace('T', ' '))
+        // (Codex #699) LANCADO e LANCANDO nao sao a mesma resposta. Com os dois cards ao mesmo tempo, os dois veem a reserva
+        // um do outro e recuam SEM nenhum POST: dizer `ja_lancado` ali fazia o painel fechar a janela e marcar "Estoque ja
+        // lancado ✓" nos dois, com estoque nenhum no Bling. Reserva em andamento do irmao = "tente de novo" (a janela
+        // fica aberta, o botao volta); so o lancamento CONCLUIDO do irmao e `ja_lancado`.
+        const feito = irm.cards.find((k) => !/^LANCANDO/.test(String(k.estoque_deposito || '')));
+        const nota = 'o estoque da NF de devolucao ' + (reg.nf_devolucao_numero || reg.nf_devolucao_id_bling) + ' (a nota INTEIRA) ';
+        if (!feito) {
+          const o = irm.cards[0];
+          return res.status(409).json({ ok: false, tente_de_novo: true, outro_card_lancando: String(o.id), reserva_presa: !soltou,
+            erro: nota + 'esta sendo lancado agora pelo card #' + o.id + ', que e da mesma nota — NADA foi lancado por este. Espere alguns segundos e tente de novo; se continuar assim, o lancamento do card #' + o.id + ' ficou em andamento (ou interrompido): confira por ele' + presa });
+        }
+        return res.status(409).json({ ok: false, ja_lancado: true, por_outro_card: String(feito.id), reserva_presa: !soltou,
+          erro: nota + 'ja foi lancado pelo card #' + feito.id + (feito.estoque_deposito ? ' no deposito ' + feito.estoque_deposito : '') + ' em ' + String(feito.estoque_lancado_em).slice(0, 16).replace('T', ' ')
             + ' — este card e da mesma nota; lancar de novo dobraria o estoque' + presa });
       }
     }

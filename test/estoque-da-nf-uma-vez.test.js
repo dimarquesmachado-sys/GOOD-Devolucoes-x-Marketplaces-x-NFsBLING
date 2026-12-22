@@ -58,9 +58,25 @@ async function montar(tabela) {
     const [x, y] = await Promise.all([m.lancar(1), m.lancar(2)]);
     ok(m.posts.length <= 1 && [x, y].filter((r) => r.status === 200).length === m.posts.length,
       '[ESTOQUE-A297] os dois cards irmaos ao mesmo tempo: no maximo UM POST (' + m.posts.length + '; respostas ' + x.status + '/' + y.status + ')');
+    // (Codex #699) quem recuou por causa da RESERVA do irmao nao diz "ja lancado" (o painel marcaria "Estoque ja lancado ✓"
+    // sem estoque nenhum): diz "tente de novo"
+    const recuaram = [x, y].filter((r) => r.status === 409);
+    if (m.posts.length === 0) ok(recuaram.length === 2 && recuaram.every((r) => r.corpo.ja_lancado === undefined && r.corpo.em_andamento === undefined && r.corpo.tente_de_novo === true && /tente de novo/.test(r.corpo.erro) && /NADA foi lancado/.test(r.corpo.erro)),
+      '[ESTOQUE-A297] Codex #699: os dois recuaram sem POST — a resposta e "tente de novo", NAO "ja lancado" (o painel deixa a janela aberta)');
     m.demorar(0);
     if (m.posts.length === 0) { const z = await m.lancar(1); ok(z.status === 200 && m.posts.length === 1 && !m.card(2).estoque_lancado_em, '  (os dois recuaram) tentando de novo, um lanca: 1 POST'); }
     else ok([m.card(1), m.card(2)].filter((k) => k.estoque_lancado_em).length === 1, '  e so um dos dois cards fica marcado como lancado');
+    await m.pg.parar();
+
+    // 2b. (Codex #699) o irmao com a reserva EM ANDAMENTO (parado no meio): este card nao lanca e nao e dado por lancado
+    m = await montar(tabela);
+    Object.assign(m.card(2), { estoque_lancado_em: '2026-12-22T10:00:00Z', estoque_deposito: 'LANCANDO abc1' });
+    const w = await m.lancar(1);
+    ok(w.status === 409 && w.corpo.ja_lancado === undefined && w.corpo.tente_de_novo === true && w.corpo.outro_card_lancando === '2' && m.posts.length === 0 && m.card(1).estoque_lancado_em === null && /card #2/.test(w.corpo.erro),
+      '[ESTOQUE-A297] Codex #699: irmao com lancamento em andamento — este nao lanca, nao e "ja lancado" e a mensagem manda conferir pelo card #2');
+    Object.assign(m.card(2), { estoque_deposito: 'DEFEITOS' });   // o irmao concluiu
+    const w2 = await m.lancar(1);
+    ok(w2.status === 409 && w2.corpo.ja_lancado === true && w2.corpo.por_outro_card === '2' && m.posts.length === 0, '  e com o irmao CONCLUIDO, ai sim "ja lancado" pelo card #2');
     await m.pg.parar();
 
     // 3. sem conseguir conferir os irmaos: nao lanca, e devolve a reserva
