@@ -484,7 +484,7 @@ async function divisaoRespondida() {
   if (est.semDividir) return true;   // ja escolheu, nesta abertura, mandar tudo como problema
   if (est.consulta === 'pendente') {
     toast('Conferindo se dá pra separar as peças boas…', 'warn');
-    await Promise.race([est.pronta, new Promise((r) => setTimeout(r, DIVISAO_ESPERA_MS))]);
+    await new Promise((r) => { est.pronta.then(r, r); setTimeout(r, DIVISAO_ESPERA_MS); });   // o que vier primeiro: a resposta ou o prazo
     if (window._divisao !== est) return false;   // o modal foi aberto de novo enquanto esperava: este clique nao vale mais
     if (est.consulta === 'respondida') {
       if (!est.ativa) return true;   // o servidor disse que a divisao nao esta ligada: o Problema de sempre
