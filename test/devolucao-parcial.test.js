@@ -197,7 +197,7 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
   const fila = entreMarcadores(db, 'async function listarFila(', 'async function obterTriagem(');
   ok(/\.select\('\*'\)/.test(fila), 'fabrica (AMB/Girassol): a fila tambem le o registro inteiro');
   const compat = fs.readFileSync(path.join(RAIZ, 'amb-devolucoes', 'lib-AMB', 'compat-AMB.js'), 'utf8');
-  const cruz = entreMarcadores(compat, "const { data: conc, error: errConc } = await cliente.from(db.tabelas.devolucoes)", 'devParcial.anotar(todas,');
+  const cruz = entreMarcadores(compat, 'const conc = [];', 'devParcial.anotar(todas,');
   ok(/\.select\('\*'\)\.eq\('status', 'concluido'\)/.test(cruz), '  e as irmas ja concluidas idem');
 }
 
@@ -215,8 +215,8 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
      '  buscando quantas caixas o marketplace disse que viriam');
   ok(/catch \(e\) \{[\s\S]{0,200}cruzamento de entrega parcial falhou/.test(SERVER),
      '  e falha no cruzamento NAO derruba a listagem (volta a ser a de antes)');
-  ok(/pedidos\.slice\(0, 300\)/.test(SERVER),
-     '  com teto na consulta, pra nao montar um IN gigante');
+  ok(/pedidos\.slice\(i, i \+ 200\)/.test(SERVER) && !/pedidos\.slice\(0, 300\)/.test(SERVER),
+     '  em lotes de 200 (sem corte nos 300 primeiros pedidos), pra nao montar um IN gigante');
 
   ok(/const multi = d\.parcial \|\| null;/.test(PAINEL), 'o painel le o campo novo');
   ok(/CAIXA ' \+ \(multi\.esta/.test(PAINEL), '  e mostra "CAIXA 1/2" no titulo');

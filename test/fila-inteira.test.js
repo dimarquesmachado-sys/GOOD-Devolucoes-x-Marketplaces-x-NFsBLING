@@ -9,26 +9,34 @@
 //          antigas atras de 1.005 concluidos novos e 1.100 pendentes da mesma hora (o desempate) — a lista do admin
 //          (/api/admin/devolucoes) traz todas, uma vez cada, com o total certo.
 // Roda com: node test/fila-inteira.test.js
-const { lerFilaInteira } = require('../lib/fila-inteira');
+const { lerFilaInteira, depoisDe } = require('../lib/fila-inteira');
 const { subirPostgres } = require('./_postgres-descartavel');
 const { subirPostgrestReal } = require('./_postgrest-real');
 const { subir } = require('./_boot-real');
 let falhas = 0;
 const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o); };
 
-// uma "tabela" que responde como o supabase-js: .range(a, b) → { data, error }; `teto` = o maximo que o servidor entrega
+// uma "tabela" que responde como o supabase-js, paginada por CURSOR: ordena por (created_at, id) DESC, o cursor chega pelo
+// .or() montado por depoisDe(); `teto` = o maximo que o servidor entrega por pagina
 function fonte(linhas, { teto = Infinity, falhaNaChamada = 0, estoura = 0, mexe = null } = {}) {
-  const st = { chamadas: 0, faixas: [] };
-  const montar = () => ({ range: async (a, b) => {
-    st.chamadas++; st.faixas.push([a, b]);
-    if (st.chamadas === estoura) throw new Error('rede caiu');
-    if (st.chamadas === falhaNaChamada) return { data: null, error: { message: 'timeout do banco' } };
-    if (mexe) mexe(st.chamadas, linhas);
-    return { data: linhas.slice(a, Math.min(b + 1, a + teto)), error: null };
-  } });
+  const st = { chamadas: 0, cursores: [] };
+  const montar = (cursor) => { st.cursores.push(cursor);
+    let corte = null;
+    const q = { or: (expr) => { corte = expr; return q; },
+      limit: async (n) => {
+        st.chamadas++;
+        if (st.chamadas === estoura) throw new Error('rede caiu');
+        if (st.chamadas === falhaNaChamada) return { data: null, error: { message: 'timeout do banco' } };
+        if (mexe) mexe(st.chamadas, linhas);
+        let l = linhas.slice().sort((x, y) => y.created_at - x.created_at || y.id - x.id);
+        if (corte) { const m = /created_at\.lt\."(\d+)",and\(created_at\.eq\."\d+",id\.lt\.(\d+)\)/.exec(corte); const d = +m[1], i = +m[2];
+          l = l.filter((x) => x.created_at < d || (x.created_at === d && x.id < i)); }
+        return { data: l.slice(0, Math.min(n, teto)), error: null };
+      } };
+    return depoisDe(q, cursor, 'created_at'); };
   return { montar, st };
 }
-const N = (n, de = 1) => Array.from({ length: n }, (_, i) => ({ id: de + i }));
+const N = (n, de = 1) => Array.from({ length: n }, (_, i) => ({ id: de + i, created_at: 5000 - Math.floor(i / 2) }));
 
 (async () => {
   console.log('── parte 1: a leitura em paginas');
@@ -36,7 +44,7 @@ const N = (n, de = 1) => Array.from({ length: n }, (_, i) => ({ id: de + i }));
     let f = fonte(N(2500));
     let r = await lerFilaInteira(f.montar);
     ok(r.ok && r.registros.length === 2500 && new Set(r.registros.map((x) => x.id)).size === 2500, '⚠️ A310 2.500 linhas: vem as 2.500 (parava em 1.000)');
-    ok(f.st.faixas[0][0] === 0 && f.st.faixas[0][1] === 999 && f.st.faixas[1][0] === 1000, '  pede de 1.000 em 1.000, a partir de onde parou');
+    ok(f.st.cursores[0] === null && f.st.cursores[1] && f.st.cursores[1].id != null, '  pede de 1.000 em 1.000, a partir do cursor da ultima linha lida');
     f = fonte(N(700), { teto: 300 });
     r = await lerFilaInteira(f.montar);
     ok(r.ok && r.registros.length === 700 && new Set(r.registros.map((x) => x.id)).size === 700, '⚠️ A310 o servidor entrega 300 por vez (menos que o pedido): vem as 700, sem buraco entre as paginas (veio ' + (r.registros || []).length + ')');
@@ -50,9 +58,15 @@ const N = (n, de = 1) => Array.from({ length: n }, (_, i) => ({ id: de + i }));
     r = await lerFilaInteira(f.montar);
     ok(r.ok === false && /rede caiu/.test(r.erro), '  excecao no meio da leitura: falha dita, sem estourar em quem chamou');
     // alguem triou no meio: uma linha nova entra no topo e empurra as outras — a ultima da pagina 1 reaparece na 2
-    f = fonte(N(1500), { mexe: (n, l) => { if (n === 2) l.unshift({ id: 9999 }); } });
+    f = fonte(N(1500), { mexe: (n, l) => { if (n === 2) l.push({ id: 9999, created_at: 9000 }); } });
     r = await lerFilaInteira(f.montar);
     ok(r.ok && r.registros.length === 1500 && new Set(r.registros.map((x) => x.id)).size === 1500, '⚠️ A310 linha que reaparece na pagina seguinte (triagem no meio da leitura) sai uma vez so (' + (r.registros || []).length + ')');
+    // Codex #703: um card da pagina JA LIDA e concluido antes da proxima consulta — a fila encolhe e as demais sobem; por
+    // posicao pularia a pendencia 1.001. Pelo cursor, vem todas as que restaram.
+    f = fonte(N(1500), { mexe: (n, l) => { if (n === 2) l.splice(l.findIndex((x) => x.id === 1), 1); } });
+    r = await lerFilaInteira(f.montar);
+    const ids = new Set(r.registros.map((x) => x.id));
+    ok(r.ok && ids.size === 1500 && ids.has(1001) && ids.has(1500), '⚠️ A310 card concluido entre duas paginas NAO faz pular a pendencia seguinte (vieram ' + ids.size + ', tem a 1001: ' + ids.has(1001) + ')');
     f = fonte(N(50));
     r = await lerFilaInteira(f.montar, { pagina: 10, tetoPaginas: 3 });
     ok(r.ok === false && /passou de 30/.test(r.erro), '⚠️ A310 passou do teto de paginas: erro dito, nunca fila cortada calada');
