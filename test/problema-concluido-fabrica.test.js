@@ -150,7 +150,7 @@ const sobe = async (montar) => { const app = express(); app.use(express.json());
     // a canibalizacao (o mesmo SKU guardado em defeito) — a peca de producao da fabrica
     { const fonte = require('fs').readFileSync(path.join(__dirname, '..', 'amb-devolucoes', 'lib-AMB', 'supabase-AMB.js'), 'utf8');
       const { entreMarcadores } = require('./_recorte');
-      const bloco = entreMarcadores(fonte, 'async function defeitosDoSku(', 'return { ok: true, unidades: r.data || [] };');
+      const bloco = entreMarcadores(fonte, 'async function defeitosDoSku(', "require('../../lib/defeitos-doadores')");
       const m = /\.or\('([^']+)'\)/.exec(bloco);
       ok(!!m, '  defeitosDoSku tem o filtro dos guardados em defeito');
       const { data } = await sb.from(T).select('id').eq('produto_sku', 'LIXA').or(m ? m[1] : 'id.eq.0').order('id', { ascending: true });
