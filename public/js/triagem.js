@@ -847,6 +847,12 @@ async function buscarProdutoDivergente() {
     return;
   }
 
+  // 21/12 (produto em mais de um volume — docs/PRODUTO-VOLUMES.md): a etiqueta da caixa 2 em diante e `SKU-parteN`. E o MESMO
+  // produto do SKU (nunca um item a mais nem "nao cadastrado"): se o codigo inteiro nao existir no Bling, procura o SKU de antes do
+  // `-parteN` e registra com ELE. A caixa de numero maior que os volumes do produto nao vale (GH1T-parte3 de um produto de 2).
+  const mParte = /^(.+)-parte([2-9])$/i.exec(codigo);
+  const skuEsperado = String(divergenteEstado.produtoEsperado.sku || '').trim().toUpperCase();
+
   // Verifica se nao bipou o MESMO produto da NF (seria erro - se for igual nao eh divergente)
   if (divergenteEstado.produtoEsperado.ean === codigo || divergenteEstado.produtoEsperado.sku === codigo) {
     if (!confirm('Esse codigo é o MESMO da NF original. Tem certeza que é divergente? Se sim, continua.')) {
@@ -867,6 +873,40 @@ async function buscarProdutoDivergente() {
     let r = await fetch(`${window.APP_BASE || ''}/api/produto/ean-por-sku/${encodeURIComponent(codigo)}?ean=1`);
     let d = await r.json();
     let produto = d.encontrado ? d.produto : null;
+
+    // 21/12 (volumes): o codigo inteiro nao e produto e tem cara de etiqueta de caixa — o produto e o SKU de antes do `-parteN`
+    // (Codex #688) so depois de o Bling dizer, de forma CONCLUSIVA, que o codigo inteiro nao existe (ok:true, encontrado:false) — a
+    // busca que FALHOU nao prova nada: o SKU `KIT-parte2` de verdade nao pode virar o `KIT` por causa de um erro. E o produto do SKU
+    // de antes do `-parteN` so vale com o codigo conferido (nunca o parecido); a busca dele que falha fica no codigo bipado, com aviso.
+    let caixa = null;
+    if (!produto && mParte && d && d.ok === true && d.encontrado === false && !d.ambiguo) {
+      const base = mParte[1].trim();
+      let db = null;
+      try { db = await (await fetch(`${window.APP_BASE || ''}/api/produto/ean-por-sku/${encodeURIComponent(base)}`)).json(); } catch (e) { db = null; }
+      if (!db || db.ok !== true || typeof db.encontrado !== 'boolean') {
+        d = { motivo: 'Não consegui consultar o produto ' + base + ' no Bling agora — busque de novo.' };
+      } else if (db.encontrado && db.produto && String(db.produto.codigo || '').trim().toUpperCase() === base.toUpperCase()) {
+        // quantas caixas o produto tem (a mesma rota da bipagem); "nao sei" nao recusa a caixa — so nao diz o "de N"
+        let nVol = null;
+        try {
+          const dv = await (await fetch(`${window.APP_BASE || ''}/api/produto/volumes?skus=${encodeURIComponent(base)}`)).json();
+          const n = dv && dv.ok === true && dv.volumes ? dv.volumes[base] : null;
+          if (Number.isInteger(n) && n >= 1) nVol = n;
+        } catch (e) { nVol = null; }
+        if (nVol !== null && Number(mParte[2]) > nVol) {
+          d = { motivo: 'O produto ' + base + ' vem em ' + nVol + ' caixa' + (nVol > 1 ? 's' : '') + ' — não existe a caixa ' + mParte[2] + '.' };
+        } else {
+          // (Codex #688) a pergunta "e o MESMO produto da NF" so aqui, com a caixa RESOLVIDA (o codigo inteiro nao existe e o produto
+          // e o do SKU de antes do `-parteN`): antes de procurar, o SKU `KIT-parte2` de verdade numa nota do `KIT` era barrado a toa
+          if (skuEsperado && skuEsperado !== '?' && base.toUpperCase() === skuEsperado
+            && !confirm('Esse codigo é a caixa ' + mParte[2] + ' do MESMO produto da NF original. Tem certeza que é divergente? Se sim, continua.')) {
+            return;
+          }
+          produto = db.produto;
+          caixa = { n: Number(mParte[2]), de: nVol };
+        }
+      }
+    }
 
     // Se nao achou como SKU, tenta como EAN (precisa endpoint que busca por EAN)
     // Por ora, se nao achou pelo SKU direto, mostra mensagem
@@ -898,9 +938,10 @@ async function buscarProdutoDivergente() {
           ${produto.gtin ? ` · EAN <strong>${escapeHtml(produto.gtin)}</strong>` : ''}
           · ID Bling: <code>${produto.id || '?'}</code>
         </span>
+        ${caixa ? `<br><span style="font-size:11px; color:#0d47a1;">📦 Etiqueta da caixa ${caixa.n}${caixa.de ? ' de ' + caixa.de : ''} — é o mesmo produto (registra no SKU dele).</span>` : ''}
       `;
       divergenteEstado.produtoCorreto = {
-        sku: produto.codigo || codigo,
+        sku: produto.codigo || (caixa ? mParte[1].trim() : codigo),
         titulo: produto.nome || '(sem nome)',
         idBling: produto.id || null,
       };

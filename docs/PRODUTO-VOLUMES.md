@@ -23,7 +23,11 @@ O GH1T (guincho, Girassol) vem em **2 caixas com o mesmo EAN**. O Bling não dá
   por unidade) e **avisa** na tela — nunca conta como se soubesse que é 1 volume.
 - Teste: `test/bipagem-volumes.test.js`.
 
-**Ainda não feito:** o "produto errado" (divergente) não entende `SKU-parteN` (o código vai pra busca como SKU e não acha).
+- **O "produto errado" (divergente)** entende a etiqueta da caixa (`public/js/triagem.js` › `buscarProdutoDivergente`): o código inteiro
+  não existe no Bling → procura o SKU de antes do `-parteN` e registra com **ele** ("📦 caixa 2 de 2 — é o mesmo produto"), nunca
+  como "(produto não cadastrado)". A caixa maior que os volumes do produto não vale; sem saber os volumes, a caixa vale (sem o
+  "de N"); o SKU que termina em `-parteN` de verdade continua sendo ele; a caixa do MESMO produto da NF pergunta antes.
+  Teste: `test/divergente-volumes-navegador.test.js`.
 
 ## A regra (como foi pedida)
 
