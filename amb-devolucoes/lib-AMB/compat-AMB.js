@@ -1285,8 +1285,9 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
     let canibalizacao = null;
     if (d.produto_sku) {
       const outras = await db.defeitosDoSku(d.produto_sku);
-      if (outras.ok && outras.unidades && outras.unidades.length > 1) {
-        canibalizacao = { outras_unidades: outras.unidades.length - 1, unidades: outras.unidades };
+      // 22/12 (A292): `itens` ja exclui a triagem pendente, entao todos sao "outras" unidades
+      if (outras.ok && Array.isArray(outras.itens) && outras.itens.length > 0) {
+        canibalizacao = { outras_unidades: outras.itens.length, unidades: outras.itens };
       }
     }
     res.json({ ...r, canibalizacao });
@@ -1359,7 +1360,7 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
         let canibalizacao = null;
         if (par.problema.produto_sku) {
           const outras = await db.defeitosDoSku(par.problema.produto_sku);
-          if (outras.ok && outras.unidades && outras.unidades.length > 1) canibalizacao = { outras_unidades: outras.unidades.length - 1, unidades: outras.unidades };
+          if (outras.ok && Array.isArray(outras.itens) && outras.itens.length > 0) canibalizacao = { outras_unidades: outras.itens.length, unidades: outras.itens };
         }
         const corpoOk = { ok: true, grupo_triagem: chave, id: p ? p.id : null, registro: p || null, problema: { id: p ? p.id : null }, problemas: ps.map((x) => ({ id: x.id, sku: x.produto_sku || null, qtd: x.defeito_qtd || null })), aprovado: { id: a ? a.id : null }, canibalizacao };
         if (pendentes.length) { corpoOk.pendentes = Array.from(new Set(pendentes)); corpoOk.aviso = (cp && cp.aviso) || (ca && ca.aviso); }

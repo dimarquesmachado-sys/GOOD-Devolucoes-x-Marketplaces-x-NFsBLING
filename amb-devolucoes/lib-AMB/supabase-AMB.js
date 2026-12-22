@@ -975,20 +975,29 @@ async function registrarPecaRetirada({ defeitoId, peca, usadaEm, quem }) {
   } catch (e) { return { ok: false, erro: e.message }; }
 }
 
-/** Ha o MESMO SKU guardado em defeito? Base da canibalizacao. */
+/** Ha o MESMO SKU guardado em defeito? Base da canibalizacao.
+ *  22/12/2026 (Codex A292): respondia `unidades` com as colunas cruas — a tela (public/js/triagem.js, a MESMA das tres
+ *  empresas) le `itens` com local, qtd, defeito e pecas_retiradas, entao o bloco "ja tenho este SKU em defeito" NUNCA
+ *  aparecia na AMB nem na Girassol. E o filtro incluia a triagem PENDENTE (status 'problema'): so trocar o nome
+ *  ofereceria como doadora uma peca ainda sem a NF de devolucao. Agora a consulta traz so o que esta GUARDADO, e a
+ *  regra e o formato sao os da peca unica (lib/defeitos-doadores.js): fora o excluido e o que ja saiu por pedido. */
 async function defeitosDoSku(sku) {
   const dbc = conectar();
-  if (!dbc || !sku) return { ok: true, unidades: [] };
+  if (!dbc || !sku) return { ok: true, itens: [] };
   try {
     const r = await dbc.from(T.devolucoes)
-      .select('id, produto_sku, localizacao, defeito_qtd, problema_descricao, criado_em')
+      .select('id, tipo, status, estado_atual, produto_titulo, produto_sku, localizacao, defeito_qtd, problema_descricao, criado_em')
       .eq('produto_sku', String(sku))
       // 19/12 (A303): o problema ja CONCLUIDO continua guardado em defeito (a conclusao guarda a fila no `tipo`)
-      .or('tipo.eq.defeito_estoque,status.eq.problema,and(tipo.eq.problema,status.eq.concluido)')
+      .or('tipo.eq.defeito_estoque,and(tipo.eq.problema,status.eq.concluido)')
       .order('criado_em', { ascending: false })
-      .limit(20);
+      .limit(50);
     if (r.error) return { ok: false, erro: r.error.message };
-    return { ok: true, unidades: r.data || [] };
+    const sufixo = String(T.devolucoes).replace(/^devolucoes_?/, '');   // o mesmo do provisionador (ver listarDefeitos, b374)
+    const itens = await require('../../lib/defeitos-doadores').doadoresDisponiveis({
+      dbc, linhas: r.data || [], tabelaPedidos: sufixo ? 'defeito_pedidos_' + sufixo : 'defeito_pedidos', tabelaPecas: T.pecasRetiradas,
+    });
+    return { ok: true, itens };
   } catch (e) { return { ok: false, erro: e.message }; }
 }
 

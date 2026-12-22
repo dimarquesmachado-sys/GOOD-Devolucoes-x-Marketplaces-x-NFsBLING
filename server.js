@@ -4668,33 +4668,14 @@ app.get('/api/defeitos/por-sku', requerEstoquista, async (req, res) => {
       .order('created_at', { ascending: false })
       .limit(50);
     if (error) return res.status(500).json({ ok: false, erro: error.message });
-    // so o que ja esta guardado de fato (regra: devolucao so conta apos a NF)
-    const liberados = (data || [])
-      .filter(d => d.tipo === 'defeito_estoque' || d.status === 'concluido');
-    if (liberados.length === 0) return res.json({ ok: true, itens: [] });
-    // pecas ja retiradas de cada um (pra ele saber o que ainda tem)
-    const ids = liberados.map(d => d.id);
-    let porItem = {};
-    try {
-      const { data: pcs } = await supabase.from('pecas_retiradas').select('defeito_id, peca, quem, criado_em, usada_em').in('defeito_id', ids);
-      for (const p of (pcs || [])) (porItem[p.defeito_id] = porItem[p.defeito_id] || []).push(p);
-    } catch (e) { /* tabela pode nao existir ainda */ }
-    const itens = liberados.map(d => ({
-      id: d.id,
-      produto: d.produto_titulo || null,
-      sku: d.produto_sku || null,
-      local: d.localizacao || null,
-      qtd: d.defeito_qtd || 1,
-      // b298 (revisao Codex #252) - `tipo === 'defeito_estoque'` nunca mais
-      // acontece (a tabela so aceita 'problema'); o defeito de estoque
-      // manual se reconhece pelo shipment_id sintetico.
-      origem: ehDefeitoDeEstoqueManual(d) ? 'estoque' : 'devolucao',
-      defeito: (d.problema_descricao || '')
-        .replace(/^\[RE-BIPE\]\s*/, '')
-        .replace(/^\[Reportado por [^\]]+\]\s*/, '')
-        .replace(/^\[LANCADO MANUAL por [^\]]+\]\s*/, ''),
-      pecas_retiradas: (porItem[d.id] || []).map(p => ({ peca: p.peca, quem: p.quem, quando: p.criado_em, usada_em: p.usada_em })),
-    }));
+    // so o que ja esta guardado de fato (regra: devolucao so conta apos a NF), com as pecas ja retiradas de cada um.
+    // 22/12/2026 (Codex A292): a regra e o formato moram em lib/defeitos-doadores.js, a MESMA peca da fabrica — e o
+    // doador que ja saiu por PEDIDO autorizado (historico de antes de o tipo da linha ser marcado) deixa de ser oferecido.
+    // b298 (revisao Codex #252) - `tipo === 'defeito_estoque'` nunca mais acontece na GOOD (a tabela so aceita
+    // 'problema'); o defeito de estoque manual se reconhece pelo shipment_id sintetico.
+    const itens = await require('./lib/defeitos-doadores').doadoresDisponiveis({
+      dbc: supabase, linhas: data || [], tabelaPedidos: 'defeito_pedidos', tabelaPecas: 'pecas_retiradas', ehDeEstoque: ehDefeitoDeEstoqueManual,
+    });
     return res.json({ ok: true, itens });
   } catch (e) { return res.status(500).json({ ok: false, erro: e.message }); }
 });

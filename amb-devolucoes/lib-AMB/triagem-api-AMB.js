@@ -164,10 +164,12 @@ router.post('/api/triagem/registrar', auth.requerLogin, async (req, res) => {
     emailAMB.avisarProblema({ ...d, funcionario: req.usuario });
     if (d.produto_sku) {
       const outras = await db.defeitosDoSku(d.produto_sku);
-      if (outras.ok && outras.unidades.length > 1) {
+      // 22/12 (Codex A292): `itens` so traz o que ja esta GUARDADO em defeito — a triagem recem-registrada (pendente)
+      // nao entra, entao TODOS sao "outras" unidades (antes a lista a incluia e se descontava 1).
+      if (outras.ok && Array.isArray(outras.itens) && outras.itens.length > 0) {
         canibalizacao = {
-          outras_unidades: outras.unidades.length - 1,
-          locais: [...new Set(outras.unidades.map(u => u.localizacao).filter(Boolean))].slice(0, 4),
+          outras_unidades: outras.itens.length,
+          locais: [...new Set(outras.itens.map(u => u.local).filter(Boolean))].slice(0, 4),
         };
       }
     }
