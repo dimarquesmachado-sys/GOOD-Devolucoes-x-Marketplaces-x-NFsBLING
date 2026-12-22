@@ -29,6 +29,7 @@ rotaSegura.instalar();
 // nao distinguiria clientes; com 1 salto confiavel, req.ip e o endereco
 // carimbado pelo proxy - nao o X-Forwarded-For cru enviado pelo cliente.
 app.set('trust proxy', 1);
+app.disable('x-powered-by');   // 21/12/2026 (check de seguranca): a resposta nao anuncia o que roda por tras (vale pras 3 empresas: o app e um so)
 app.use((req, res, next) => { saidaSemSegredo.protegerResposta(res, req); next(); });   // 17/12: toda resposta (das tres empresas) passa pela rede dos segredos
 const PORT = process.env.PORT || 3000;
 
@@ -9138,6 +9139,9 @@ const DEPS_ADMIN_NF = {
   nomesBatemNf: nfpDevolucaoRota.nomesBatem,
   naturezaDevolucaoDaEmpresa: (() => { try { const e = require('./lib/empresas').obterEmpresa('good'); return (e && e.fiscal && typeof e.fiscal.naturezasDevolucaoIds === 'function') ? e.fiscal.naturezasDevolucaoIds() : null; } catch (err) { return null; } })(),
   supabase, requerAdmin, adminOk, sleep,
+  // 21/12/2026: a rota da foto do produto (lib/rotas-admin-good-extra.js) confere a sessao por aqui — a MESMA conferencia do
+  // requerLogin (assinatura, validade, revogacao). Antes ela so olhava se o cookie existia.
+  sessaoValida: (req) => { const t = req && req.cookies && req.cookies.sessao; return typeof t === 'string' && !!validarSessao(t); },
   chamarBling, chamarML, buscarNFnoML,
   buscarNFePorId, buscarNFBlindada,
   resolverIdNFPorChave, mapItensNF,
