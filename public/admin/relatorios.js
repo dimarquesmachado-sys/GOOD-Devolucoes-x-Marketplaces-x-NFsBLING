@@ -191,6 +191,22 @@ function valorDaDevolucao(d) {
   return Number.isFinite(v) ? v : 0;
 }
 
+// 22/12/2026 (auditoria do Codex A313) - A COMPOSICAO DA LINHA, PRODUTO A PRODUTO. A tabela e a planilha mostravam so o
+// 1o produto (produto_sku) com a quantidade SOMADA de todos: A 1 + B 1 saia "A · 2". O servidor manda `itens_relatorio`
+// (cada produto que voltou, com o SKU atual, a quantidade e o preco — ja so os que casam com o filtro de produto).
+// Resposta antiga (sem o campo): a linha como era.
+function itensDaLinha(d) {
+  if (d && Array.isArray(d.itens_relatorio) && d.itens_relatorio.length) return d.itens_relatorio;
+  return [{ sku: (d && d.produto_sku) || '', titulo: (d && d.produto_titulo) || '', qtd: Number((d && d.produto_qtd) || 1), valor_unit: null }];
+}
+function qtdDaLinha(d) {
+  return itensDaLinha(d).reduce((t, it) => t + (Number(it.qtd) || 0), 0);
+}
+// a devolucao a que a linha pertence: as duas partes da dividida (boas + com defeito) levam o mesmo codigo
+function codigoDaDevolucao(d) {
+  return d && d.grupo_triagem ? String(d.grupo_triagem) : String((d && d.id) || '');
+}
+
 function ordenarLista(lista, col, dir) {
   const mult = dir === 'asc' ? 1 : -1;
   return [...lista].sort((a, b) => {
@@ -205,12 +221,12 @@ function ordenarLista(lista, col, dir) {
         vb = b.tipo || '';
         break;
       case 'produto_sku':
-        va = (a.produto_sku || '').toLowerCase();
-        vb = (b.produto_sku || '').toLowerCase();
+        va = String(itensDaLinha(a)[0].sku || '').toLowerCase();
+        vb = String(itensDaLinha(b)[0].sku || '').toLowerCase();
         break;
       case 'produto_qtd':
-        va = Number(a.produto_qtd || 0);
-        vb = Number(b.produto_qtd || 0);
+        va = qtdDaLinha(a);
+        vb = qtdDaLinha(b);
         break;
       case 'valor_total':
         va = valorDaDevolucao(a);
@@ -302,7 +318,8 @@ function renderizarTabela(devolucoes) {
       `<span class="tag" style="background:${escapeHtml(t.cor)};">${escapeHtml(t.nome)}</span>`
     ).join('');
 
-    const qtde = d.produto_qtd || 1;
+    const itens = itensDaLinha(d);
+    const qtde = qtdDaLinha(d);
     const valor = valorDaDevolucao(d);
     totalQtde += qtde;
     totalValor += valor;
@@ -310,8 +327,9 @@ function renderizarTabela(devolucoes) {
     html += '<tr>';
     html += `<td>${fmtData(d.created_at)}</td>`;
     html += `<td><span class="tipo-badge tipo-${d.tipo}">${d.tipo}</span></td>`;
-    html += `<td><strong>${escapeHtml(d.produto_sku || '—')}</strong></td>`;
-    html += `<td class="produto-celula">${escapeHtml(d.produto_titulo || '—')}</td>`;
+    // (A313) um produto por linha da celula; com mais de um, a quantidade de cada um ao lado do SKU
+    html += `<td>${itens.map((it) => `<strong>${escapeHtml(it.sku || '—')}</strong>${itens.length > 1 ? ` <small>×${it.qtd}</small>` : ''}`).join('<br>')}</td>`;
+    html += `<td class="produto-celula">${itens.map((it) => escapeHtml(it.titulo || '—')).join('<br>')}</td>`;
     html += `<td>${qtde}</td>`;
     html += `<td${d.valor_aproximado ? ' title="Valor aproximado: triagem antiga, sem o preço de cada item que voltou"' : ''}>${fmtMoeda(valor)}${d.valor_aproximado ? ' ≈' : ''}${d.itens_sem_preco > 0 ? ' <small title="' + d.itens_sem_preco + ' item(ns) sem preço, fora da soma">(+' + d.itens_sem_preco + ' s/ preço)</small>' : ''}</td>`;
     html += `<td>${d.nf_link_danfe ? `<a href="${escapeHtml(d.nf_link_danfe)}" target="_blank">${escapeHtml(d.nf_numero || '?')}</a>` : escapeHtml(d.nf_numero || '—')}</td>`;
@@ -492,33 +510,45 @@ function exportarExcel() {
   // v3.16.1 - exporta na ordem atual
   const listaOrdenada = ordenarLista(dadosAtual.devolucoes, ordenacaoAtual.col, ordenacaoAtual.dir);
 
-  const linhas = listaOrdenada.map(d => ({
-    'Data': fmtDataCurta(d.created_at),
-    'Hora': new Date(d.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-    'Tipo': d.tipo,
-    'SKU': d.produto_sku || '',
-    'Produto': d.produto_titulo || '',
-    'Qtde': d.produto_qtd || 1,
-    'Valor unit.': (Array.isArray(d.itens_devolvidos) && d.itens_devolvidos.length > 1) ? '' : Number(d.produto_valor_unit || 0),   // b721: com varios produtos nao ha UM preco unitario
-    'Valor total': valorDaDevolucao(d),
-    'Valor aproximado': d.valor_aproximado ? 'sim' : '',
-    'NF número': d.nf_numero || '',
-    'NF data': fmtDataCurta(d.nf_data_emissao),
-    'Comprador': d.buyer_nome || '',
-    'Apelido ML': d.buyer_nickname || '',
-    'Pedido ML': d.order_id || '',
-    'Pack ML': d.pack_id || '',
-    'Pedido Bling': d.pedido_bling_numero || '',
-    'Funcionário': d.funcionario || '',
-    'Tags': (d.tags || []).map(t => t.nome).join(', '),
-    'Descrição/Problema': d.problema_descricao || '',
-    'Marketplace': d.marketplace || 'mercadolivre',
-  }));
+  // (A313) UMA LINHA POR PRODUTO que voltou, com o codigo da devolucao: a planilha punha o total no 1o SKU. A soma da
+  // coluna "Valor total" bate com os cards e com o ranking (item sem preco fica em branco, nunca com o preco de outro).
+  const linhas = [];
+  for (const d of listaOrdenada) {
+    const itens = itensDaLinha(d);
+    const umSo = itens.length === 1;
+    for (const it of itens) {
+      const preco = (it.valor_unit === null || it.valor_unit === undefined) ? null : Number(it.valor_unit);
+      linhas.push({
+        'Devolução': codigoDaDevolucao(d),
+        'Data': fmtDataCurta(d.created_at),
+        'Hora': new Date(d.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        'Tipo': d.tipo,
+        'SKU': it.sku || '',
+        'Produto': it.titulo || '',
+        'Qtde': Number(it.qtd) || 0,
+        'Valor unit.': preco === null ? (umSo && !Array.isArray(d.itens_relatorio) ? Number(d.produto_valor_unit || 0) : '') : preco,
+        'Valor total': preco === null ? (Array.isArray(d.itens_relatorio) ? '' : valorDaDevolucao(d)) : Number((preco * (Number(it.qtd) || 0)).toFixed(2)),
+        'Valor aproximado': d.valor_aproximado ? 'sim' : '',
+        'NF número': d.nf_numero || '',
+        'NF data': fmtDataCurta(d.nf_data_emissao),
+        'Comprador': d.buyer_nome || '',
+        'Apelido ML': d.buyer_nickname || '',
+        'Pedido ML': d.order_id || '',
+        'Pack ML': d.pack_id || '',
+        'Pedido Bling': d.pedido_bling_numero || '',
+        'Funcionário': d.funcionario || '',
+        'Tags': (d.tags || []).map(t => t.nome).join(', '),
+        'Descrição/Problema': d.problema_descricao || '',
+        'Marketplace': d.marketplace || 'mercadolivre',
+      });
+    }
+  }
 
   const ws = XLSX.utils.json_to_sheet(linhas);
 
   // Formata colunas com largura
   ws['!cols'] = [
+    { wch: 22 }, // Devolução (o codigo: as partes da dividida levam o mesmo)
     { wch: 11 }, // Data
     { wch: 6 },  // Hora
     { wch: 10 }, // Tipo
