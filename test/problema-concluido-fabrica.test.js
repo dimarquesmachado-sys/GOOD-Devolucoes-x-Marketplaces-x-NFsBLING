@@ -74,9 +74,9 @@ const sobe = async (montar) => { const app = express(); app.use(express.json());
     // ja concluido (o de antes): concluir de novo nao inventa fila
     r = await pedir(fab.porta, 'PUT', '/api/admin/concluir/5');
     ok(r.st === 200 && reg(5).tipo === 'devolucao' && reg(5).status === 'concluido', '  o que ja estava concluido sem a marca continua sem (o banco nao e regravado pelo passado)');
-    // id que nao existe: como sempre, ok sem gravar
+    // id que nao existe: nada e gravado e a resposta DIZ (Codex A299, 23/12 — antes respondia ok:true sem gravar)
     r = await pedir(fab.porta, 'PUT', '/api/admin/concluir/999');
-    ok(r.st === 200 && r.j.ok === true && pg.tabela(T).length === 8, '  id que nao existe: responde como sempre e nada e criado');
+    ok(r.st === 404 && r.j.ok === false && pg.tabela(T).length === 8, '  id que nao existe: 404 ok:false e nada e criado');
     // a fila mudou entre a leitura e a gravacao: nada gravado, 409
     { const antes = pg.pedidos.length; let trocou = false;
       const sbCorrida = createClient(pg.url, 'chave-de-teste', { auth: { persistSession: false }, global: { fetch: async (url, opt) => {
