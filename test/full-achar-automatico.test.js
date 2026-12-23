@@ -116,6 +116,88 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
     ok(/_fundo: true/.test(s) && /req\._fundo \? \{ fundo: true \}/.test(s), '⚠️ Codex #410: ' + arq + ' a varredura automatica vai como trafego de FUNDO');
     ok(/desistiu: f >= 8/.test(s), '⚠️ pergunta do dono: ' + arq + ' desiste do card depois de 8 tentativas (nao fica retestando pra sempre)');
   }
+  // Codex A318 (auditoria de 14/12/2026 — "O vigia de FULL no navegador nao reconhece os botoes que procura"): o vigia do
+  // painel procurava `fullVincular\((\d+)` e as filas escrevem o id ENTRE ASPAS — zero consultas. O agendamento fica so no
+  // servidor (uma fila por empresa, nao importa quantas abas) e o painel mostra a ultima volta.
+  {
+    const arq = path.join(__dirname, '..', 'amb-devolucoes', 'lib-AMB', 'rotas-admin-AMB.js');
+    const montar = (cards, opc) => {
+      const chamados = []; const st = { leituras: 0 };
+      const stack = [];
+      const reg = (m) => (p, ...f) => { const route = { path: p, methods: { [m]: true }, stack: f.map((h) => ({ handle: h })) }; stack.push({ route }); };
+      const app = { stack, get: reg('get'), post: reg('post'), put: reg('put'), delete: reg('delete'), patch: reg('patch'), use() {} };
+      const q = { select() { return q; }, is() { return q; }, in() { return q; }, gte() { return q; }, order() { return q; }, or(f) { q._fim = /\.lt\./.test(String(f)); return q; },
+        limit: async () => { st.leituras++; if (opc && opc.bancoFora) return { data: null, error: { message: 'timeout' } }; return { data: q._fim ? [] : cards.map((c) => Object.assign({ criado_em: '2026-12-01T10:00:00Z' }, c)), error: null }; }, eq() { return q; }, single: async () => ({ data: null }) };
+      const deps = { supabase: { from: () => q, storage: { from: () => ({}) } }, requerAdmin: (a, b, n) => n && n(), adminOk: () => true, sleep: async () => {}, chamarBling: async () => ({ ok: false }), chamarML: async () => ({ ok: false }), buscarNFnoML: async () => null, buscarNFePorId: async () => null, buscarNFBlindada: async () => null, resolverIdNFPorChave: async () => null, mapItensNF: () => [], tabelaDevolucoes: 'devolucoes_girassol', listarDepositos: async () => ({ ok: true, depositos: [] }) };
+      delete require.cache[require.resolve(arq)];
+      require(arq)(app, deps);
+      const camada = stack.find((l) => l.route.path === '/api/admin/full-vincular/:id');
+      camada.route.stack[camada.route.stack.length - 1].handle = async (req, res) => { chamados.push(req.params.id); await new Promise((r) => setTimeout(r, 5)); const achou = opc && opc.acha === req.params.id; res.status(achou ? 200 : 404).json(achou ? { ok: true, nf_devolucao_numero: '77' } : { ok: false, erro: 'nao achei' }); };
+      const rotaEstado = stack.find((l) => l.route.path === '/api/admin/full-auto/estado' && l.route.methods.get);
+      const estado = () => new Promise((resolve) => { const h = rotaEstado.route.stack[rotaEstado.route.stack.length - 1].handle; h({ query: {}, params: {} }, { json: resolve, status() { return this; } }); });
+      return { deps, chamados, estado, temRota: !!rotaEstado, st };
+    };
+    const CARDS = [{ id: 1, nf_serie: '2', status: 'aprovado' }, { id: 2, nf_serie: '2', status: 'aprovado' }, { id: 3, nf_serie: '2', status: 'problema' }, { id: 4, nf_serie: '2', status: 'aprovado' }, { id: 5, nf_serie: '1', status: 'aprovado' }];
+    const a = montar(CARDS, { acha: '2' });
+    ok(a.temRota, '⚠️ A318: existe a rota do estado da busca automatica (/api/admin/full-auto/estado)');
+    let e = await a.estado();
+    ok(e.ok === true && e.ativo === true && e.a_cada_min === 5 && e.por_volta === 3 && e.ultima_volta_em === null && e.voltas === 0, '  antes da 1a volta: ativo, a cada 5 min, 3 por volta, sem ultima volta — ' + JSON.stringify(e));
+    // DUAS chamadas ao mesmo tempo (duas abas, dois relogios, o que for): UMA volta, 3 buscas — nunca 6
+    await Promise.all([a.deps.varrerFullSemNF(), a.deps.varrerFullSemNF()]);
+    ok(a.chamados.join() === '1,2,3', '⚠️ A318: duas voltas disparadas JUNTAS fazem as 3 buscas de UMA volta (nao dobram a cota do Bling): ' + a.chamados.join());
+    e = await a.estado();
+    ok(e.voltas === 1 && e.elegiveis === 4 && e.tentados === 3 && e.ligados === 1 && e.erro === null && /^\d{4}-\d\d-\d\dT/.test(String(e.ultima_volta_em)) && e.rodando === false,
+      '⚠️ A318: o estado diz o que a ultima volta fez — 4 elegiveis (a serie 1 nao conta), 3 procuradas, 1 ligada: ' + JSON.stringify(e));
+    ok(Object.keys(e).sort().join() === 'a_cada_min,ativo,elegiveis,erro,ligados,ok,por_volta,rodando,tentados,ultima_volta_em,voltas', '  o estado so leva numeros e a hora (nenhum dado de pedido, nenhum segredo): ' + Object.keys(e).sort().join());
+    // a fila nao foi lida: a volta conta, com o erro dito — e sem numero inventado
+    const opcB = { bancoFora: true };
+    const b = montar(CARDS, opcB);
+    await b.deps.varrerFullSemNF();
+    e = await b.estado();
+    ok(e.voltas === 1 && e.erro === 'nao li a fila' && e.elegiveis === null && e.tentados === 0 && b.chamados.length === 0, '⚠️ A318: banco fora — o estado diz que nao leu a fila (elegiveis sem numero, nao zero): ' + JSON.stringify({ erro: e.erro, elegiveis: e.elegiveis }));
+
+    // a volta seguinte nao herda nada da anterior: o banco voltou → sem erro; caiu de novo → sem os numeros da volta boa
+    opcB.bancoFora = false; await b.deps.varrerFullSemNF(); e = await b.estado();
+    ok(e.voltas === 2 && e.erro === null && e.elegiveis === 4 && e.tentados === 3, '  o banco voltou: a volta seguinte limpa o erro e traz os numeros dela (' + JSON.stringify({ erro: e.erro, elegiveis: e.elegiveis, tentados: e.tentados }) + ')');
+    opcB.bancoFora = true; await b.deps.varrerFullSemNF(); e = await b.estado();
+    ok(e.voltas === 3 && e.erro === 'nao li a fila' && e.elegiveis === null && e.tentados === 0, '⚠️ o banco caiu de novo: a volta que nao leu a fila NAO repete os numeros da anterior (' + JSON.stringify({ erro: e.erro, elegiveis: e.elegiveis, tentados: e.tentados }) + ')');
+
+    // o painel: o vigia saiu, o botao manual ficou, e a dica mostra a ultima volta
+    const vm = require('vm');
+    const { entreMarcadores } = require('./_recorte');
+    const html = require('./_fonte-painel').fonteCrua ? require('./_fonte-painel').fonteCrua() : fs.readFileSync(path.join(__dirname, '..', 'amb-devolucoes', 'public-AMB', 'painel-AMB.html'), 'utf8');
+    const usos = html.match(/fullVincular\([^)]*\)/g) || [];
+    ok(usos.length === 4 && usos.filter((u) => u === "fullVincular('${d.id}', this)").length === 3 && usos.filter((u) => u === 'fullVincular(id, btn, silencioso)').length === 1,
+      '⚠️ A318: o painel so chama o Achar pelo CLIQUE (3 filas, id entre aspas) — nenhum caminho automatico no navegador: ' + usos.join(' | '));
+    ok(!/vigiaFull/.test(html) && !/setInterval\(ciclo/.test(html) && !/document\.hasFocus\(\)/.test(html), '⚠️ A318: o vigia do navegador saiu (nem relogio, nem "aba em foco")');
+    const trecho = entreMarcadores(html, '    window._fullAuto = null;', '    carregarEstadoFullAuto();\n');
+    const roda = (estado, base) => {
+      const pedidos = [];
+      const botoes = ['Procura no Bling a NF de ENTRADA série 2 desta devolução (emissor: Mercado Livre) e vincula ao card', 'Procura no Bling a NF de ENTRADA série 2 desta devolução (emissor: Mercado Livre) e vincula ao card — o sistema também procura sozinho a cada 5 min; última volta 01/01 00:00: 9 procurada(s), 9 ligada(s)']
+        .map((t) => ({ title: t, getAttribute() { return this.title; }, setAttribute(k, v) { this.title = v; } }));
+      const ctx = { String, botoes, document: { querySelectorAll: (sel) => (sel === 'button[onclick*="fullVincular"]' ? botoes : []) }, window: { APP_BASE: base, _fullAuto: 'lixo' }, Date, fetch: (u, o) => { pedidos.push(u); return Promise.resolve({ ok: true, json: async () => estado }); } };
+      vm.createContext(ctx); vm.runInContext(trecho + '\nthis.textoFullAuto = textoFullAuto; this.carregarEstadoFullAuto = carregarEstadoFullAuto;', ctx);
+      return { ctx, pedidos };
+    };
+    const t1 = roda({ ok: true, ativo: true, a_cada_min: 5, ultima_volta_em: '2026-12-23T22:05:00.000Z', tentados: 3, ligados: 1, erro: null }, '/girassol');
+    ok(t1.ctx.textoFullAuto() === '', '  sem o estado carregado: a dica nao inventa nada');
+    t1.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
+    ok(t1.pedidos.join() === '/girassol/api/admin/full-auto/estado' && /a cada 5 min; última volta 23\/12,? 19:05: 3 procurada\(s\), 1 ligada\(s\)/.test(t1.ctx.textoFullAuto()),
+      '⚠️ A318: a dica do botao 🔗 diz a ultima volta do servidor, na hora de Sao Paulo, na area da empresa — "' + t1.ctx.textoFullAuto() + '"');
+    ok(t1.ctx.botoes.every((x) => x.title === 'Procura no Bling a NF de ENTRADA série 2 desta devolução (emissor: Mercado Livre) e vincula ao card' + t1.ctx.textoFullAuto()),
+      '⚠️ Codex #720: quando o estado chega DEPOIS de a lista ser desenhada, as dicas dos botoes ja na tela sao refeitas (a sem dica ganha; a da volta anterior e trocada)');
+    const t2 = roda({ ok: true, ativo: false, a_cada_min: 5, ultima_volta_em: null }, ''); t2.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
+    ok(/DESLIGADA/.test(t2.ctx.textoFullAuto()), '  busca automatica desligada no servidor: a dica diz');
+    const t3 = roda({ ok: true, ativo: true, a_cada_min: 5, ultima_volta_em: null }, ''); t3.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
+    ok(/ainda não rodou/.test(t3.ctx.textoFullAuto()), '  servidor que acabou de subir: "ainda nao rodou"');
+    const t4 = roda({ ok: true, ativo: true, a_cada_min: 5, ultima_volta_em: '2026-12-23T22:05:00.000Z', tentados: 0, ligados: 0, erro: 'nao li a fila' }, ''); t4.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
+    ok(/não conseguiu ler a fila/.test(t4.ctx.textoFullAuto()) && !/0 procurada/.test(t4.ctx.textoFullAuto()), '⚠️ volta que nao leu a fila: a dica diz isso, sem "0 procuradas"');
+    const t5 = roda({ ok: false, erro: 'nao autorizado' }, ''); t5.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
+    ok(t5.ctx.textoFullAuto() === '' && t5.ctx.botoes.every((x) => x.title === 'Procura no Bling a NF de ENTRADA série 2 desta devolução (emissor: Mercado Livre) e vincula ao card'), '⚠️ rota respondeu erro: sem dica (nada inventado) — e a dica velha da tela e retirada');
+    const t6 = roda({}, ''); t6.ctx.fetch = () => Promise.reject(new Error('rede')); t6.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
+    ok(t6.ctx.botoes.every((x) => !/última volta/.test(x.title)), '  rede caiu: a dica velha tambem sai (nao fica dizendo uma volta antiga)');
+    ok(/e vincula ao card' \+ escapeHtml\(textoFullAuto\(\)\)/.test(html) && /carregarEstadoFullAuto\(\);   \/\/ A318/.test(html), '  a dica do botao usa o texto e o painel o recarrega junto da lista');
+  }
   console.log('');
   console.log(falhas === 0 ? '=== TODOS OS CASOS PASSARAM' : '=== ' + falhas + ' FALHA(S)');
   process.exit(falhas ? 1 : 0);
