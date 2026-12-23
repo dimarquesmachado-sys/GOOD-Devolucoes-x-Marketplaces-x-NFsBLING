@@ -21,7 +21,7 @@ const EMPRESAS = [
 const linha = (id, extra) => Object.assign({ id, created_at: '2026-12-1' + id + 'T15:00:00Z', tipo: 'aprovado', produto_sku: 'ALFA-001', produto_titulo: 'Luminaria de mesa articulada preta', produto_qtd: 1,
   produto_valor_unit: 10, funcionario: 'Fulano', marketplace: 'ml', nf_numero: '10' + id, buyer_nome: 'Cliente De Teste', order_id: '20000333' + id, tags: [], valor_devolvido: 10, valor_aproximado: false, itens_sem_preco: 0 }, extra);
 const RESPOSTA = { ok: true,
-  cards: { total: 3, registros: 4, totalAprovado: 1, totalProblema: 2, valorTotal: 62, percentualProblema: 67, totalSKUsUnicos: 4, totalUnidades: 6, valorAproximadoDevolucoes: 0, valorItensDesconhecidos: 1 },
+  cards: { total: 3, registros: 4, totalAprovado: 1, totalProblema: 2, valorTotal: 62, percentualProblema: 67, totalSKUsUnicos: 4, totalUnidades: 6, valorAproximadoDevolucoes: 0, valorItensDesconhecidos: 1, estornosSemRetorno: { registros: 2, unidades: 3, valor: 80 } },
   rankingSKUs: [], rankingProblemas: [], porFuncionario: [], porMarketplace: [],
   devolucoes: [
     // dois produtos na mesma linha (o caso da auditoria)
@@ -54,7 +54,8 @@ const RESPOSTA = { ok: true,
       await page.route('https://cdn.sheetjs.com/**', (r) => r.abort());
       // a planilha de mentira: guarda o que a pagina mandou gravar
       await page.addInitScript(() => { window.__planilha = {}; window.XLSX = { utils: { json_to_sheet: (l) => ({ linhas: l }), book_new: () => ({ abas: {} }), book_append_sheet: (wb, ws, nome) => { wb.abas[nome] = ws.linhas; } }, writeFile: (wb) => { window.__planilha = wb.abas; } }; });
-      await page.route('**/api/admin/relatorios/devolucoes*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(RESPOSTA) }));
+      let resposta = RESPOSTA;
+      await page.route('**/api/admin/relatorios/devolucoes*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(resposta) }));
       await page.route('**/api/admin/tags*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, tags: [] }) }));
       await page.goto('http://127.0.0.1:' + s.porta + e.rota + '/', { waitUntil: 'load' });
       await page.fill('#loginUser', 'dono'); await page.fill('#loginPass', 's2');
@@ -77,6 +78,11 @@ const RESPOSTA = { ok: true,
       ok(/Devoluções \(3\)/.test(tabela.titulo) && /4 linhas/.test(tabela.titulo), '  o titulo: 3 devolucoes · 4 linhas ("' + tabela.titulo + '")');
       ok(/\b7\b/.test(tabela.pe), '  o rodape soma as 7 unidades das linhas: "' + tabela.pe.slice(0, 80) + '"');
       if (CAPTURA) { await page.locator('#tabelaTitulo').scrollIntoViewIfNeeded(); await page.screenshot({ path: require('path').join(CAPTURA, 'a313-' + e.nome.toLowerCase() + '-notebook.png') }); }
+
+      // (A317) o estorno sem retorno: indicador proprio, so quando ha algum
+      const est = await page.evaluate(() => { const c = document.getElementById('cardEstornosCaixa'); return { visivel: !!c && !c.hidden && c.getBoundingClientRect().height > 0, texto: c ? c.innerText.replace(/\s+/g, ' ').trim() : '', dica: c ? c.title : '', total: document.getElementById('cardTotal').textContent }; });
+      ok(est.visivel && /estornos sem retorno/i.test(est.texto) && /\b2\b/.test(est.texto) && /3 unidade/.test(est.dica) && est.total === '3', '⚠️ A317 ' + e.nome + ': o card "Estornos sem retorno" mostra 2 (e diz as 3 unidades) — fora das 3 devolucoes: "' + est.texto + '" · ' + est.dica);
+      if (CAPTURA && e.nome === 'AMB') { await page.setViewportSize({ width: 360, height: 760 }); await page.evaluate(() => window.scrollTo(0, 0)); await page.locator('#cards').scrollIntoViewIfNeeded(); await page.screenshot({ path: require('path').join(CAPTURA, 'a317-celular-360.png') }); await page.setViewportSize({ width: 1280, height: 900 }); }
 
       // a planilha: uma linha por produto, com o codigo da devolucao
       await page.evaluate(() => exportarExcel());
@@ -102,6 +108,17 @@ const RESPOSTA = { ok: true,
           await page.locator('#tabelaTitulo').scrollIntoViewIfNeeded();
           await page.screenshot({ path: require('path').join(CAPTURA, 'a313-celular-' + larg + '.png') });
         }
+      }
+      // sem estorno no periodo (e a resposta antiga, sem o campo): o card nao aparece
+      // (cada caso parte do card VISIVEL: a tela que quebrasse no meio deixaria o card de antes na tela)
+      for (const [cards, qual] of [[Object.assign({}, RESPOSTA.cards, { estornosSemRetorno: undefined }), 'resposta sem o campo'], [Object.assign({}, RESPOSTA.cards, { estornosSemRetorno: { registros: 0, unidades: 0, valor: 0 } }), 'nenhum estorno']]) {
+        resposta = RESPOSTA;
+        await Promise.all([page.waitForResponse((r) => /relatorios\/devolucoes/.test(r.url())), page.evaluate(() => carregar())]);
+        await page.waitForFunction(() => document.getElementById('cardEstornosCaixa').hidden === false, null, { timeout: 5000 });
+        resposta = Object.assign({}, RESPOSTA, { cards });
+        await Promise.all([page.waitForResponse((r) => /relatorios\/devolucoes/.test(r.url())), page.evaluate(() => carregar())]);
+        await page.evaluate(() => new Promise((r) => setTimeout(r, 150)));
+        ok(await page.evaluate(() => document.getElementById('cardEstornosCaixa').hidden === true), '⚠️ A317 ' + e.nome + ': ' + qual + ' — o card de estornos some');
       }
       ok(errosJs.length === 0, '  nenhum erro de JS na pagina' + (errosJs.length ? ': ' + errosJs.join(' | ') : ''));
       await ctx.close();
