@@ -117,6 +117,15 @@ function renderizarCards(c) {
   if (c.valorItensDesconhecidos > 0) avisos.push(c.valorItensDesconhecidos + ' item(ns) sem preço, fora da soma');
   elValor.title = avisos.join(' · ');
   if (avisos.length) elValor.textContent += ' ≈';
+  // (A317) o estorno sem retorno (reembolso sem a peca voltar) nao conta nas devolucoes recebidas: indicador proprio,
+  // so quando ha algum no periodo
+  const est = c.estornosSemRetorno || { registros: 0, unidades: 0 };
+  const caixa = document.getElementById('cardEstornosCaixa');
+  if (caixa) {
+    caixa.hidden = !(est.registros > 0);
+    document.getElementById('cardEstornos').textContent = est.registros;
+    caixa.title = est.registros > 0 ? est.unidades + ' unidade(s) reembolsada(s) sem a peça voltar — fora das devoluções, das unidades e do valor acima' : '';
+  }
 }
 
 function renderizarRankings(skus, problemas) {
