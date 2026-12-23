@@ -212,12 +212,27 @@
       const erros = [];
       const lembretesEstoque = []; // problemas: cancelar lançamento de estoque
 
-      // Marca concluído sem barulho (não-crítico: se falhar, o card só
-      // fica aberto e dá pra concluir depois pelo botão de lote)
-      async function concluirQuieto(id) {
+      // Marca concluído sem barulho — mas a baixa tem RESPOSTA (Codex A299, 23/12/2026): antes o HTTP e o corpo eram
+      // ignorados e até a exceção era engolida, então o resumo dizia "concluídas automaticamente" com o card ainda na
+      // fila. Só conta como concluído com 2xx E { ok:true }; o resto fica na lista das baixas pendentes, que é
+      // repetida no fim (só a baixa — a NF já existe) e, se continuar recusada, aparece no resumo com o motivo.
+      let concluidas = 0;
+      const baixasPendentes = [];
+      async function baixarCard(id) {
         try {
-          await fetch((window.APP_BASE || '') + '/api/admin/concluir/' + id, { method: 'PUT' });
-        } catch (e) { console.warn('[Esteira] concluir falhou (nao critico):', id, e.message || e); }
+          const r = await fetch((window.APP_BASE || '') + '/api/admin/concluir/' + id, { method: 'PUT' });
+          let d = null;
+          try { d = await r.json(); } catch (e) { d = null; }
+          if (r.ok && d && d.ok === true) return { ok: true };
+          return { ok: false, conflito: r.status === 409, erro: String((d && d.erro) || ('HTTP ' + r.status)) };
+        } catch (e) { return { ok: false, erro: String(e.message || e) }; }
+      }
+      async function concluirQuieto(id, nf) {
+        const b = await baixarCard(id);
+        if (b.ok) { concluidas++; return true; }
+        baixasPendentes.push({ id, nf: nf || id, erro: b.erro, conflito: b.conflito });
+        console.warn('[Esteira] a baixa do card foi recusada (NF pronta, card ABERTO):', id, b.erro);
+        return false;
       }
 
       // Produto com problema + depósito GERAL = manter aberto e lembrar de
@@ -244,8 +259,8 @@
               if (manterAbertoProblemas) lembretesEstoque.push(r.numero || item.nfnum);
               console.log(`[Esteira] NF ${item.nfnum}: devolução ${r.numero} EMITIDA (${r.registro_falhou ? 'SEM registro no card' : 'estoque no Geral'}) — card ABERTO`);
             } else {
-              await concluirQuieto(item.id); // ciclo fechado = concluído
-              console.log(`[Esteira] NF ${item.nfnum}: devolução ${r.numero} EMITIDA (depósito ${depNome}) + card concluído`);
+              const baixou = await concluirQuieto(item.id, r.numero || item.nfnum); // ciclo fechado = concluído
+              console.log(`[Esteira] NF ${item.nfnum}: devolução ${r.numero} EMITIDA (depósito ${depNome}) + card ${baixou ? 'concluído' : 'ABERTO (a baixa foi recusada)'}`);
             }
           } else {
             rascunhos++; // SEFAZ não confirmou na hora: card fica aberto pra conferência
@@ -264,8 +279,8 @@
                   lembretesEstoque.push(dV.nf_devolucao_numero || item.nfnum);
                   console.log(`[Esteira] NF ${item.nfnum}: devolução ${dV.nf_devolucao_numero} VINCULADA — card ABERTO (conferir estoque)`);
                 } else {
-                  await concluirQuieto(item.id);
-                  console.log(`[Esteira] NF ${item.nfnum}: devolução ${dV.nf_devolucao_numero} já existia — VINCULADA + card concluído`);
+                  const baixou = await concluirQuieto(item.id, dV.nf_devolucao_numero || item.nfnum);
+                  console.log(`[Esteira] NF ${item.nfnum}: devolução ${dV.nf_devolucao_numero} já existia — VINCULADA + card ${baixou ? 'concluído' : 'ABERTO (a baixa foi recusada)'}`);
                 }
               } else {
                 falhas++;
@@ -287,6 +302,15 @@
       }
 
       const parou = !esteiraAtiva && (emitidas + vinculadas + rascunhos + falhas) < fila.length;
+      // A299: repete SÓ a baixa que ficou pendente (a NF não é gerada de novo). O que continuar recusado fica na fila.
+      const semBaixa = [];
+      for (const p of baixasPendentes) {
+        // 409 = outro admin mexeu na fila do card: a decisão (seção/depósito) precisa ser reconsiderada à mão — não repete.
+        if (p.conflito) { semBaixa.push({ id: p.id, nf: p.nf, erro: p.erro }); continue; }
+        const b = await baixarCard(p.id);
+        if (b.ok) concluidas++;
+        else semBaixa.push({ id: p.id, nf: p.nf, erro: b.erro });
+      }
       esteiraAtiva = false;
       esteiraSecao = null;
       btn.style.background = corOriginal;
@@ -294,6 +318,7 @@
 
       if (erros.length > 0) console.warn('[Esteira] Falhas:', erros);
       if (lembretesEstoque.length > 0) console.warn('[Esteira] CANCELAR ESTOQUE das devoluções:', lembretesEstoque);
+      if (semBaixa.length > 0) console.warn('[Esteira] NF pronta, card NÃO concluído (a baixa foi recusada):', semBaixa);
       toast(
         `${parou ? '⏹ Esteira PARADA' : '🏭 Esteira concluída'}: ✅ ${emitidas} emitida(s)` +
         ` · 🔗 ${vinculadas} vinculada(s)` +
@@ -301,9 +326,13 @@
         ` · ❌ ${falhas} falha(s)` +
         (manterAbertoProblemas && lembretesEstoque.length > 0
           ? ` — ⚠️ PRODUTO C/ PROBLEMA (depósito Geral): cancele o lançamento de estoque no Bling das devoluções ${lembretesEstoque.join(', ')} (cards mantidos abertos)`
-          : ((emitidas + vinculadas) > 0 ? ` — concluídas automaticamente ✅ (estoque: ${depNome})` : '')) +
+          : (concluidas > 0 ? ` — ${semBaixa.length > 0 ? concluidas + ' ' : ''}concluída${semBaixa.length > 0 ? '(s)' : 's'} automaticamente ✅ (estoque: ${depNome})` : '')) +
+        (semBaixa.length > 0
+          ? ` — ⚠️ ${semBaixa.length} card(s) com a NF pronta NÃO foram concluídos (devoluções ${semBaixa.map((p) => p.nf).join(', ')}): ` +
+            `o servidor recusou a baixa (${String(semBaixa[0].erro).slice(0, 120)}). Continuam na fila — atualize e conclua pelo card`
+          : '') +
         (falhas > 0 ? ' (detalhes no console F12)' : ''),
-        (falhas > 0 || (manterAbertoProblemas && lembretesEstoque.length > 0)) ? 'err' : 'ok'
+        (falhas > 0 || semBaixa.length > 0 || (manterAbertoProblemas && lembretesEstoque.length > 0)) ? 'err' : 'ok'
       );
       carregar();
     }

@@ -2393,6 +2393,11 @@ app.put('/api/admin/concluir/:id', requerAdmin, async (req, res) => {
     if (fila && !(Array.isArray(gravados) && gravados.length)) {
       return res.status(409).json({ ok: false, erro: 'o card mudou enquanto eu concluia (de fila, ou a peca ganhou destino) — atualize a tela e conclua de novo (nada foi gravado)' });
     }
+    // Codex A299 (23/12/2026): "ok" so com UMA linha gravada. Antes o id que nao existe (card apagado, id de outra
+    // empresa) respondia ok:true sem gravar nada — a esteira e o lote contavam como concluido um card que nao foi.
+    if (!(Array.isArray(gravados) && gravados.length)) {
+      return res.status(404).json({ ok: false, ausente: true, erro: 'card nao encontrado — nada foi concluido (atualize a tela)' });
+    }
     return res.json({ ok: true });
   } catch (err) {
     return res.status(500).json({ ok: false, erro: err.message });
