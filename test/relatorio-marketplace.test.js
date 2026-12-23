@@ -26,6 +26,11 @@ const linhas = [
   { id: 'g', order_id: '9914488', marketplace: 'mercadolivre', tipo: 'aprovado', produto_sku: 'KJDD-E-639-30CM' },          // Glaucia: formato que o detector NAO afirma
   { id: 'h', order_id: '261014JE047FHN', marketplace: 'shopee', tipo: 'problema', produto_sku: 'PT-06-VERMELHO' },          // Queila (ja certo)
   { id: 'i', order_id: null, marketplace: null, tipo: 'aprovado', produto_sku: 'X' },                                      // sem pedido e sem canal
+  // Codex A315 (23/12): sem canal gravado so e ML com EVIDENCIA
+  { id: 'j', order_id: '2000018825130500', marketplace: null, tipo: 'aprovado', produto_sku: 'X' },                         // sem canal, pedido no formato do ML
+  { id: 'k', order_id: '9914488', marketplace: '', produto_mlb: 'MLB4012345678', tipo: 'aprovado', produto_sku: 'X' },      // sem canal, anuncio MLB gravado
+  { id: 'l', order_id: '9914488', marketplace: '', tipo: 'problema', produto_sku: 'X' },                                    // sem canal, pedido que o detector nao afirma
+  { id: 'm', order_id: '261014JE047FHN', marketplace: null, tipo: 'aprovado', produto_sku: 'X' },                           // sem canal, pedido Shopee
 ];
 
 // Supabase simulado: toda chamada encadeia e o await devolve as linhas.
@@ -71,9 +76,13 @@ async function chamarRota(query) {
       "⚠️ 'ml' e 'mercadolivre' viram UM rotulo so (antes: o ML partido em dois)");
     ok(mk('g') === 'mercadolivre', '  pedido 9914488 (formato que o detector nao afirma) fica como esta — sem chute');
     ok(mk('a') === 'amazon' && mk('h') === 'shopee', '  canal ja certo nao muda');
-    ok(por.mercadolivre === 4 && por.amazon === 2 && por.magalu === 1 && por.tiktok === 1 && por.shopee === 1,
-      '  contagem por marketplace: ML 4 (e, f, g e o sem canal), Amazon 2, Magalu 1, TikTok 1, Shopee 1 — total ' + JSON.stringify(por));
+    ok(por.mercadolivre === 5 && por.amazon === 2 && por.magalu === 1 && por.tiktok === 1 && por.shopee === 2 && por.nao_identificado === 2,
+      '  contagem por marketplace: ML 5 (e, f, g, j, k), Amazon 2, Magalu 1, TikTok 1, Shopee 2 (h, m), nao identificado 2 (i, l) — ' + JSON.stringify(por));
+    ok(mk('i') === 'nao_identificado' && mk('l') === 'nao_identificado', '⚠️ A315: sem canal e sem evidencia NAO entra na conta do Mercado Livre — categoria "nao_identificado" (antes: mercadolivre)');
+    ok(mk('j') === 'mercadolivre' && mk('k') === 'mercadolivre', '⚠️ A315: sem canal gravado mas com evidencia (pedido no formato do ML; anuncio MLB) continua Mercado Livre');
+    ok(mk('m') === 'shopee', '  sem canal gravado e pedido de outro canal: o canal do pedido');
     ok(corpo.cards.total === linhas.length, '  nenhuma devolucao some do total');
+    ok(Object.values(por).reduce((a, b) => a + b, 0) === corpo.cards.total, '⚠️ A315: a soma por canal continua igual ao total (' + Object.values(por).reduce((a, b) => a + b, 0) + ' = ' + corpo.cards.total + ')');
   }
   // ── filtro: aplicado DEPOIS da correcao, nunca no banco ─────────────
   {
@@ -82,14 +91,20 @@ async function chamarRota(query) {
     ok(r1.corpo.devolucoes.map((d) => d.id).sort().join() === 'a,d', '  ?marketplace=amazon traz a Amazon gravada como ML (d) junto da que ja estava certa (a)');
     const r2 = await chamarRota({ marketplace: 'ml' });
     const r3 = await chamarRota({ marketplace: 'mercadolivre' });
-    ok(r2.corpo.devolucoes.length === 4 && r3.corpo.devolucoes.length === 4, "  ?marketplace=ml e =mercadolivre pedem o mesmo canal (4 cada)");
+    ok(r2.corpo.devolucoes.length === 5 && r3.corpo.devolucoes.length === 5, "  ?marketplace=ml e =mercadolivre pedem o mesmo canal (5 cada)");
+    ok(!r3.corpo.devolucoes.some((d) => ['i', 'l'].includes(d.id)), '⚠️ A315: o filtro do ML nao traz quem esta sem canal e sem evidencia');
+    const r4 = await chamarRota({ marketplace: 'nao_identificado' });
+    ok(r4.corpo.devolucoes.map((d) => d.id).sort().join() === 'i,l', '⚠️ A315: ?marketplace=nao_identificado traz so os sem evidencia (' + r4.corpo.devolucoes.map((d) => d.id).sort().join() + ')');
     ok(!r3.corpo.devolucoes.some((d) => ['b', 'c', 'd'].includes(d.id)), '  o filtro do ML nao traz mais Magalu/TikTok/Amazon gravados como ML');
   }
   // ── a peca isolada ───────────────────────────────────────────────────
   ok(mx.marketplaceNoRelatorio(null) === null, '  registro nulo nao quebra');
   ok(mx.filtroMarketplaceRelatorio('') === null && mx.filtroMarketplaceRelatorio(' ML ') === 'mercadolivre', '  filtro vazio = sem filtro; ML em qualquer caixa vira o rotulo unico');
-  const sem = mx.marketplaceNoRelatorio({ order_id: '2000018825130500', marketplace: '' });
-  ok(sem.marketplace === '', '  registro sem canal continua sem canal (o relatorio o conta como mercadolivre)');
+  ok(mx.marketplaceNoRelatorio({ order_id: '2000018825130500', marketplace: '' }).marketplace === 'mercadolivre', '  sem canal, pedido no formato do ML: mercadolivre (evidencia)');
+  ok(mx.marketplaceNoRelatorio({ order_id: '', marketplace: '  ' }).marketplace === 'nao_identificado' && mx.ROTULO_SEM_CANAL_RELATORIO === 'nao_identificado', '  sem canal (so espacos) e sem pedido: nao_identificado');
+  ok(mx.marketplaceNoRelatorio({ order_id: '9914488', marketplace: null, produto_mlb: 'mlb123' }).marketplace === 'mercadolivre' && mx.marketplaceNoRelatorio({ order_id: '9914488', marketplace: null, produto_mlb: 'XYZ' }).marketplace === 'nao_identificado', '  o anuncio so vale como evidencia quando e um MLB');
+  const xlsx = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'admin', 'relatorios.js'), 'utf8');
+  ok(/'Marketplace': d\.marketplace \|\| 'nao_identificado'/.test(xlsx) && !/d\.marketplace \|\| 'mercadolivre'/.test(xlsx), '⚠️ A315: a planilha exportada tambem nao presume Mercado Livre');
 
   console.log('');
   console.log(falhas === 0 ? '=== TODOS OS CASOS PASSARAM' : '=== ' + falhas + ' FALHA(S)');
