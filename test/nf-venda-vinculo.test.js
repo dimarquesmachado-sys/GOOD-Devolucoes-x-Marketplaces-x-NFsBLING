@@ -26,9 +26,11 @@ function bling(notas, modo = {}) {
     if (/\/nfe\/\d+$/.test(u.pathname)) { const n = notas.find((x) => String(x.id) === u.pathname.split('/').pop()); return n ? { ok: true, status: 200, data: { data: n } } : { ok: false, status: 404, error: 'nao achei' }; }
     if (q.get('chaveAcesso')) {
       if (modo.chave === 'fora') return { ok: false, status: 429, error: 'limite de requisicoes' };
+      if (modo.chave === 'ausente') return { ok: true, status: 200, data: { data: [] } };
       const l = notas.filter((x) => x.chaveAcesso === q.get('chaveAcesso'));
       return { ok: true, status: 200, data: { data: l.map((x) => (modo.listaSemChave ? Object.assign({}, x, { chaveAcesso: undefined }) : x)) } };
     }
+    if (q.get('numero') && modo.paginas) return { ok: true, status: 200, data: { data: [] } };   // o filtro direto nao acha: vai pra varredura
     if (q.get('numero')) {
       if (modo.numero === 'fora') return { ok: false, status: 500, error: 'bling fora' };
       const alvo = q.get('numero').replace(/^0+/, '');
@@ -36,6 +38,11 @@ function bling(notas, modo = {}) {
       return { ok: true, status: 200, data: { data: l.map((x) => (modo.listaSemChave ? Object.assign({}, x, { chaveAcesso: undefined }) : x)) } };
     }
     if (modo.numero === 'fora') return { ok: false, status: 500, error: 'bling fora' };
+    if (modo.paginas) {   // a varredura: 100 notas por pagina, sem fim; as de `notas` aparecem na pagina que `modo.paginas` disser
+      const pg = Number(q.get('pagina'));
+      const enchimento = Array.from({ length: 100 }, (_, i) => ({ id: 900000 + pg * 100 + i, numero: String(800000 + pg * 100 + i), serie: '1', situacao: 5, dataEmissao: '2026-11-01 10:00:00' }));
+      return { ok: true, status: 200, data: { data: enchimento.concat(notas.filter((x) => modo.paginas[x.id] === pg)).slice(-100) } };
+    }
     return { ok: true, status: 200, data: { data: [] } };   // a varredura por pagina: nada alem do filtro
   };
   const buscas = require('../lib/bling-buscas')({ chamarBling, buscarNFePorId: (id) => chamarBling('https://api.bling.com.br/Api/v3/nfe/' + id), buscarPedidoPorId: async () => ({ ok: false }), sleep: async () => {}, rotulo: 'teste' });
@@ -92,6 +99,24 @@ const nota = (id, numero, serie, extra) => Object.assign({ id, numero: String(nu
     b = bling(N, { numero: 'fora' });
     r = await b.resolver({ chave: null, numero: '637', serie: '1' });
     ok(r.estado === 'indisponivel', '  card sem chave, Bling fora: indisponivel');
+    // (Codex #715) serie ZERO e serie de verdade, nao "sem serie"
+    b = bling([nota(100, 637, 0), nota(111, 637, 1)]);
+    r = await b.resolver({ chave: null, numero: '637', serie: '1' });
+    ok(r.estado === 'achada' && String(r.nf.id) === '111', '⚠️ Codex #715: nota de serie 0 na lista nao trava a escolha da serie 1 (' + r.estado + ')');
+    r = await b.resolver({ chave: null, numero: '637', serie: '000' });
+    ok(r.estado === 'achada' && String(r.nf.id) === '100', '⚠️ Codex #715: card de serie 0 (ou 000) acha a nota da serie 0 (' + r.estado + ')');
+    r = await b.resolver({ chave: null, numero: '637', serie: '' });
+    ok(r.estado === 'indisponivel', '  serie vazia continua sendo "sem serie"');
+    // (Codex #715) a varredura que para no teto de paginas NAO prova que a nota e unica, nem que nao existe
+    b = bling([nota(111, 637, 1), nota(112, 637, 1, { chaveAcesso: chaveDe(1, 637).slice(0, 43) + '0' })], { paginas: { 111: 1, 112: 31 } });
+    r = await b.resolver({ chave: null, numero: '637', serie: '1' });
+    ok(r.estado === 'indisponivel' && /parou antes do fim/.test(r.motivo), '⚠️ Codex #715: card sem chave, a busca parou no teto de paginas — NAO vincula a unica que viu (ha outra na pagina 31) — ' + r.estado);
+    b = bling([nota(111, 637, 1)], { paginas: { 111: 31 }, chave: 'ausente' });
+    r = await b.resolver({ chave: chaveDe(1, 637), numero: '637', serie: '1' });
+    ok(r.estado !== 'ausente', '⚠️ Codex #715: com chave, a busca por numero que parou no teto nao vira "ausente" (' + r.estado + ')');
+    b = bling([nota(111, 637, 1)], { paginas: { 111: 2 }, chave: 'fora' });
+    r = await b.resolver({ chave: chaveDe(1, 637), numero: '637', serie: '1' });
+    ok(r.estado === 'achada' && String(r.nf.id) === '111', '  com chave, a candidata da MESMA chave vista na varredura vale mesmo com a lista incompleta');
     // a listagem sem chave: a busca pela chave confere no detalhe e acha
     b = bling([nota(111, 637, 1)], { listaSemChave: true });
     r = await b.resolver({ chave: chaveDe(1, 637), numero: '637', serie: '1' });
