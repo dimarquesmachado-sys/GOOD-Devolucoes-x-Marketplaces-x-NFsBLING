@@ -4488,6 +4488,8 @@ app.get('/api/admin/devolucoes', requerAdmin, async (req, res) => {
     try {
       const pedidos = [...new Set(data.map(d => d.order_id).filter(Boolean))];
       if (pedidos.length && supabase) {
+        const CHAVE_DADOS_DA_GOOD = String((obterEmpresa('good') || {}).chaveDados || '').trim();   // o valor da coluna `empresa` (lib/empresas.js)
+        if (!CHAVE_DADOS_DA_GOOD) throw new Error('a ficha da GOOD nao declara chaveDados');   // sem saber de quem e, nao cruzo
         // (Codex #703) em LOTES de 200: a fila agora vem inteira, e cortar nos 300 primeiros pedidos tirava o selo de
         // entrega parcial de card que continua na tela
         const cap = [];
@@ -4495,7 +4497,10 @@ app.get('/api/admin/devolucoes', requerAdmin, async (req, res) => {
           const { data: lote, error: errCap } = await supabase
             .from('devolucoes_capturadas')
             .select('pedido, marketplace, tipo_tiktok, status, shipment, rastreio, visto_por_ultimo, claim_id:cru->>claim_id, return_sn:cru->>return_sn, no_cd_ml:cru->>no_cd_ml, produto_qtd')   // 14/10: etiqueta trocada na mesma claim; b812: unidades da venda (ML)
-            .in('pedido', pedidos.slice(i, i + 200));
+            // Codex A311 (23/12/2026): SO as capturas DESTA empresa. A tabela e uma so pras tres; sem este filtro, a
+            // captura de outra loja com o mesmo numero de pedido somava uma caixa e o card da GOOD dizia "CAIXA 1/2 —
+            // aguardando" por um pacote que nao e dela. A fabrica (AMB/Girassol) ja filtrava (compat-AMB.js).
+            .eq('empresa', CHAVE_DADOS_DA_GOOD).in('pedido', pedidos.slice(i, i + 200));
           if (errCap) throw new Error(errCap.message || String(errCap));
           cap.push(...(lote || []));
         }
