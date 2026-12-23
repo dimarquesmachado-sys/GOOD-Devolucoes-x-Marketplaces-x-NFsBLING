@@ -133,7 +133,11 @@ const base = (x) => ({ id: 1, created_at: '2026-11-10T10:00:00Z', tipo: 'aprovad
     // Codex #591: tabela, ordenacao e Excel do relatorio usam o valor POR ITEM que o servidor manda (valor_devolvido)
     const F = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin', 'relatorios.js'), 'utf8');
     ok(!/produto_valor_unit \|\| 0\) \* /.test(F) && !/produto_valor_unit \|\| 0\) \* Number\(/.test(F), '⚠️ (Codex #591) relatorios.js nao refaz produto_valor_unit × produto_qtd em lugar nenhum');
-    ok((F.match(/valorDaDevolucao\(/g) || []).length >= 4 && /valor_devolvido/.test(F) && /'Valor total': valorDaDevolucao\(d\)/.test(F), '  tabela, ordenacao e Excel usam valor_devolvido do servidor');
+    ok((F.match(/valorDaDevolucao\(/g) || []).length >= 4 && /valor_devolvido/.test(F)
+      // 22/12 (A313): a planilha passou a ter UMA linha por produto — o valor de cada linha e o do ITEM que o servidor manda
+      // (itens_relatorio); resposta sem a composicao continua no valor_devolvido. O comportamento e exercitado no navegador
+      // em test/relatorio-por-produto-navegador.test.js.
+      && /'Valor total': preco === null \? \(Array\.isArray\(d\.itens_relatorio\) \? '' : valorDaDevolucao\(d\)\)/.test(F), '  tabela, ordenacao e Excel usam o valor que o servidor manda (por item; sem a composicao, valor_devolvido)');
   }
 
   console.log('');
