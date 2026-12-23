@@ -2419,8 +2419,17 @@
     function carregarEstadoFullAuto() {
       fetch((window.APP_BASE || '') + '/api/admin/full-auto/estado', { credentials: 'same-origin' })
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (d) { window._fullAuto = (d && d.ok) ? d : null; })
-        .catch(function () { window._fullAuto = null; });   // enfeite: sem o estado, a dica so nao diz a ultima volta
+        .then(function (d) { window._fullAuto = (d && d.ok) ? d : null; atualizarDicasFullAuto(); })
+        .catch(function () { window._fullAuto = null; atualizarDicasFullAuto(); });   // enfeite: sem o estado, a dica so nao diz a ultima volta
+    }
+    // (Codex #720) a lista pode ser desenhada ANTES de o estado chegar (ou com o da volta anterior): a dica e um `title`
+    // escrito na hora do desenho. Quando o estado chega, as dicas dos botoes 🔗 que ja estao na tela sao refeitas.
+    function atualizarDicasFullAuto() {
+      var extra = textoFullAuto();
+      document.querySelectorAll('button[onclick*="fullVincular"]').forEach(function (b) {
+        var base = String(b.getAttribute('title') || '').split(' — ')[0];   // o que tituloAcharFull escreveu, sem a parte da busca automatica
+        b.setAttribute('title', base + extra);
+      });
     }
     function textoFullAuto() {
       var e = window._fullAuto;

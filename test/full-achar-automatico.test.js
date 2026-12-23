@@ -173,7 +173,9 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
     const trecho = entreMarcadores(html, '    window._fullAuto = null;', '    carregarEstadoFullAuto();\n');
     const roda = (estado, base) => {
       const pedidos = [];
-      const ctx = { window: { APP_BASE: base, _fullAuto: 'lixo' }, Date, fetch: (u, o) => { pedidos.push(u); return Promise.resolve({ ok: true, json: async () => estado }); } };
+      const botoes = ['Procura no Bling a NF de ENTRADA série 2 desta devolução (emissor: Mercado Livre) e vincula ao card', 'Procura no Bling a NF de ENTRADA série 2 desta devolução (emissor: Mercado Livre) e vincula ao card — o sistema também procura sozinho a cada 5 min; última volta 01/01 00:00: 9 procurada(s), 9 ligada(s)']
+        .map((t) => ({ title: t, getAttribute() { return this.title; }, setAttribute(k, v) { this.title = v; } }));
+      const ctx = { String, botoes, document: { querySelectorAll: (sel) => (sel === 'button[onclick*="fullVincular"]' ? botoes : []) }, window: { APP_BASE: base, _fullAuto: 'lixo' }, Date, fetch: (u, o) => { pedidos.push(u); return Promise.resolve({ ok: true, json: async () => estado }); } };
       vm.createContext(ctx); vm.runInContext(trecho + '\nthis.textoFullAuto = textoFullAuto; this.carregarEstadoFullAuto = carregarEstadoFullAuto;', ctx);
       return { ctx, pedidos };
     };
@@ -182,6 +184,8 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
     t1.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
     ok(t1.pedidos.join() === '/girassol/api/admin/full-auto/estado' && /a cada 5 min; última volta 23\/12,? 19:05: 3 procurada\(s\), 1 ligada\(s\)/.test(t1.ctx.textoFullAuto()),
       '⚠️ A318: a dica do botao 🔗 diz a ultima volta do servidor, na hora de Sao Paulo, na area da empresa — "' + t1.ctx.textoFullAuto() + '"');
+    ok(t1.ctx.botoes.every((x) => x.title === 'Procura no Bling a NF de ENTRADA série 2 desta devolução (emissor: Mercado Livre) e vincula ao card' + t1.ctx.textoFullAuto()),
+      '⚠️ Codex #720: quando o estado chega DEPOIS de a lista ser desenhada, as dicas dos botoes ja na tela sao refeitas (a sem dica ganha; a da volta anterior e trocada)');
     const t2 = roda({ ok: true, ativo: false, a_cada_min: 5, ultima_volta_em: null }, ''); t2.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
     ok(/DESLIGADA/.test(t2.ctx.textoFullAuto()), '  busca automatica desligada no servidor: a dica diz');
     const t3 = roda({ ok: true, ativo: true, a_cada_min: 5, ultima_volta_em: null }, ''); t3.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
@@ -189,7 +193,9 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
     const t4 = roda({ ok: true, ativo: true, a_cada_min: 5, ultima_volta_em: '2026-12-23T22:05:00.000Z', tentados: 0, ligados: 0, erro: 'nao li a fila' }, ''); t4.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
     ok(/não conseguiu ler a fila/.test(t4.ctx.textoFullAuto()) && !/0 procurada/.test(t4.ctx.textoFullAuto()), '⚠️ volta que nao leu a fila: a dica diz isso, sem "0 procuradas"');
     const t5 = roda({ ok: false, erro: 'nao autorizado' }, ''); t5.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
-    ok(t5.ctx.textoFullAuto() === '', '  rota respondeu erro: sem dica (nada inventado)');
+    ok(t5.ctx.textoFullAuto() === '' && t5.ctx.botoes.every((x) => x.title === 'Procura no Bling a NF de ENTRADA série 2 desta devolução (emissor: Mercado Livre) e vincula ao card'), '⚠️ rota respondeu erro: sem dica (nada inventado) — e a dica velha da tela e retirada');
+    const t6 = roda({}, ''); t6.ctx.fetch = () => Promise.reject(new Error('rede')); t6.ctx.carregarEstadoFullAuto(); await new Promise((r) => setTimeout(r, 5));
+    ok(t6.ctx.botoes.every((x) => !/última volta/.test(x.title)), '  rede caiu: a dica velha tambem sai (nao fica dizendo uma volta antiga)');
     ok(/e vincula ao card' \+ escapeHtml\(textoFullAuto\(\)\)/.test(html) && /carregarEstadoFullAuto\(\);   \/\/ A318/.test(html), '  a dica do botao usa o texto e o painel o recarrega junto da lista');
   }
   console.log('');
