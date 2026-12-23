@@ -24,13 +24,13 @@
 >   `test/versao-automatica-servida.test.js` acusa a que sair crua.
 > - **Arquivo que a página pede e não existe:** derruba o boot.
 
-> **Várias conversas trabalham ao mesmo tempo — RESERVE antes de escrever** (o dono, 23/12/2026: "de um jeito de fazer q as
-> conversas nao colidam e q vc consiga ler e outras consigam ler o q se esta fazendo aqui"). Liste os PRs abertos (rascunhos
-> inclusive) deste repositório e dos outros três (Mover-Pedidos, Shopee, Expedição). Ninguém no assunto? Abra um **PR em
-> rascunho** com um commit vazio e o título `PR #N — [EM ANDAMENTO] …` (o corpo diz o que vai mudar e em quais arquivos), e
-> suba o trabalho nele; pronto, sai o `[EM ANDAMENTO]` e o rascunho. Assunto com rascunho de outra conversa: não mexa.
-> O que já foi feito da auditoria do Codex de dezembro (qual PR tratou cada ficha) e o passo a passo da reserva estão no
-> Mover-Pedidos: `docs/AUDITORIA-CODEX-2026-12-ESTADO.md`.
+> **Várias conversas trabalham ao mesmo tempo — RESERVE antes de escrever, pelo quadro das conversas** (o dono, 23/12/2026: "de
+> um jeito de fazer q as conversas nao colidam e q vc consiga ler e outras consigam ler o q se esta fazendo aqui"). O quadro mora
+> no Mover-Pedidos e vale pros quatro repositórios: lá, `node scripts/quadro.js ver` (o que as outras conversas fizeram e estão
+> fazendo) e `node scripts/quadro.js pegar --repo devolucoes --o-que "…" --conversa "…" <arquivos e fichas>` antes da 1ª linha;
+> colidiu, não avance; terminou, `soltar N`. A regra inteira está no `CLAUDE.md` de lá ("O quadro das conversas"). O que já foi
+> feito da auditoria do Codex de dezembro (qual PR tratou cada ficha) também está lá: `docs/AUDITORIA-CODEX-2026-12-ESTADO.md`.
+> (A reserva por PR em rascunho `[EM ANDAMENTO]`, da manhã de 23/12, foi trocada pelo quadro: é uma regra só.)
 
 Este arquivo é a memória operacional do projeto. Leia-o **antes de editar qualquer
 arquivo**, inclusive em pedidos aparentemente pequenos. O objetivo principal é fazer
