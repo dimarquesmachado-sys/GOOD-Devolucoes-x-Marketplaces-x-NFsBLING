@@ -148,11 +148,43 @@
           // Codex #590 (P1): na fabrica a falha do banco volta 200 com { ok:false } — so o JSON ok:true limpa a pendencia
           var j = null; try { j = await r.json(); } catch (e) { j = null; }
           // 22/12 (A298): o conflito (409) e o card ausente (404) trazem a instrucao de conciliacao no `erro` — ela aparece, nao so "HTTP 409"
-          if (r.ok && j && j.ok === true) gravadas.push(f); else sobraram.push(Object.assign({}, f, { erro: (j && j.erro) ? ('servidor: ' + j.erro) : (r.ok ? 'servidor: resposta sem ok' : 'HTTP ' + r.status) }));
+          // 23/12 (A325): `recusa_final` = o servidor disse que ESTE registro nunca vai gravar (card apagado, card ja com outra nota)
+          if (r.ok && j && j.ok === true) gravadas.push(f); else sobraram.push(Object.assign({}, f, { erro: (j && j.erro) ? ('servidor: ' + j.erro) : (r.ok ? 'servidor: resposta sem ok' : 'HTTP ' + r.status),
+            recusa_final: !!(j && j.ok === false && (r.status === 404 || r.status === 409) && (j.ausente === true || j.conflito === true)) }));
         } catch (e) { sobraram.push(Object.assign({}, f, { erro: String(e && e.message || e) })); }
       }
+      // 23/12/2026 (auditoria do Codex A325) - a Toolbox (2.1.34) NAO joga mais pendencia fora: nem por volume, nem depois de
+      // 7 dias. Entao:
+      //  · limpar e POR NOTA (`empresa:devolucao:nota`): com duas notas pendentes do mesmo card, gravar uma nao limpa a
+      //    outra. A chave antiga (`empresa:devolucao`, a unica que a Toolbox ate 2.1.33 entende) so vai junto quando
+      //    aquele card nao tem outra nota na lista.
+      //  · a pendencia que o servidor recusa DE VEZ (card apagado, card ja ligado a outra nota) nao tem como gravar nunca:
+      //    quem tira da lista e o ADMIN, depois de conferir no Bling — uma por uma, com a instrucao do servidor na frente.
+      function chavesDe(lista) {
+        var porNota = function (f) { return f.empresa + ':' + f.devolucaoId + ':' + f.idNotaDevolucao; };
+        var ch = lista.map(porNota);
+        lista.forEach(function (f) {
+          var doCard = f.empresa + ':' + f.devolucaoId;
+          var ficaOutra = (falhas || []).some(function (o) { return o && (o.empresa + ':' + o.devolucaoId) === doCard && ch.indexOf(porNota(o)) < 0; });
+          if (!ficaOutra && ch.indexOf(doCard) < 0) ch.push(doCard);
+        });
+        return ch;
+      }
+      var dispensadas = [];
+      sobraram.filter(function (f) { return f.recusa_final && String(f.empresa) === minha; }).forEach(function (f) {
+        var sim = confirm('⚠️ A NF de devolução ' + (f.numero || f.idNotaDevolucao) + ' existe no Bling e NÃO está registrada na devolução ' + f.devolucaoId + '.\n\n'
+          + String(f.erro || '').replace(/^servidor: /, '') + '\n\nEsse registro não vai gravar sozinho. Depois de conferir a nota no Bling:\n'
+          + 'OK = já resolvi, tirar da lista de pendências\nCancelar = ainda não, continuar avisando');
+        if (sim) dispensadas.push(f);
+      });
+      if (dispensadas.length) {
+        sobraram = sobraram.filter(function (f) { return dispensadas.indexOf(f) < 0; });
+        console.log('[Bridge] pendencias de registro dispensadas pelo admin (conferidas no Bling):', dispensadas.map(function (f) { return f.devolucaoId + ' → NF ' + (f.numero || f.idNotaDevolucao); }).join(', '));
+      }
+      if (gravadas.length || dispensadas.length) {
+        window.postMessage({ tipo: 'GOOD_BRIDGE_FALHAS_LIMPAR', chaves: chavesDe(gravadas.concat(dispensadas)) }, '*');
+      }
       if (gravadas.length) {
-        window.postMessage({ tipo: 'GOOD_BRIDGE_FALHAS_LIMPAR', chaves: gravadas.map(function (f) { return f.empresa + ':' + f.devolucaoId; }) }, '*');
         console.log('[Bridge] registros pendentes regravados agora:', gravadas.length);
         // Codex #590 (P2): o card ja pintado nao sabe que a NF foi gravada (ainda oferece "gerar") — recarrega so os
         // cards tocados; se a tela ainda nao carregou, o carregar() que vem em seguida ja le o banco atualizado
@@ -166,7 +198,7 @@
           + deAqui.map(function (f) { return '• devolução ' + f.devolucaoId + ' → NF ' + (f.numero || f.idNotaDevolucao) + ' (' + (f.erro || 'sem detalhe') + ')'; }).join('\n') + '\n\nRegistre pelo card ou confira a sessão.' : '')
         + (sobraram.length > deAqui.length ? '\n\nℹ️ ' + (sobraram.length - deAqui.length) + ' registro(s) de OUTRA empresa pendente(s) — abra o painel dela.' : '');
       if (texto.trim()) alert(texto.trim());
-      return { gravadas: gravadas, sobraram: sobraram };
+      return { gravadas: gravadas, sobraram: sobraram, dispensadas: dispensadas };
     }
     window.addEventListener('message', function (event) {
       if (event.source !== window) return;
