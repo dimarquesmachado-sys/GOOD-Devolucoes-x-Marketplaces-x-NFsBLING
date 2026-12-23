@@ -187,6 +187,8 @@ const tiktokPonte = require('./lib/tiktok-ponte');              // v4.66
 const tiktokDev = require('./lib/tiktok-devolucoes');           // v4.66
 const erroCodigo = require('./lib/erro-de-codigo');   // b205 - bug meu nao e falha do marketplace
 const confrontar = require('./lib/confrontar-nf');   // b208 - escada de desempate da NF
+const { criarResolvedorNFdaVenda, repararVinculoNF } = require('./lib/nf-venda-vinculo');   // A300 - a nota de venda do card, pela chave
+const resolverNFdaVenda = criarResolvedorNFdaVenda({ buscarNFPelaChave, buscarNFnoBlingPorNumero });
 const vinculoCache = require('./lib/vinculo-nf-cache');   // b204 - vinculo NF ja achado
 const sessaoMeiaNoite = require('./lib/sessao-meia-noite');   // 31/10 - o login acaba na meia-noite (SP)
 const sessoesRevogadasGOOD = require('./lib/sessoes-revogadas').criar();   // b734 (P2-09) - o logout revoga o token assinado
@@ -5906,16 +5908,19 @@ app.post('/api/admin/espreita/lancar-nf', requerAdmin, async (req, res) => {
       // v4.24 - BUSCA O ID DA NF NO BLING. Sem ele o gerador de devolucao
       // trabalha as cegas e a nota sai SEM VINCULO com a venda original (foi
       // o que aconteceu: as devolucoes saíram "Nao vinculado" no Bling).
+      // Codex A300 (23/12/2026): a busca devolve `match`/`candidatas` e aqui se lia `nf`/`data` — a nota achada era
+      // jogada fora (e a série ia no lugar da data). Agora é o resolvedor único (lib/nf-venda-vinculo.js): pela CHAVE.
+      let vinculoNF = null;
       try {
-        const rB = await buscarNFnoBlingPorNumero(nf.numero, nf.serie || '1');
-        const nfB = (rB && rB.ok && (rB.nf || rB.data)) || null;
+        vinculoNF = await resolverNFdaVenda({ chave: nf.chave, numero: nf.numero, serie: nf.serie });
+        const nfB = vinculoNF.estado === 'achada' ? vinculoNF.nf : null;
         if (nfB && nfB.id) {
           nf.id_bling = String(nfB.id);
           nf.link_danfe = nfB.linkDanfe || nfB.link_danfe || null;
           nf.valor = nfB.valorNota || nfB.valor || null;
           nf.data_emissao = nfB.dataEmissao || nfB.data_emissao || null;
         }
-      } catch (e) { /* segue sem o id; o gerador ainda tenta pela chave */ }
+      } catch (e) { vinculoNF = { estado: 'indisponivel', motivo: e.message }; /* segue sem o id; o gerador ainda tenta pela chave */ }
 
       const b = od.buyer || {};
       const itens = od.order_items || [];
@@ -5949,7 +5954,8 @@ app.post('/api/admin/espreita/lancar-nf', requerAdmin, async (req, res) => {
       }]).select().single();
 
       if (error) { falhas.push({ pedido: oid, erro: error.message }); continue; }
-      criados.push({ pedido: oid, id: novo.id, nf: nf.numero, id_bling: nf.id_bling || null, itens: itens.length, qtd: qtdTotal });
+      criados.push(Object.assign({ pedido: oid, id: novo.id, nf: nf.numero, id_bling: nf.id_bling || null, itens: itens.length, qtd: qtdTotal },
+        nf.id_bling ? {} : { vinculo_nf: (vinculoNF && vinculoNF.estado) || 'indisponivel', vinculo_motivo: (vinculoNF && vinculoNF.motivo) || null }));
       await new Promise(r => setTimeout(r, 250));
     } catch (e) { falhas.push({ pedido: String(orderId), erro: e.message }); }
   }
@@ -5966,38 +5972,11 @@ app.post('/api/admin/espreita/lancar-nf', requerAdmin, async (req, res) => {
 // Sao os 14 que ficaram na fila: sem esse id o gerador emitiu a devolucao
 // sem vinculo com a nota de venda.
 app.post('/api/admin/reparar-nf-bling', requerAdmin, async (req, res) => {
+  // Codex A300 (23/12/2026): o corpo foi pra lib/nf-venda-vinculo.js — o mesmo resolvedor da espreita, a gravação
+  // conferida e "não consegui ler" separado de "não está no Bling".
   try {
-    const { data: cards } = await supabase
-      .from('devolucoes')
-      .select('id, nf_numero, nf_serie, nf_chave, nf_id_bling, produto_titulo')
-      .is('nf_id_bling', null)
-      .not('nf_numero', 'is', null)
-      .neq('status', 'concluido')
-      .limit(Number(req.query.n || 10));
-    const corrigidos = [], naoAchados = [];
-    for (const c of (cards || [])) {
-      try {
-        const rB = await buscarNFnoBlingPorNumero(c.nf_numero, c.nf_serie || '1');
-        const nfB = (rB && rB.ok && (rB.nf || rB.data)) || null;
-        if (nfB && nfB.id) {
-          await supabase.from('devolucoes').update({
-            nf_id_bling: String(nfB.id),
-            nf_link_danfe: nfB.linkDanfe || nfB.link_danfe || null,
-          }).eq('id', c.id);
-          corrigidos.push({ card: c.id, nf: c.nf_numero, id_bling: String(nfB.id) });
-        } else {
-          naoAchados.push({ card: c.id, nf: c.nf_numero });
-        }
-      } catch (e) { naoAchados.push({ card: c.id, nf: c.nf_numero, erro: e.message }); }
-      await new Promise(r => setTimeout(r, 350));
-    }
-    return res.json({
-      ok: true,
-      analisados: (cards || []).length,
-      corrigidos: corrigidos.length, detalhe: corrigidos,
-      nao_achados: naoAchados,
-      dica: (cards || []).length >= Number(req.query.n || 10) ? 'ainda pode haver mais - rode de novo' : 'todos os pendentes foram analisados',
-    });
+    const r = await repararVinculoNF({ supabase, tabela: 'devolucoes', resolver: resolverNFdaVenda, limite: req.query.n || 10 });
+    return res.status(r.ok ? 200 : (r.status || 500)).json(r.ok ? r : { ok: false, erro: r.erro });
   } catch (e) { return res.status(500).json({ ok: false, erro: e.message }); }
 });
 
