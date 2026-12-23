@@ -26,16 +26,44 @@ function fmtMoeda(v) {
   });
 }
 
+// Codex A316 (23/12/2026 — "A planilha pode exibir dia diferente do intervalo de Sao Paulo"): o filtro do relatorio e o
+// "hoje" sao o dia de SAO PAULO, mas a tabela e o Excel formatavam no fuso do APARELHO — a triagem de 12/12 as 22h30 de
+// Brasilia aparecia como 13/12 num aparelho em UTC, e a data fiscal sem hora ("2026-12-12", lida como meia-noite UTC)
+// recuava pra 11/12 em Sao Paulo. Agora:
+//   - INSTANTE (tem fuso: "…Z" ou "…-03:00", como o `created_at` do banco) → mostrado no fuso comercial, Sao Paulo;
+//   - DATA CIVIL (sem fuso: "2026-12-12" ou "2026-12-12 10:30:00", como a data da nota no Bling) → o dia e a hora
+//     ESCRITOS, sem conversao de instante.
+// Qualquer aparelho, em qualquer fuso, mostra a mesma data.
+const FUSO_COMERCIAL = 'America/Sao_Paulo';
+const DATA_CIVIL = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?)?$/;
+
+function partesDaData(valor) {
+  if (valor === null || valor === undefined || valor === '') return null;
+  const s = String(valor).trim();
+  const m = DATA_CIVIL.exec(s);
+  if (m) return { dia: m[3] + '/' + m[2] + '/' + m[1], hora: m[4] ? m[4] + ':' + m[5] : '' };
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return null;
+  return {
+    dia: d.toLocaleDateString('pt-BR', { timeZone: FUSO_COMERCIAL, day: '2-digit', month: '2-digit', year: 'numeric' }),
+    hora: d.toLocaleTimeString('pt-BR', { timeZone: FUSO_COMERCIAL, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),   // h23: meia-noite e 00:15, nunca 24:15
+  };
+}
+
 function fmtData(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const p = partesDaData(iso);
+  if (!p) return '—';
+  return p.hora ? p.dia + ' ' + p.hora : p.dia;
 }
 
 function fmtDataCurta(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return d.toLocaleDateString('pt-BR');
+  const p = partesDaData(iso);
+  return p ? p.dia : '—';
+}
+
+function fmtHora(iso) {
+  const p = partesDaData(iso);
+  return p ? p.hora : '';
 }
 
 function escapeHtml(str) {
@@ -530,7 +558,7 @@ function exportarExcel() {
       linhas.push({
         'Devolução': codigoDaDevolucao(d),
         'Data': fmtDataCurta(d.created_at),
-        'Hora': new Date(d.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        'Hora': fmtHora(d.created_at),   // A316: a hora de Sao Paulo, nao a do aparelho
         'Tipo': d.tipo,
         'SKU': it.sku || '',
         'Produto': it.titulo || '',
