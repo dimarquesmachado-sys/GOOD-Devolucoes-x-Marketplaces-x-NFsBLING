@@ -54,6 +54,7 @@ const _PREFIXO = String((cfgEmpresa && cfgEmpresa.PREFIXO_ENV) || PREFIXO_SEM_EM
 'use strict';
 const { SEM_EMPRESA } = require('../../lib/empresas');   // b661 - nunca cair na AMB
 const { criarPrazo, PrazoEstourado } = require('../../lib/prazo-total');   // b743 (V-07): prazo TOTAL do bipe na Shopee
+const indisp = require('../../lib/shopee-indisponivel');   // 23/12 (Codex A267): a consulta que falhou nao e "nao e Shopee"
 const PRAZO_BIPE_MS = Number(process.env.SHOPEE_BIPE_PRAZO_MS) > 0 ? Number(process.env.SHOPEE_BIPE_PRAZO_MS) : 20000;
 
 const URL_PROXY = (process.env.SHOPEE_PROXY_URL || '').replace(/\/+$/, '');
@@ -215,7 +216,7 @@ const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
  */
 // b746 (Codex #608): `vias` limita as consultas — `['tracking']` e o indice pre-aquecido (barato, vai ANTES do
 // refresh); `['pedido']` e o get_order_detail (pode travar: fica DEPOIS do refresh, como na GOOD). Sem `vias`, as duas.
-async function consultarPedidoCancelado(codigo, prazo, vias = ['tracking', 'pedido']) {
+async function consultarPedidoCancelado(codigo, prazo, vias = ['tracking', 'pedido'], anot = null) {
   if (!cfg.ativo) return null;
   const cod = String(codigo || '').trim();
   if (!cod) return null;
@@ -228,11 +229,13 @@ async function consultarPedidoCancelado(codigo, prazo, vias = ['tracking', 'pedi
       const r = prazo ? await prazo.fetch(`${URL_PROXY}/${LOJA}/interno/devolucoes?${qs}`, { headers: { 'x-internal-key': KEY_PROXY } }, 'pedido-cancelado:' + qs.split('=')[0])
                       : await fetch(`${URL_PROXY}/${LOJA}/interno/devolucoes?${qs}`, { headers: { 'x-internal-key': KEY_PROXY } });
       const d = prazo ? await prazo.json(r, 'pedido-cancelado') : await r.json().catch(() => null);
+      // 23/12 (Codex A267): a consulta que o servico recusou (erro, ok:false, corpo ilegivel) fica ANOTADA com a etapa
+      const fD = indisp.falhaDaConsulta(r, d); if (fD && anot) anot.falhou(qs.split('=')[0] === 'tracking' ? 'indice-tracking' : 'pedido-cancelado', fD);
       if (d && d.ok && d.encontrado && d.devolucao) {
         console.log(`[${_TAG}/SHOPEE] insucesso/cancelado achado via ${qs.split('=')[0]}: ${d.devolucao.order_sn}`);
         return d.devolucao;
       }
-    } catch (e) { if (e instanceof PrazoEstourado) throw e; /* tenta a proxima via */ }
+    } catch (e) { if (e instanceof PrazoEstourado) throw e; if (anot) anot.falhou(qs.split('=')[0] === 'tracking' ? 'indice-tracking' : 'pedido-cancelado', (e && e.message) || e); /* tenta a proxima via */ }
   }
   return null;
 }
@@ -273,6 +276,7 @@ async function _acharDevolucao(codigo, prazo) {
 
   let hit = lista.find(casa) || null;
   let usouRefresh = false;
+  const anot = indisp.criarAnotador();   // (A267) as consultas que falharam neste bipe
 
   // b743: token BR... que nao casou na lista pode ser INSUCESSO (nunca esta na lista de returns). Consulta o
   // indice ANTES do refresh de 30-40s — senao o prazo total estoura no refresh e o pacote nunca e achado
@@ -281,7 +285,7 @@ async function _acharDevolucao(codigo, prazo) {
   let jaConsultouTracking = false;
   if (!hit && alvoTok) {
     jaConsultouTracking = true;
-    const cancelado = await consultarPedidoCancelado(codigo, prazo, ['tracking']);
+    const cancelado = await consultarPedidoCancelado(codigo, prazo, ['tracking'], anot);
     if (cancelado) return { hit: cancelado, qtd: (lista || []).length, usouRefresh, viaPedidoCancelado: true };
   }
 
@@ -292,14 +296,14 @@ async function _acharDevolucao(codigo, prazo) {
       lista = await buscarDevolucoesProxy(true, prazo);
       usouRefresh = true;
       hit = lista.find(casa) || null;
-    } catch (e) { if (e instanceof PrazoEstourado) throw e; /* fica com a SHP.cache */ }
+    } catch (e) { if (e instanceof PrazoEstourado) throw e; anot.falhou('refresh', (e && e.message) || e); /* fica com a SHP.cache (A267: anotado) */ }
   }
 
   // b53 - ULTIMA VIA: nao esta na lista de devolucoes SOLICITADAS. Pode ser
   // INSUCESSO DE ENTREGA (Shopee cancela o pedido, nao abre devolucao) —
   // pergunta direto pra Shopee pelo tracking da etiqueta ou pelo order_sn.
   if (!hit) {
-    const cancelado = await consultarPedidoCancelado(codigo, prazo, jaConsultouTracking ? ['pedido'] : ['tracking', 'pedido']);
+    const cancelado = await consultarPedidoCancelado(codigo, prazo, jaConsultouTracking ? ['pedido'] : ['tracking', 'pedido'], anot);
     if (cancelado) return { hit: cancelado, qtd: (lista || []).length, usouRefresh, viaPedidoCancelado: true };
   }
   // b263 - os campos novos da Shopee (validos a partir de 17/08/2026) viajam
@@ -307,7 +311,7 @@ async function _acharDevolucao(codigo, prazo) {
   // e `is_refund_amount_adjusted` (reembolso menor que o maximo). Enquanto a
   // Shopee nao os enviar, ficam `undefined` e o card nao mostra nada — nao
   // inventamos aviso a partir de dado ausente.
-  return { hit, qtd: (lista || []).length, usouRefresh };
+  return anot.aplicar({ hit, qtd: (lista || []).length, usouRefresh }, prazo.decorrido());
 }
 
 /** Classifica a lista pra o painel "a espreita". */
