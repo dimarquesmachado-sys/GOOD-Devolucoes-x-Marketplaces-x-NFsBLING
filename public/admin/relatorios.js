@@ -548,7 +548,7 @@ function exportarExcel() {
         'Funcionário': d.funcionario || '',
         'Tags': (d.tags || []).map(t => t.nome).join(', '),
         'Descrição/Problema': d.problema_descricao || '',
-        'Marketplace': d.marketplace || 'mercadolivre',
+        'Marketplace': d.marketplace || 'nao_identificado',   // A315: sem canal nao e Mercado Livre por presuncao
       });
     }
   }
