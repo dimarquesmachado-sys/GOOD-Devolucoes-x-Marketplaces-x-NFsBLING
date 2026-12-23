@@ -4734,7 +4734,9 @@ app.post('/api/triagem/consertado', requerEstoquista, exigirFotosValidas, async 
   }
   const problema = String(dados.descricao || '').trim();
   const peca = String(dados.peca || '').trim();
-  const doadorId = dados.doador_id ? Number(dados.doador_id) : null;
+  // 23/12/2026 (Codex A320) - o doador e o CARD da GOOD, cujo id e uuid: `Number(uuid)` dava NaN, a retirada era pulada
+  // e o conserto dizia "ok" sem anotar de onde saiu a peca. O id segue como TEXTO, do jeito que a tela mandou.
+  const doadorId = String(dados.doador_id == null ? '' : dados.doador_id).trim() || null;
   if (!problema) return res.status(400).json({ ok: false, erro: 'descreva o que estava com defeito' });
 
   const skuGravar = await skuAtualGOOD(dados.produto_sku);   // b512: de-para (rota sem checagem de duplicata)
