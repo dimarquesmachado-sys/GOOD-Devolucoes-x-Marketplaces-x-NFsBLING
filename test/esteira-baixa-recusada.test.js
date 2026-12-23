@@ -92,6 +92,13 @@ const pedir = (porta, metodo, caminho) => new Promise((res, rej) => {
     ok(/1 card\(s\) com a NF pronta NÃO foram concluídos/.test(r.resumo.m) && motivo.test(r.resumo.m) && !/automaticamente ✅/.test(r.resumo.m) && r.resumo.t === 'err',
       '⚠️ A299: ' + nome + ' NAO e conclusao — ' + r.resumo.m.slice(0, 200));
   }
+  // ═══ 3b. 409 = a fila do card mudou sob outro admin: NAO repete (a repeticao concluiria sem reconsiderar secao/deposito) ═══
+  {
+    const r = await rodar({ cards: [{ id: 8, nfnum: 800, gerar: 'emitida' }],
+      concluir: (id, vez) => (vez === 1 ? { status: 409, corpo: { ok: false, erro: 'o card mudou enquanto eu concluia' } } : SIM) });
+    ok(r.vezes['8'] === 1 && /NÃO foram concluídos/.test(r.resumo.m) && r.resumo.t === 'err',
+      '⚠️ Codex #714: 409 fica pendente pra revisao manual, sem segundo PUT (PUTs: ' + r.vezes['8'] + ')');
+  }
   // ═══ 4. a baixa falha na hora e passa na repeticao: concluido, sem aviso ═══
   {
     const r = await rodar({ cards: [{ id: 3, nfnum: 300, gerar: 'ja_existe' }], concluir: (id, vez) => (vez === 1 ? 'rede' : SIM) });

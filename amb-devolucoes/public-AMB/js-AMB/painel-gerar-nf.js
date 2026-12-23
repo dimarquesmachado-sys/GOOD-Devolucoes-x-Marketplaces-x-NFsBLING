@@ -224,13 +224,13 @@
           let d = null;
           try { d = await r.json(); } catch (e) { d = null; }
           if (r.ok && d && d.ok === true) return { ok: true };
-          return { ok: false, erro: String((d && d.erro) || ('HTTP ' + r.status)) };
+          return { ok: false, conflito: r.status === 409, erro: String((d && d.erro) || ('HTTP ' + r.status)) };
         } catch (e) { return { ok: false, erro: String(e.message || e) }; }
       }
       async function concluirQuieto(id, nf) {
         const b = await baixarCard(id);
         if (b.ok) { concluidas++; return true; }
-        baixasPendentes.push({ id, nf: nf || id, erro: b.erro });
+        baixasPendentes.push({ id, nf: nf || id, erro: b.erro, conflito: b.conflito });
         console.warn('[Esteira] a baixa do card foi recusada (NF pronta, card ABERTO):', id, b.erro);
         return false;
       }
@@ -305,6 +305,8 @@
       // A299: repete SÓ a baixa que ficou pendente (a NF não é gerada de novo). O que continuar recusado fica na fila.
       const semBaixa = [];
       for (const p of baixasPendentes) {
+        // 409 = outro admin mexeu na fila do card: a decisão (seção/depósito) precisa ser reconsiderada à mão — não repete.
+        if (p.conflito) { semBaixa.push({ id: p.id, nf: p.nf, erro: p.erro }); continue; }
         const b = await baixarCard(p.id);
         if (b.ok) concluidas++;
         else semBaixa.push({ id: p.id, nf: p.nf, erro: b.erro });
