@@ -2,8 +2,8 @@
 // b728 — V-01 do ROTEIRO-LIQUIDACAO-2026-11 (auditoria do Codex, 15/11): O POSTGREST CORTA EM max-rows SEM AVISAR.
 //
 // lib/ler-tudo.js le pagina a pagina (range) ate a pagina vir curta. Aqui: (1) a peca sozinha — paginas, parada,
-// erro na 2a pagina, teto; (2) o relatorio financeiro REAL (lib/rotas-relatorios.js) com um Supabase simulado que
-// corta em max-rows como o de verdade: com teto 2 e 5 devolucoes, sem paginar o relatorio somava 2.
+// erro na 2a pagina, teto; (2) o relatorio financeiro REAL (lib/rotas-relatorios.js) com pagina de 2 e 5 devolucoes:
+// sem paginar o relatorio somava 2. (23/12, A314: o relatorio agora pagina pelo cursor — ver a parte 2.)
 // Roda com: node test/ler-tudo-paginado.test.js
 const { lerTudo } = require('../lib/ler-tudo');
 const registrarRotasRelatorios = require('../lib/rotas-relatorios');
@@ -56,18 +56,23 @@ function duble(linhas, { maxRows = 1000, falharNaPagina = null } = {}) {
   // ── o relatorio real com max-rows = 2 ──
   {
     const linhas = Array.from({ length: 5 }, (_, i) => ({ id: i + 1, created_at: '2026-11-1' + i + 'T10:00:00Z', tipo: 'aprovado', status: 'aprovado', marketplace: 'ml', produto_sku: 'S', produto_qtd: 1, produto_valor_unit: 10, devolucao_tags: [] }));
-    const roda = async (tamanhoDaPagina) => {
-      const d = duble(linhas, { maxRows: 2 });
+    // 23/12 (Codex A314): o relatorio deixou de andar por POSICAO (range) e passou a andar pelo CURSOR (data + id) —
+    // lib/ler-tudo.js › lerTudoPorCursor. O banco de teste abaixo filtra, ordena e limita de verdade; a prova da insercao
+    // no meio da leitura esta em test/relatorio-pagina-por-cursor.test.js.
+    const { createClient } = require('@supabase/supabase-js');
+    const { subirPostgrest } = require('./_postgrest-falso');
+    const pg = await subirPostgrest({ tabelas: { devolucoes_girassol: linhas } });
+    try {
+      const sb = createClient(pg.url, 'chave-de-teste', { auth: { persistSession: false } });
       const handlers = {}; const pega = (m) => (r, _mw, h) => { handlers[m + ' ' + r] = h; };
       registrarRotasRelatorios({ get: pega('GET'), post: pega('POST'), put: pega('PUT'), delete: pega('DELETE'), patch: pega('PATCH') },
-        { supabase: d.sb, requerAdmin: (rq, rs, n) => n(), tabelas: { devolucoes: 'devolucoes_girassol', tags: 'tags_girassol', devolucaoTags: 'devolucao_tags_girassol' }, buscarProdutos: null, colunaData: 'created_at', tamanhoDaPagina });
+        { supabase: sb, requerAdmin: (rq, rs, n) => n(), tabelas: { devolucoes: 'devolucoes_girassol', tags: 'tags_girassol', devolucaoTags: 'devolucao_tags_girassol' }, buscarProdutos: null, colunaData: 'created_at', tamanhoDaPagina: 2 });
       let corpo = null; const res = { status() { return this; }, json(c) { corpo = c; return this; } };
       await handlers['GET /api/admin/relatorios/devolucoes']({ query: {}, params: {}, body: {} }, res);
-      return { corpo, chamadas: d.chamadas };
-    };
-    const r = await roda(2);
-    ok(r.corpo && r.corpo.ok && r.corpo.cards.total === 5 && r.corpo.cards.valorTotal === 50, '⚠️ relatorio com max-rows 2 e 5 devolucoes: conta 5 e soma R$50 (sem paginar: 2 / R$20). Veio: ' + (r.corpo && r.corpo.cards.total) + ' / ' + (r.corpo && r.corpo.cards.valorTotal));
-    ok(r.chamadas.length === 3 && r.chamadas.every((f) => Array.isArray(f)), '  3 paginas com range');
+      const leituras = pg.pedidos.filter((p) => p.metodo === 'GET' && p.tabela === 'devolucoes_girassol');
+      ok(corpo && corpo.ok && corpo.cards.total === 5 && corpo.cards.valorTotal === 50, '⚠️ relatorio com pagina de 2 e 5 devolucoes: conta 5 e soma R$50 (sem paginar: 2 / R$20). Veio: ' + (corpo && corpo.cards && corpo.cards.total) + ' / ' + (corpo && corpo.cards && corpo.cards.valorTotal));
+      ok(leituras.length === 4 && leituras.every((p) => /limit=2/.test(p.query)) && leituras.slice(1).every((p) => /or=/.test(decodeURIComponent(p.query))), '  4 leituras de 2 (2+2+1 e a vazia), da 2a em diante pelo cursor (' + leituras.length + ')');
+    } finally { await pg.parar(); }
   }
 
   console.log('');

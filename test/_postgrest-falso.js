@@ -48,7 +48,9 @@ function filtro(col, expr) {
   if (e.startsWith('not.')) { neg = true; e = e.slice(4); }
   const ponto = e.indexOf('.');
   const op = ponto >= 0 ? e.slice(0, ponto) : e;
-  const val = ponto >= 0 ? e.slice(ponto + 1) : '';
+  let val = ponto >= 0 ? e.slice(ponto + 1) : '';
+  // o PostgREST aceita o valor entre aspas duplas (e o que lib/fila-inteira.js › depoisDe manda: created_at.lt."2026-…")
+  if (/^".*"$/.test(val)) val = val.slice(1, -1).replace(/\\(["\\])/g, '$1');
   let f;
   switch (op) {
     case 'eq': f = (l) => String(l[col]) === val && l[col] != null; break;
@@ -103,6 +105,9 @@ function projetar(linha, select) {
   for (const c of dividirTopo(select)) {
     const nome = c.trim().split(':').pop().split('(')[0];
     if (nome === '*') return Object.assign({}, linha);
+    // `apelido:coluna` (sem embutido nem ->): o PostgREST devolve a coluna com o NOME do apelido
+    const ap = /^\s*([a-z_0-9]+):([a-z_0-9]+)\s*$/i.exec(c);
+    if (ap) { if (ap[2] in linha) fora[ap[1]] = linha[ap[2]]; continue; }
     if (nome in linha) fora[nome] = linha[nome];
   }
   return fora;
