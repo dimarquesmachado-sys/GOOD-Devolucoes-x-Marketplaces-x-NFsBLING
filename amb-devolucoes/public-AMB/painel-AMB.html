@@ -479,6 +479,7 @@
       document.getElementById('secoes').style.display = 'none';
 
       try {
+        if (typeof carregarEstadoFullAuto === 'function') carregarEstadoFullAuto();   // A318: a ultima volta da busca automatica do Full (dica do botao 🔗)
         const r = await fetch((window.APP_BASE || '') + '/api/admin/devolucoes', { credentials: 'same-origin' });
         if (r.status === 401) {
           // v3.93 - NAO redireciona (isso causava o painel PISCAR em loop quando
@@ -2363,8 +2364,8 @@
 
     // v3.26 - INTELIGÊNCIA FULL
     // Acha no Bling a NF de entrada série 2 que o ML emitiu e vincula ao card
-    // b168 - `silencioso` = chamada do VIGIA automatico: sem alert
-    // bloqueante (so toast) e com retorno {ok, status} pro vigia decidir
+    // `silencioso` = sem a janela de diagnostico (so toast), com retorno {ok, status}. Era a chamada do vigia do
+    // navegador (b168), que saiu no A318; nenhum caminho automatico do painel chama esta funcao.
     async function fullVincular(id, btn, silencioso) {
       const t = btn ? btn.textContent : '';
       if (btn) { btn.disabled = true; btn.textContent = '🔗 Procurando...'; }
@@ -2405,39 +2406,32 @@
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // b168 - VIGIA DO FULL (a volta SEGURA do automatico da b145).
-    // O que deu errado na b145: disparava pra ate 5 cards a cada
-    // carregada, estourava o limite do Bling e TRAVAVA a triagem do
-    // galpao. Regras de seguranca agora, combinadas com o Diego:
-    //  - UM card por ciclo (literalmente "clica" 1 botao 🔗 da tela)
-    //  - so com esta aba EM FOCO (document.hasFocus)
-    //  - ciclo a cada 90s, comecando 60s apos abrir o painel
-    //  - QUALQUER erro (429, rede, nao-achou com status de limite)
-    //    DESLIGA o vigia ate o proximo F5 - nunca insiste
+    // Codex A318 (23/12/2026) - O VIGIA DO FULL SAIU DO NAVEGADOR.
+    // O vigia (b168) "clicava" um botao 🔗 a cada 90s com a aba em foco. Ele procurava o id com
+    // um DIGITO logo depois do parentese — mas as tres filas escrevem o id ENTRE ASPAS,
+    // entao a busca nunca casava: zero consultas, pra id numerico (AMB/Girassol) ou uuid (GOOD).
+    // Quem procura sozinho e o SERVIDOR (b496, rotas-admin-AMB.js › _varrerFullSemNF): uma fila so por
+    // empresa, 3 cards por volta a cada 5 min, com espera depois de nao achar. Religar o vigia aqui
+    // somaria uma busca por ABA aberta em cima da cota do Bling. O painel so MOSTRA a ultima volta do
+    // servidor (na dica do botao 🔗); o botao manual continua igual.
     // ═══════════════════════════════════════════════════════════════
-    (function vigiaFull() {
-      var PAROU = false;
-      var RODANDO = false;
-      async function ciclo() {
-        if (PAROU || RODANDO) return;
-        if (!document.hasFocus()) return;
-        var botao = document.querySelector('button[onclick*="fullVincular"]');
-        if (!botao) return;                      // nada pendente na tela
-        var m = String(botao.getAttribute('onclick') || '').match(/fullVincular\((\d+)/);
-        if (!m) return;
-        RODANDO = true;
-        try {
-          var r = await fullVincular(Number(m[1]), botao, true);
-          if (!r || !r.ok) {
-            PAROU = true;
-            console.warn('[VIGIA-FULL] parou nesta sessao (erro/limite). F5 religa.');
-            toast('Busca automática do Full pausada (limite/erro). O botão 🔗 manual continua.', 'erro');
-          }
-        } finally { RODANDO = false; }
-      }
-      setInterval(ciclo, 90000);
-      setTimeout(ciclo, 60000);
-    })();
+    window._fullAuto = null;
+    function carregarEstadoFullAuto() {
+      fetch((window.APP_BASE || '') + '/api/admin/full-auto/estado', { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { window._fullAuto = (d && d.ok) ? d : null; })
+        .catch(function () { window._fullAuto = null; });   // enfeite: sem o estado, a dica so nao diz a ultima volta
+    }
+    function textoFullAuto() {
+      var e = window._fullAuto;
+      if (!e) return '';
+      if (!e.ativo) return ' — a busca automática está DESLIGADA neste servidor';
+      if (!e.ultima_volta_em) return ' — o sistema também procura sozinho a cada ' + e.a_cada_min + ' min (ainda não rodou desde que o servidor subiu)';
+      var quando = new Date(e.ultima_volta_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+      return ' — o sistema também procura sozinho a cada ' + e.a_cada_min + ' min; última volta ' + quando
+        + (e.erro ? ' (não conseguiu ler a fila: tenta de novo na próxima)' : ': ' + e.tentados + ' procurada(s), ' + e.ligados + ' ligada(s)');
+    }
+    carregarEstadoFullAuto();
 
     // Lança o estoque de entrada da devolução vinculada (API oficial),
     // no depósito escolhido no seletor da seção Aprovadas (padrão: Geral)
@@ -2485,7 +2479,7 @@
     }
     function tituloAcharFull(d) {
       var mkt = nomeMarketplaceFull(d);
-      return 'Procura no Bling a NF de ENTRADA série ' + escapeHtml(serieFull(d)) + ' desta devolução (emissor: ' + (mkt === 'marketplace' ? 'o próprio marketplace' : mkt) + ') e vincula ao card';
+      return 'Procura no Bling a NF de ENTRADA série ' + escapeHtml(serieFull(d)) + ' desta devolução (emissor: ' + (mkt === 'marketplace' ? 'o próprio marketplace' : mkt) + ') e vincula ao card' + escapeHtml(textoFullAuto());   // A318: e a ultima volta do servidor
     }
     /* b810 (V-25) - QUEM EMITE a NF de devolucao do Full depende do canal.
        Dono, 27/11 (AMB, venda do Full da SHOPEE, serie 5): "so sei que nao consegui gerar a NF. Ou achar a que ja foi

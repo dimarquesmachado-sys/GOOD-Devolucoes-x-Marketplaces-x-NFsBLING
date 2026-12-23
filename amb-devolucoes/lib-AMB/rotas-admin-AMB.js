@@ -2433,6 +2433,16 @@ app.delete('/api/admin/devolucao/:id', requerAdmin, async (req, res) => {
      3a vez) — o 503 "busca incompleta" volta a tentar na proxima volta. */
   const _fullTentativas = new Map();   // id -> { prox: ts, falhas }
   let _fullVarrendo = false;
+  /* Codex A318 (23/12/2026): o vigia do navegador nunca rodou (procurava o id sem as aspas que as filas escrevem). O
+     agendamento fica SO aqui — uma fila por empresa, qualquer que seja o numero de abas abertas — e o painel mostra a
+     ultima volta por esta rota (so numeros e a hora: nenhum dado de pedido, nenhum segredo). */
+  const FULL_AUTO_ATIVO = process.env.FULL_ACHAR_AUTO !== 'off';
+  const FULL_AUTO_A_CADA_MIN = 5;
+  const _fullEstado = { ultima_volta_em: null, voltas: 0, elegiveis: null, tentados: 0, ligados: 0, erro: null };
+  const _fullFechaVolta = (v) => { Object.assign(_fullEstado, { elegiveis: null, tentados: 0, ligados: 0, erro: null }, v, { ultima_volta_em: new Date().toISOString(), voltas: _fullEstado.voltas + 1 }); };
+  app.get('/api/admin/full-auto/estado', requerAdmin, (req, res) => {
+    res.json(Object.assign({ ok: true, ativo: FULL_AUTO_ATIVO, a_cada_min: FULL_AUTO_A_CADA_MIN, por_volta: 3, rodando: _fullVarrendo }, _fullEstado));
+  });
   function _handlerAchar() {
     const pilha = (app && (app.stack || (app._router && app._router.stack))) || [];
     const camada = pilha.find((l) => l.route && l.route.path === '/api/admin/full-vincular/:id' && l.route.methods && l.route.methods.post);
@@ -2441,6 +2451,7 @@ app.delete('/api/admin/devolucao/:id', requerAdmin, async (req, res) => {
   async function _varrerFullSemNF() {
     if (_fullVarrendo || !supabase) return;
     _fullVarrendo = true;
+    let volta = null;   // A318: o que esta volta fez (so fecha o estado quando ela chegou a olhar a fila)
     try {
       const handler = _handlerAchar();
       if (!handler) return;
@@ -2457,7 +2468,7 @@ app.delete('/api/admin/devolucao/:id', requerAdmin, async (req, res) => {
       const lido = await lerFilaInteira((cursor) => depoisDe(supabase.from(TAB).select('*')
         .is('nf_devolucao_id_bling', null).or('status.is.null,status.neq.concluido')
         .gte(COL_CRIADO, desde).order(COL_CRIADO, { ascending: false }).order('id', { ascending: false }), cursor, COL_CRIADO), { campoData: COL_CRIADO });
-      if (!lido.ok) { console.warn('[FULL-AUTO] nao li a lista dos cards sem NF (' + lido.erro + ') — tento na proxima volta'); return; }
+      if (!lido.ok) { volta = { erro: 'nao li a fila' }; console.warn('[FULL-AUTO] nao li a lista dos cards sem NF (' + lido.erro + ') — tento na proxima volta'); return; }
       const data = lido.registros;
       const serie = (d) => { const s = String(d.nf_serie || '').trim().replace(/^0+/, ''); if (s) return s; const ch = String(d.nf_chave || '').replace(/\D/g, ''); return ch.length === 44 ? ch.substr(22, 3).replace(/^0+/, '') : ''; };
       const RESULTADOS = ['aprovado', 'problema', 'divergente'];
@@ -2470,8 +2481,10 @@ app.delete('/api/admin/devolucao/:id', requerAdmin, async (req, res) => {
          (corrigirMarketplaceExibido): o card que nao mostra o Achar e o card que a varredura pula. */
       const doFullDaShopee = (d) => String((corrigirMarketplaceExibido(d) || {}).marketplace || '').toLowerCase() === 'shopee';   // igual ao nomeMarketplaceFull do painel
       const agora = Date.now();
-      const fila = data.filter((d) => { const s = serie(d); return s && s !== '1' && aberto(d) && !doFullDaShopee(d); })
+      const elegiveis = data.filter((d) => { const s = serie(d); return s && s !== '1' && aberto(d) && !doFullDaShopee(d); });
+      const fila = elegiveis
         .filter((d) => { const t = _fullTentativas.get(String(d.id)); return !t || (!t.desistiu && t.prox <= agora); }).slice(0, 3);
+      volta = { elegiveis: elegiveis.length, tentados: 0, ligados: 0 };
       for (const d of fila) {
         if (drenagem.estaDrenando()) { console.log('[FULL-AUTO] drenando - paro entre pedidos'); break; }   // b730 (P2-06)
         const out = await new Promise((resolve) => {
@@ -2480,7 +2493,8 @@ app.delete('/api/admin/devolucao/:id', requerAdmin, async (req, res) => {
           Promise.resolve(handler({ params: { id: String(d.id) }, body: {}, _fundo: true }, res)).catch((e) => resolve({ status: 500, corpo: { ok: false, erro: String(e && e.message || e) } }));
         });
         const id = String(d.id);
-        if (out.corpo && out.corpo.ok) { _fullTentativas.delete(id); console.log('[FULL-AUTO] ' + id + ': devolucao ligada sozinha (NF ' + (out.corpo.nf_devolucao_numero || '?') + ')'); }
+        volta.tentados++;
+        if (out.corpo && out.corpo.ok) { volta.ligados++; _fullTentativas.delete(id); console.log('[FULL-AUTO] ' + id + ': devolucao ligada sozinha (NF ' + (out.corpo.nf_devolucao_numero || '?') + ')'); }
         else {
           /* pergunta do dono (02/10): "se nao acha, fica retestando infinito?" — NAO: cada falha
              (inclusive busca incompleta) afasta a proxima tentativa (5 min, 30 min, 6 h) e depois de
@@ -2493,13 +2507,13 @@ app.delete('/api/admin/devolucao/:id', requerAdmin, async (req, res) => {
         }
         await sleep(2000);
       }
-    } catch (e) { console.warn('[FULL-AUTO] varredura falhou:', e.message || e); }
-    finally { _fullVarrendo = false; }
+    } catch (e) { volta = Object.assign(volta || {}, { erro: 'a volta falhou' }); console.warn('[FULL-AUTO] varredura falhou:', e.message || e); }
+    finally { if (volta) _fullFechaVolta(volta); _fullVarrendo = false; }
   }
   deps.varrerFullSemNF = _varrerFullSemNF;   // teste (e quem quiser disparar na mao)
-  if (process.env.FULL_ACHAR_AUTO !== 'off' && !process.env.NODE_TEST_SEM_TIMERS) {
+  if (FULL_AUTO_ATIVO && !process.env.NODE_TEST_SEM_TIMERS) {
     // b730 (P2-06): registrados na drenagem (param no SIGTERM); eram setTimeout/setInterval soltos
-    const t0 = drenagem.daquiA(() => { _varrerFullSemNF(); const t1 = drenagem.intervalo(_varrerFullSemNF, 5 * 60 * 1000); if (t1.unref) t1.unref(); }, 3 * 60 * 1000);
+    const t0 = drenagem.daquiA(() => { _varrerFullSemNF(); const t1 = drenagem.intervalo(_varrerFullSemNF, FULL_AUTO_A_CADA_MIN * 60 * 1000); if (t1.unref) t1.unref(); }, 3 * 60 * 1000);
     if (t0.unref) t0.unref();
   }
 };
