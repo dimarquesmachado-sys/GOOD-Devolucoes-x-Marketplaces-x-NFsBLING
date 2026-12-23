@@ -7884,6 +7884,13 @@ app.post('/api/admin/sem-retorno/registrar', requerAdmin, async (req, res) => {
         tipo: 'aprovado',           // entra na fila normal de "aguardando NF"
         status: 'pendente',
         order_id: pedido,
+        // 22/12/2026 (auditoria do Codex A321: "O registro de estorno sem retorno da GOOD omite um campo obrigatorio"):
+        // na tabela da GOOD o `shipment_id` e OBRIGATORIO (o mesmo que o defeito de estoque manual ja tinha batido — b294,
+        // acima: "null value in column shipment_id violates not-null constraint") e este insert nao mandava: o banco
+        // recusava e o registro voltava 500. O estorno sem retorno NAO TEM rastreio fisico — ninguem bipou caixa nenhuma.
+        // Vai um identificador SINTETICO e explicito, da SOLICITACAO (o caso; sem ele, o pedido): nao e rastreio de
+        // transportadora nenhuma, nao casa com caixa que chega, e diz na cara o que e. Sem mexer no banco.
+        shipment_id: marcadores.rastreioSintetico(chaveCaso || pedido),
         produto_titulo: d.produto || null,
         produto_sku: d.sku || null,
         produto_qtd: d.qtd || null,

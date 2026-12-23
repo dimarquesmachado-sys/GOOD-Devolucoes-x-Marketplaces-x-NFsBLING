@@ -945,6 +945,9 @@
     function rotuloShipment(v) {
       const s = String(v || '').trim();
       if (!s) return '';
+      // (A321) o card de estorno sem retorno da GOOD leva um identificador sintetico (a tabela exige o campo): nao houve
+      // caixa — mostrar isso como "Shipment" seria informacao errada na tela
+      if (s.indexOf('SEM-RETORNO-') === 0) return '';
       const so = s.replace(/\D/g, '');
       if (so.length === 44) {
         return ' · <strong>Chave NF-e:</strong> <code>' + escapeHtml(so) + '</code>';
