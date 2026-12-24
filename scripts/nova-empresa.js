@@ -8,16 +8,16 @@
  *
  * Uma auditoria perguntou se "amanhã dá para plugar um CNPJ novo só
  * preenchendo credenciais". A resposta é NÃO: a lista de empresas é código.
- * Para entrar, um CNPJ precisa de ficha em `lib/empresas.js`, entrada no
- * `contrato-empresas.json`, tabelas no Supabase e as envs.
+ * Para entrar, um CNPJ precisa de UMA declaração no `contrato-empresas.json`
+ * (24/12/2026, Codex A322: a ficha do Devoluções sai dela — ver
+ * `lib/empresa-declarada.js`), das tabelas no Supabase e das envs.
  *
- * Isso é uma ESCOLHA, não esquecimento: ficha em código passa pelos testes de
- * paridade e pela revisão. Mas escrever tudo à mão convida ao erro que já nos
- * custou caro — prefixo divergindo entre o contrato e o registro, e ninguém
- * vendo até o dia de ligar.
+ * A declaração continua entrando por PR, e isso é uma ESCOLHA: passa pelos
+ * testes de paridade e pela revisão. Mas escrever tudo à mão convida ao erro
+ * que já nos custou caro — prefixo divergindo, e ninguém vendo até o dia de ligar.
  *
- * 📌 Então o script gera as TRÊS peças a partir de 3 respostas, todas no
- * mesmo formato das empresas que já rodam. Você revisa, cola e abre o PR.
+ * 📌 Então o script gera a declaração e as listas (SQL, envs, canais) a partir
+ * de 3 respostas. Você revisa, cola e abre o PR.
  *
  * COMO USAR
  *
@@ -38,6 +38,11 @@
 const fs = require('fs');
 const path = require('path');
 const { ENVS_OBRIGATORIAS } = require('../lib/empresas.js');
+const { problemasDaDeclaracao } = require('../lib/empresa-declarada.js');
+
+function empresasDoContrato() {
+  return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contrato-empresas.json'), 'utf8')).empresas;
+}
 
 const VALIDA_CHAVE = /^[a-z][a-z0-9]{2,14}$/;
 
@@ -111,62 +116,6 @@ function gerar(chave, nome, sufixoDados) {
   if (erros.length) return { ok: false, erros };
 
   const PREF = chave.toUpperCase() + '_';
-  // ⚠️ (Codex, P2) — nome com aspa ou quebra de linha quebraria a sintaxe se
-  // fosse interpolado dentro de aspas simples (`nome: 'D'Ávila'`). Serializado
-  // como literal JS, qualquer nome cola sem erro.
-  const nomeLiteral = JSON.stringify(nome);
-
-  const ficha = `    ${chave}: {
-      chave: '${chave}',
-      // ⚠️ o valor da coluna \`empresa\` no banco e o sufixo das tabelas.
-      chaveDados: '${suf}',
-      nome: ${nomeLiteral},
-      prefixoEnv: '${PREF}',
-      prefixoFiscal: '${PREF}',
-      prefixoRota: '/${chave}',
-      tabelas: {
-        devolucoes: 'devolucoes_${suf}',
-        espreitaNotas: 'espreita_notas_${suf}',
-        recados: 'recados_${suf}',
-        pecasRetiradas: 'pecas_retiradas_${suf}',
-        skuDepara: 'sku_depara_${suf}',
-        tags: 'tags_${suf}',
-        devolucaoTags: 'devolucao_tags_${suf}',
-      },
-      // O provisionador cria o schema da fabrica (AMB/Girassol).
-      // O servidor comum exige este modelo explicito, sem herdar o da GOOD.
-      defeitos: {
-        colunaData: 'criado_em',
-        ativos: 'tipo.eq.defeito_estoque,status.eq.problema',
-        exclusao: 'tipo',
-        tipoRestauradoPadrao: 'defeito_estoque',
-        statusDecisaoFallback: null,
-      },
-      fiscal: {
-        // ⚠️ TODOS sem padrão: esta empresa declara os SEUS nas envs
-        // \`${PREF}*\`, ou não tem. Inventar um id aqui emitiria NF com número
-        // errado — e número errado é pior que número ausente.
-        idEmpresaControl:      () => fis(EMPRESAS.${chave}, 'ID_EMPRESA_CONTROL', ''),
-        depositoGeral:         () => fis(EMPRESAS.${chave}, 'DEPOSITO_GERAL', ''),
-        naturezaDevolucao:     () => fis(EMPRESAS.${chave}, 'ID_NATUREZA_DEVOLUCAO_ENTRADA', ''),
-        naturezasDevolucaoIds: () => fis(EMPRESAS.${chave}, 'NATUREZAS_DEVOLUCAO_IDS', ''),
-        nfEntradaTipo:         () => fis(EMPRESAS.${chave}, 'NF_ENTRADA_TIPO', '0'),
-      },
-      // ⚠️ AS CORES DA EMPRESA (topo, botoes, cards). Sem \`tema\`, a triagem e o painel saem com as cores da AMB.
-      // Troque pelos tons da marca (mesmo formato da Girassol: texto sobre a marca com contraste de leitura).
-      tema: {
-        marca: '#2f6fb3', marcaClaro: '#5a92cc', sobreMarca: '#ffffff', marcaTexto: '#1f4f82', marcaTexto2: '#2f6fb3',
-        escuro: '#14243a', fundo: '#f4f8fc', borda: '#d6e3f1', texto: '#14243a', apagado: '#6b7c90', themeColor: '#14243a',
-      },
-      // ⚠️ LOGO E ICONE (triagem, aba do navegador, atalho do celular). Suba os arquivos em
-      // amb-devolucoes/public-AMB/marcas/${chave}/ — sem eles a tela mostra o logo da AMB.
-      marca: {
-        logo: 'marcas/${chave}/icone-192.png',
-        icone: 'marcas/${chave}/icone-192.png',
-        iconeToque: 'marcas/${chave}/apple-touch-icon.png',
-      },
-    },`;
-
   // ⚠️ (Codex, P1) — o teste de contrato (`test/contrato-empresas.test.js`)
   // itera `e.aliases` e `e.dono_hoje` de TODA empresa do arquivo, e confere
   // `sufixo_tabelas` (nao `chave_dados`). Uma ficha sem esses campos derrubava
@@ -207,7 +156,24 @@ function gerar(chave, nome, sufixoDados) {
     // cadastrar um CNPJ parava as tres empresas. Com o `false` do Mover, ele sobe sem ela (e diz no log); ligar la e o
     // passo do embarque de la (docs/embarque-empresa-nova.md do Mover), depois do canal.
     ativa_em: { devolucoes: false, 'mover-pedidos': false },
+    // 24/12/2026 (auditoria do Codex, A322) — A FICHA DO DEVOLUCOES SAI DAQUI. Antes o gerador escrevia tambem um bloco
+    // de codigo pra colar em lib/empresas.js, com os mesmos dados; a copia dele da regra dos defeitos ficou velha.
+    // Cores: um ponto de partida (troque pelos tons da marca). Logo: suba os arquivos em public-AMB/marcas/<chave>/.
+    ficha_devolucoes: {
+      tema: {
+        marca: '#2f6fb3', marcaClaro: '#5a92cc', sobreMarca: '#ffffff', marcaTexto: '#1f4f82', marcaTexto2: '#2f6fb3',
+        escuro: '#14243a', fundo: '#f4f8fc', borda: '#d6e3f1', texto: '#14243a', apagado: '#6b7c90', themeColor: '#14243a',
+      },
+      marca: {
+        logo: `marcas/${chave}/icone-192.png`,
+        icone: `marcas/${chave}/icone-192.png`,
+        iconeToque: `marcas/${chave}/apple-touch-icon.png`,
+      },
+    },
   };
+  // a mesma conferencia do boot: o que o servidor recusaria nao sai do gerador
+  const recusa = problemasDaDeclaracao(chave, { ...empresasDoContrato(), [chave]: contratoEmpresa });
+  if (recusa.length) return { ok: false, erros: recusa };
   const contrato = JSON.stringify({ [chave]: contratoEmpresa }, null, 2);
 
   // ⚠️ (Codex, P2) — a lista vinha duplicada aqui e em `lib/empresas.js`
@@ -233,7 +199,7 @@ function gerar(chave, nome, sufixoDados) {
         + 'O servidor nunca usa a conta de e-mail de outra empresa.' },
   ];
 
-  return { ok: true, chave, nome, suf, PREF, ficha, contrato, envs, canais };
+  return { ok: true, chave, nome, suf, PREF, contrato, envs, canais };
 }
 
 module.exports = { gerar, VALIDA_CHAVE };
@@ -253,15 +219,13 @@ if (require.main === module) {
   }
 
   console.log('');
-  console.log('════ 1. a ficha — cole em `lib/empresas.js`, dentro de EMPRESAS ════');
-  console.log('');
-  console.log(r.ficha);
-  console.log('');
-  console.log('════ 2. o contrato — acrescente em `contrato-empresas.json` ════');
+  console.log('════ 1. a empresa — acrescente em `contrato-empresas.json`, dentro de `empresas` ════');
   console.log('');
   console.log(r.contrato);
   console.log('');
-  console.log('════ 3. as tabelas no Supabase ════');
+  console.log('   É a ÚNICA colagem: a ficha do Devoluções sai daí (`lib/empresa-declarada.js`), conferida.');
+  console.log('');
+  console.log('════ 2. as tabelas no Supabase ════');
   console.log('');
   console.log('   ⚠️ A rotina instalada no seu banco pode ser ANTIGA (de 5 ou de 7 tabelas).');
   console.log('   Cole `sql/provisionar-empresa.sql` no SQL Editor ANTES de provisionar —');
@@ -269,10 +233,10 @@ if (require.main === module) {
   console.log('');
   console.log(`   select provisionar_empresa('_${r.suf}');`);
   console.log('');
-  console.log('════ 3b. logo e cores ════');
+  console.log('════ 3. logo e cores ════');
   console.log('');
   console.log('   Suba o logo/icone da empresa em amb-devolucoes/public-AMB/marcas/' + chave + '/');
-  console.log('   (icone-192.png 192x192 e apple-touch-icon.png 180x180) e ajuste as cores do `tema` na ficha.');
+  console.log('   (icone-192.png 192x192 e apple-touch-icon.png 180x180) e ajuste as cores em `ficha_devolucoes.tema`.');
   console.log('   Sem isso a triagem e o painel saem com o logo e as cores da AMB.');
   console.log('');
   console.log('════ 4. as envs no Render ════');
@@ -314,7 +278,7 @@ if (require.main === module) {
   console.log('   - a ficha chega lá DESLIGADA (`ativa_em["mover-pedidos"]: false`): o Mover sobe sem ela. Ligar lá é virar');
   console.log(`     pra true DEPOIS de \`${r.PREF}ME_LOJA_IDS\` (o canal do ML no Bling dela) — sem o canal, a montagem recusa;`);
   console.log(`   - o painel do checkout dela (\`${r.chave}-checkout-offline\`, ou o nome que tiver — declare em`);
-  console.log('     `pastaCheckout` na ficha): o código de barras do "produto errado" pergunta lá;');
+  console.log('     `ficha_devolucoes.pasta_checkout`): o código de barras do "produto errado" pergunta lá;');
   console.log('   - a loja no TikTok (`TIKTOK_LOJAS` + `/tiktok/painel` de lá), se a empresa vender no TikTok;');
   console.log('   - a extensão (Toolbox): uma entrada em `toolbox-extensao/tb-empresas.js`.');
   console.log('');

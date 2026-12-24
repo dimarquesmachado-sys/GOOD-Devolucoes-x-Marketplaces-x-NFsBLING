@@ -82,7 +82,7 @@ por acaso se chamam igual.
 | `bling` (cliente) | ⏸ duas cópias — `lib/bling.js` (655 linhas, só o cliente agora) × `bling-AMB.js`; próxima fatia: a GOOD vira adaptador sobre a fábrica, como o ML (b702) |
 
 **Para um CNPJ novo nada disso trava:** ele entra pela fábrica (`amb-devolucoes/`), a mesma da Girassol e da AMB —
-`node scripts/nova-empresa.js <chave> "<Nome>"` gera a ficha (agora já com `tema`, `marca` e modelo de `defeitos`), o contrato e a lista de
+`node scripts/nova-empresa.js <chave> "<Nome>"` gera a declaração do contrato (a ficha sai dela desde 24/12, com `tema`, `marca` e a mesma regra de `defeitos`) e a lista de
 envs; `conferirEmpresa('<chave>')` diz o que falta (e, desde 14/10, **avisa** se a empresa vai sair com as cores ou o
 logo da AMB).
 

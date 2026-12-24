@@ -65,7 +65,7 @@ ok(gira && contraste(AMBAR, gira.tema.marcaClaro) < 1.5, '  (a medida do defeito
 console.log('\n── 3. o tema padrao do gerador de empresa (scripts/nova-empresa.js)');
 {
   const g = require('../scripts/nova-empresa').gerar('temanovo', 'Empresa do Tema Novo');
-  const cor = (k) => (String(g.ficha || '').match(new RegExp('\\b' + k + ": '(#[0-9a-fA-F]{3,6})'")) || [])[1];
+  const cor = (k) => JSON.parse(g.contrato).temanovo.ficha_devolucoes.tema[k];   // 24/12: a ficha sai do contrato
   const t = { marca: cor('marca'), marcaClaro: cor('marcaClaro'), sobreMarca: cor('sobreMarca') };
   ok(g.ok && t.marca && t.marcaClaro && t.sobreMarca, '  a ficha gerada traz marca, marcaClaro e sobreMarca (' + JSON.stringify(t) + ')');
   const d = destaqueSobreMarca(t.sobreMarca, [t.marca, t.marcaClaro]);

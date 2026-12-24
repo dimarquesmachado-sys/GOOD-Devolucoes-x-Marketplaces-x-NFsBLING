@@ -22,7 +22,7 @@ for (const [id, e] of Object.entries(contrato.empresas)) {
 ok(['amb', 'gimpo', 'gira'].every((a) => apelidos.includes(a)), '  (o contrato tem os apelidos do caso: amb, gimpo, gira)');
 for (const a of apelidos) {
   const r = gerar(a, 'Teste da auditoria', 'suf' + a.replace(/[^a-z0-9]/g, '').slice(0, 6));
-  ok(r && r.ok === false && /JA EXISTE/.test((r.erros || []).join(' ')) && !r.ficha && !r.contrato,
+  ok(r && r.ok === false && /JA EXISTE/.test((r.erros || []).join(' ')) && !r.contrato,
     '⚠️ o apelido "' + a + '" de outra empresa e RECUSADO antes de gerar ficha, contrato ou SQL');
 }
 ok(gerar('AMB', 'Teste', 'sufamb2').ok === false, '  e em maiusculas tambem nao passa');

@@ -2,7 +2,7 @@
 // b800 — V-17 (dono, 22/11: "se ligar CNPJ hoje vai rodar na hora 100%? é só eu te passar o CNPJ?"):
 // O ENSAIO DE UM CNPJ NOVO, DE PONTA A PONTA, COM AS PECAS DE VERDADE.
 //
-//   gerador (scripts/nova-empresa.js) → ficha + contrato colados numa COPIA do repo (test/_empresa-nova.js)
+//   gerador (scripts/nova-empresa.js) → a entrada do contrato colada numa COPIA do repo (test/_empresa-nova.js)
 //   → provisionar_empresa('_<sufixo>') num PostgreSQL 16 com o schema de producao → PostgREST de verdade
 //   → server.js DA COPIA (as 3 de hoje + a nova) → tela, login, triagem e recado, pela rota da empresa nova.
 //
@@ -50,7 +50,7 @@ const semOutraEmpresa = (texto, onde) => { const a = achados(texto); return ok(a
   try {
     copia = copiaComEmpresaNova({ chave: NOVA.chave, nome: NOVA.nome });
     ok(copia.sufixo === '_serrana' && copia.prefixo === 'SERRANA_' && copia.envs.includes('SERRANA_SESSION_SECRET'),
-      '  o gerador entregou ficha, contrato e a lista de envs (' + copia.envs.length + ') da empresa nova');
+      '  o gerador entregou o contrato e a lista de envs (' + copia.envs.length + ') da empresa nova');
 
     // ── o passo do dono no SQL Editor: colar a funcao e provisionar
     pg = await subirPostgres();

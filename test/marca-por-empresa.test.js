@@ -26,8 +26,7 @@ ok(criarMarca(null).icone === 'icone-AMB.png', '  ficha sem marca nenhuma: cai n
 {
   const { gerar } = require('../scripts/nova-empresa.js');
   const g = gerar('serrana', 'Comercial Serrana');
-  const daFicha = (k) => (g.ficha.match(new RegExp(k + ": '([^']+)'")) || [])[1];
-  const marcaGerada = { logo: daFicha('logo'), icone: daFicha('icone'), iconeToque: daFicha('iconeToque') };
+  const marcaGerada = JSON.parse(g.contrato).serrana.ficha_devolucoes.marca;
   ok(g.ok && marcaGerada.logo === 'marcas/serrana/icone-192.png' && marcaGerada.iconeToque === 'marcas/serrana/apple-touch-icon.png', '  a ficha gerada aponta pros arquivos da marca da empresa nova');
   const noDisco = (arq) => fs.existsSync(path.join(PUB, arq));
   const nova = criarMarca({ marca: marcaGerada }, undefined, { existe: noDisco });
