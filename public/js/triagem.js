@@ -899,25 +899,47 @@ function abrirModalDivergente() {
   window._fluxoDivergente = false;
   window.fotosUploadadas = [];
 
-  // Pega item esperado da NF (1o item)
+  // Codex A319 (23/12/2026 — "A divergencia de uma nota com varios produtos aponta sempre para a primeira linha
+  // esperada"): a nota vende A e B, o cliente recebeu C no lugar de B. O "esperado" era SEMPRE o 1o item da nota (A): a
+  // descricao dizia "NF tinha SKU A" e o preco gravado era o de A, que o relatorio atribuia a C.
+  // Agora, com MAIS DE UM produto na nota, o estoquista ESCOLHE qual veio trocado (ou diz que nao sabe) — nada e
+  // marcado sozinho. O preco gravado e o da linha escolhida (a base de valor da venda); sem escolha confiavel, o valor
+  // fica DESCONHECIDO (nulo), nunca o do primeiro item. Nota de um produto so: como sempre.
   const nf = ultimaBusca.nf || {};
-  const itemBling = (Array.isArray(nf.itens) && nf.itens.length > 0) ? nf.itens[0] : null;
+  const linhasDaNota = (Array.isArray(nf.itens) ? nf.itens : []).filter((i) => i && typeof i === 'object');
   const itemML = ultimaBusca.order?.order_items?.[0];
+  divergenteEstado.linhasDaNota = linhasDaNota;
 
-  divergenteEstado.produtoEsperado = {
-    sku: itemBling?.sku || itemML?.item?.seller_sku || '?',
-    titulo: itemBling?.titulo || itemML?.item?.title || '?',
-    ean: itemBling?.ean || '?',
-  };
+  if (linhasDaNota.length > 1) {
+    divergenteEstado.produtoEsperado = null;   // tem que escolher
+    document.getElementById('divergenteEsperadoInfo').innerHTML =
+      '<div style="font-size:12px; font-weight:700; color:#e65100; margin-bottom:4px;">A nota tem ' + linhasDaNota.length + ' produtos. Qual deles veio trocado?</div>'
+      + linhasDaNota.map((it, i) => `
+        <label style="display:flex; gap:6px; align-items:flex-start; padding:4px 0; font-size:12px; cursor:pointer;">
+          <input type="radio" name="divergenteLinha" value="${i}" onchange="escolherEsperadoDivergente(${i})" style="margin-top:2px;">
+          <span><strong>${escapeHtml(it.sku || '?')}</strong> · ${escapeHtml(it.titulo || '?')}${it.quantidade ? ' (' + escapeHtml(String(it.quantidade)) + ' un)' : ''}</span>
+        </label>`).join('')
+      + `<label style="display:flex; gap:6px; align-items:flex-start; padding:4px 0; font-size:12px; cursor:pointer; color:#666;">
+          <input type="radio" name="divergenteLinha" value="-1" onchange="escolherEsperadoDivergente(-1)" style="margin-top:2px;">
+          <span>Não sei dizer qual</span>
+        </label>`;
+  } else {
+    const itemBling = linhasDaNota.length === 1 ? linhasDaNota[0] : null;
+    divergenteEstado.produtoEsperado = {
+      sku: itemBling?.sku || itemML?.item?.seller_sku || '?',
+      titulo: itemBling?.titulo || itemML?.item?.title || '?',
+      ean: itemBling?.ean || '?',
+    };
 
-  // Mostra info do esperado no modal
-  document.getElementById('divergenteEsperadoInfo').innerHTML = `
-    <strong>${escapeHtml(divergenteEstado.produtoEsperado.titulo)}</strong><br>
-    <span style="font-size:11px; color:#666;">
-      SKU <strong>${escapeHtml(divergenteEstado.produtoEsperado.sku)}</strong>
-      ${divergenteEstado.produtoEsperado.ean !== '?' ? ` · EAN <strong>${escapeHtml(divergenteEstado.produtoEsperado.ean)}</strong>` : ''}
-    </span>
-  `;
+    // Mostra info do esperado no modal
+    document.getElementById('divergenteEsperadoInfo').innerHTML = `
+      <strong>${escapeHtml(divergenteEstado.produtoEsperado.titulo)}</strong><br>
+      <span style="font-size:11px; color:#666;">
+        SKU <strong>${escapeHtml(divergenteEstado.produtoEsperado.sku)}</strong>
+        ${divergenteEstado.produtoEsperado.ean !== '?' ? ` · EAN <strong>${escapeHtml(divergenteEstado.produtoEsperado.ean)}</strong>` : ''}
+      </span>
+    `;
+  }
 
   // Reseta campos
   document.getElementById('divergenteEAN').value = '';
@@ -933,11 +955,26 @@ function abrirModalDivergente() {
   setTimeout(() => document.getElementById('divergenteEAN').focus(), 200);
 }
 
+// A319: nota com mais de um produto — o estoquista diz qual linha veio trocada (i) ou que nao sabe (-1).
+// `valorDaVenda` e o preco unitario DAQUELA linha da nota; `linhaEscolhida` diz que a escolha foi feita aqui.
+function escolherEsperadoDivergente(i) {
+  const linhas = Array.isArray(divergenteEstado.linhasDaNota) ? divergenteEstado.linhasDaNota : [];
+  const it = (Number.isInteger(i) && i >= 0) ? linhas[i] : null;
+  divergenteEstado.produtoEsperado = it
+    ? { sku: it.sku || '?', titulo: it.titulo || '?', ean: it.ean || '?', linhaEscolhida: true,
+      valorDaVenda: (it.valor !== null && it.valor !== undefined && it.valor !== '' && Number.isFinite(Number(it.valor))) ? Number(it.valor) : null }
+    : { sku: '?', titulo: 'não identificado na triagem', ean: '?', linhaEscolhida: true, valorDaVenda: null };
+}
+
 // Busca produto no Bling pelo EAN ou SKU bipado
 async function buscarProdutoDivergente() {
   const codigo = document.getElementById('divergenteEAN').value.trim();
   if (!codigo) {
     toast('Bipa o EAN ou digite o SKU', 'err');
+    return;
+  }
+  if (!divergenteEstado.produtoEsperado) {   // A319: nota com varios produtos — primeiro diz qual veio trocado
+    toast('Marque primeiro qual produto da nota veio trocado (ou "Não sei dizer qual")', 'err');
     return;
   }
 
@@ -1135,6 +1172,9 @@ async function encerrarDivergente() {
 
     // Sobrescreve com dados do produto correto (que voltou)
     payload.produto_sku_esperado = divergenteEstado.produtoEsperado.sku;
+    // A319: nota com varios produtos — o preco e o da linha que o estoquista apontou (a base de valor da venda); "nao sei"
+    // ou linha sem preco = valor DESCONHECIDO (nulo), nunca o do 1o item da nota. Nota de um produto so: fica o do payload.
+    if (divergenteEstado.produtoEsperado.linhaEscolhida) payload.produto_valor_unit = divergenteEstado.produtoEsperado.valorDaVenda;
     payload.produto_correto_sku = divergenteEstado.produtoCorreto.sku;
     payload.produto_correto_titulo = divergenteEstado.produtoCorreto.titulo;
     payload.produto_qtd = divergenteEstado.qtd;
