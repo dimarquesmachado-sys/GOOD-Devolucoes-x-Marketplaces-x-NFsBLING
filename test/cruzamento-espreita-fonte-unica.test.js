@@ -27,34 +27,12 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
 
 const RAIZ = path.join(__dirname, '..');
 const SRV = fs.readFileSync(path.join(RAIZ, 'server.js'), 'utf8');
+const { montarCruzamentoEspreita } = require('../lib/espreita-cruzamento');
 
 // ── 1) a logica em si: NF repetida entre listas conta UMA vez ───────
 {
-  // copia fiel de `montarCruzamentoEspreita` — server.js nao exporta
-  // (o require ja sobe o app e escuta a porta), entao valido o
-  // ALGORITMO aqui e confirmo por regex que o server.js usa o mesmo.
-  function montarCruzamentoEspreita(cache) {
-    const c = cache || {};
-    const bruto = []
-      .concat((Array.isArray(c.entregues_recentes) ? c.entregues_recentes : [])
-        .map((e) => ({ ...e, _estado: 'entregue' })))
-      .concat((Array.isArray(c.nunca_bipadas) ? c.nunca_bipadas : [])
-        .map((e) => ({ ...e, _estado: 'entregue' })))
-      .concat((Array.isArray(c.em_transito) ? c.em_transito : [])
-        .map((e) => ({ ...e, _estado: 'em_transito' })))
-      .filter((e) => !e.baixado);
-    const chaveNF = (nf, serie) => String(nf || '').replace(/^0+/, '')
-      + '/' + (String(serie || '').replace(/^0+/, '') || '1');
-    const porNF = new Map();
-    for (const e of bruto) {
-      const n = String(e.nf || '').replace(/^0+/, '');
-      if (!n) continue;
-      const k = chaveNF(n, e.nf_serie || e.serie);
-      if (!porNF.has(k) || e._estado === 'entregue') porNF.set(k, e);
-    }
-    return { porNF, chaveNF };
-  }
-
+  // Codex A349 (24/12): aqui morava uma COPIA da funcao, e o teste ficava verde com o servidor quebrado (ignorar as NFs em
+  // transito no server.js passava). Agora e a funcao de producao, a mesma que o server.js importa.
   // a NF 076687 aparece em `nunca_bipadas` E em `em_transito` (dado sujo
   // real: o cache pode ter a mesma devolucao em dois estados). A CONTAGEM
   // UNICA do cruzamento tem que ser 2 (076687 + 133832), nao 3.
@@ -79,17 +57,28 @@ const SRV = fs.readFileSync(path.join(RAIZ, 'server.js'), 'utf8');
      'quem casa via `nunca_bipadas` tambem (idem)');
 }
 
+// ── 3) o resto do contrato, na funcao de producao ───────────────────
+{
+  const nfs = (cache) => Array.from(montarCruzamentoEspreita(cache).porNF.keys()).sort().join(',');
+  ok(nfs({ entregues_recentes: [{ nf: '1' }], nunca_bipadas: [{ nf: '2' }], em_transito: [{ nf: '3' }] }) === '1/1,2/1,3/1', '⚠️ A349: as TRES listas entram — a NF que so esta em transito tambem');
+  ok(montarCruzamentoEspreita({ entregues_recentes: [{ nf: '1' }] }).porNF.get('1/1')._estado === 'entregue', '  a entregue recente sai como entregue');
+  ok(nfs({ entregues_recentes: [{ nf: '1', baixado: true }], nunca_bipadas: [{ nf: '2', baixado: true }], em_transito: [{ nf: '3', baixado: true }, { nf: '4' }] }) === '4/1', '  baixado fica de fora, em qualquer das tres');
+  ok(nfs({ em_transito: [{ nf: '0055', nf_serie: '003' }, { nf: '55', serie: '1' }, { nf: '', nf_serie: '1' }, {}] }) === '55/1,55/3', '  a chave e numero+serie sem zeros (a mesma NF em series diferentes sao duas); sem NF nao entra');
+  ok(montarCruzamentoEspreita({ entregues_recentes: [{ nf: '7' }], em_transito: [{ nf: '7' }] }).porNF.get('7/1')._estado === 'entregue', '  em transito nunca passa por cima da entregue');
+  ok(montarCruzamentoEspreita({ entregues_recentes: [{ nf: '8', dias: 1 }], nunca_bipadas: [{ nf: '8', dias: 6 }] }).porNF.get('8/1').dias === 6, '  nas duas listas de entregues vale a da nunca bipada (a do alerta)');
+  const { chaveNF } = montarCruzamentoEspreita({});
+  ok(chaveNF('0076', null) === '76/1' && chaveNF('76', '02') === '76/2', '  chaveNF: sem serie assume 1, e tira os zeros dos dois');
+  ok([null, undefined, {}, { em_transito: null, nunca_bipadas: 'x' }].every((c) => montarCruzamentoEspreita(c).porNF.size === 0), '  cache ausente ou torto = Map vazio, sem estourar');
+  const original = { nf: '9' };
+  montarCruzamentoEspreita({ em_transito: [original] });
+  ok(!('_estado' in original), '  o cache original nao e alterado (o _estado vai numa copia)');
+}
+
 // ── server.js: uma SO funcao, usada nos 3 lugares ────────────────────
 {
-  ok(/function montarCruzamentoEspreita\(cache\)/.test(SRV),
-     'existe uma funcao unica pro cruzamento da espreita');
-
-  const iFn = SRV.indexOf('function montarCruzamentoEspreita');
-  const iFimFn = SRV.indexOf('\napp.get(\'/health\'', iFn);
-  const corpo = SRV.slice(iFn, iFimFn);
-  ok(/c\.entregues_recentes/.test(corpo) && /c\.nunca_bipadas/.test(corpo) && /c\.em_transito/.test(corpo),
-     '  le as 3 listas certas do cache');
-  ok(/\.filter\(\(e\) => !e\.baixado\)/.test(corpo), '  filtra baixado');
+  ok(/const \{ montarCruzamentoEspreita \} = require\('\.\/lib\/espreita-cruzamento'\);/.test(SRV) && !/function montarCruzamentoEspreita/.test(SRV),
+     'o server.js importa a funcao do lib/ e nao tem outra dele');
+  ok((SRV.match(/montarCruzamentoEspreita\(/g) || []).length === 3, '  e a chama nos 3 lugares (o /health, a casa-nf e a busca por nome)');
 
   // /health: a contagem usa o Map deduplicado, nao concat+filter cru
   const iHealth = SRV.indexOf("app.get('/health'");

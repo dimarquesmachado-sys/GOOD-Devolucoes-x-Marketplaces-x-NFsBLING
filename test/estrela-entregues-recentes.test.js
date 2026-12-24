@@ -64,11 +64,12 @@ const codigo = srv.split('\n').filter((l) => !l.trim().startsWith('//')).join('\
 // `montarCruzamentoEspreita` (fonte unica, compartilhada com /health e
 // /api/espreita/casa-nf/:nf). O ancoradouro do teste mudou, a garantia nao.
 {
-  const i = codigo.indexOf('function montarCruzamentoEspreita');
-  const bloco = codigo.slice(i, i + 900);
-  ok(/c\.entregues_recentes/.test(bloco),
+  // Codex A349 (24/12): a funcao mora em lib/espreita-cruzamento.js; aqui ela e EXECUTADA, nao lida como texto.
+  const { montarCruzamentoEspreita } = require('../lib/espreita-cruzamento');
+  const { porNF } = montarCruzamentoEspreita({ entregues_recentes: [{ nf: '501' }, { nf: '502', baixado: true }] });
+  ok(porNF.has('501/1') && porNF.get('501/1')._estado === 'entregue',
      'o cruzamento da busca por nome inclui as entregues recentes');
-  ok(/\.filter\(\(e\) => !e\.baixado\)/.test(bloco),
+  ok(!porNF.has('502/1'),
      '  ⚠️ e o filtro `!baixado` continua — o que ja foi bipado sai');
   ok(/const \{ porNF, chaveNF \} = montarCruzamentoEspreita\(ESP_CACHE\)/.test(codigo),
      '  e a busca por nome consome essa mesma funcao, nao uma copia');
