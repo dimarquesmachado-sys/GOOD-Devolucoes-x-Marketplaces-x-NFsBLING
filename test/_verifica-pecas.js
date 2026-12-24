@@ -85,10 +85,33 @@ function scriptsDaPagina(html) {
   }
   return achados;
 }
+/* os arquivos do disco que o `src` pode ser: relativo à pasta da página (ou à raiz do site, se começa com /), com as
+   mesmas exceções de quem serve — a AMB entrega js-AMB/<x>.js também a partir de public/js, e /admin/ vem de public/admin */
+function arquivosDoSrc(src, pagina) {
+  const caminho = src.split(/[?#]/)[0];
+  const amb = pagina.startsWith('amb-devolucoes/public-AMB/');
+  const raizSite = amb ? 'amb-devolucoes/public-AMB' : 'public';
+  const pastaPagina = path.posix.dirname(pagina);
+  const alvo = caminho.startsWith('/') ? path.posix.normalize(raizSite + caminho) : path.posix.normalize(pastaPagina + '/' + caminho);
+  const candidatos = [alvo];
+  if (!amb) {   // a GOOD entrega da pasta da fabrica (server.js, arquivoDaUrlGood)
+    const url = alvo.slice('public'.length);
+    if (url === '/js/defeitos-ficha.js' || url === '/js-AMB/base-amb.js' || /^\/js-AMB\/painel-[a-z0-9-]+\.js$/.test(url)) {
+      candidatos.push('amb-devolucoes/public-AMB/js-AMB/' + path.posix.basename(url));
+    }
+  } else {
+    const url = alvo.slice(raizSite.length);
+    let m = /^\/js-AMB\/([^/]+)$/.exec(url);
+    if (m) candidatos.push('public/js/' + m[1]);
+    m = /^\/admin\/([^/]+)$/.exec(url);
+    if (m) candidatos.push('public/admin/' + m[1]);
+  }
+  return candidatos;
+}
 /* os erros da página: script que não compila, atributo ou tipo que este verificador não conhece, src nosso que não existe */
 function errosDaPagina(html, pagina, jsServidos) {
   const erros = [];
-  const nomes = new Set(jsServidos.map((j) => path.posix.basename(j)));
+  const servidos = new Set(jsServidos);
   for (const s of scriptsDaPagina(html)) {
     const onde = pagina + ':' + s.linha + ' ';
     if (s.semFim) { erros.push(onde + '<script> sem </script>'); continue; }
@@ -97,8 +120,7 @@ function errosDaPagina(html, pagina, jsServidos) {
     if (s.atributos.src !== undefined) {
       const src = s.atributos.src.trim();
       if (/^(https?:)?\/\//i.test(src)) continue;                                   // de fora: nao e arquivo nosso
-      const nome = path.posix.basename(src.split(/[?#]/)[0]);
-      if (!nome || !nomes.has(nome)) erros.push(onde + 'pede ' + (src || '(src vazio)') + ', que nao existe nas pastas servidas');
+      if (!src.split(/[?#]/)[0] || !arquivosDoSrc(src, pagina.replace(/ \(com os modulos\)$/, '')).some((c) => servidos.has(c))) erros.push(onde + 'pede ' + (src || '(src vazio)') + ', que nao existe nas pastas servidas');
       continue;
     }
     const tipo = (s.atributos.type || '').trim().toLowerCase();
@@ -164,7 +186,7 @@ function rodarTeste(arquivo, { cwd, prazoMs, avisar, avisarACadaMs = 60000 } = {
     const t0 = Date.now();
     const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'verifica-')));
     fs.chmodSync(tmp, 0o755);   // o Postgres de teste roda como outro usuario quando somos root
-    const filho = spawn(process.execPath, [arquivo], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp }) });
+    const filho = spawn(process.execPath, [arquivo], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { POSTGREST_CACHE_DIR: process.env.POSTGREST_CACHE_DIR || os.tmpdir(), TMPDIR: tmp, TMP: tmp, TEMP: tmp }) });
     if (filho.pid) _atual = { pid: filho.pid, tmp, nome: path.basename(arquivo) };
     const saiu = { stdout: '', stderr: '' };
     for (const k of ['stdout', 'stderr']) { filho[k].setEncoding('utf8'); filho[k].on('data', (b) => { saiu[k] = (saiu[k] + b).slice(-400000); }); }

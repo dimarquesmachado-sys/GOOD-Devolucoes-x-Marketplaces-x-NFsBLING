@@ -42,6 +42,9 @@ const ate = async (f, ms = 5000) => { const t = Date.now(); while (Date.now() - 
   ok(/nao conhece: onload/.test(erros('<script onload="x()">var a;</script>')[0]), 'atributo desconhecido nao passa calado');
   ok(erros('<script src="js/app.js?v=auto"></script><script src="https://cdn.x/y.js" integrity="k" crossorigin></script><script src="//cdn.x/y.js"></script>').length === 0, 'src nosso que existe e o de fora passam');
   ok(/pede js\/sumiu\.js/.test(erros('<script src="js/sumiu.js?v=auto"></script>')[0]), 'src nosso que nao existe e dito');
+  ok(P.errosDaPagina('<script src="/nonexistent/relatorios.js"></script>', 'public/admin/relatorios.html', ['public/admin/relatorios.js']).length === 1, 'src com pasta errada nao passa so porque o nome existe em outra');
+  ok(P.errosDaPagina('<script src="relatorios.js"></script>', 'public/admin/relatorios.html', ['public/admin/relatorios.js']).length === 0, 'src relativo a pagina resolve');
+  ok(P.errosDaPagina('<script src="js-AMB/app.js"></script>', 'amb-devolucoes/public-AMB/t-AMB.html', ['public/js/app.js']).length === 0, 'js-AMB compartilhado vem de public/js');
   ok(erros('<script src=""></script>').length === 1, 'src vazio tambem');
   ok(erros('<!-- <script>function (</script> --><script>var a;</script>').length === 0, 'o comentado nao conta');
   ok(erros('<!-- x --><script>function (</script>').length === 1, 'e o que vem depois do comentario conta');
