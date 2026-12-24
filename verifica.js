@@ -69,12 +69,12 @@ console.log('2. scripts dentro dos HTML');
 {
   const { paginas, faltando } = P.paginasDoRepo(RAIZ);
   passo('as telas que tem que existir', () => { if (faltando.length) throw new Error('sumiu: ' + faltando.join(', ')); });
-  const servidos = JS.filter((j) => j.includes('public'));
+  const comp = P.compartilhados(RAIZ);
   for (const h of paginas) {
     passo(h.replace('amb-devolucoes/', ''), () => {
       const cru = fs.readFileSync(path.join(RAIZ, h)).toString('utf8');      // o arquivo como o navegador recebe
       const inteiro = fs.readFileSync(path.join(RAIZ, h), 'utf8');            // o painel com os modulos embutidos
-      const erros = [...new Set([...P.errosDaPagina(cru, h, servidos), ...(inteiro === cru ? [] : P.errosDaPagina(inteiro, h + ' (com os modulos)', servidos))])];
+      const erros = [...new Set([...P.errosDaPagina(cru, h, { raiz: RAIZ, comp }), ...(inteiro === cru ? [] : P.errosDaPagina(inteiro, h, { raiz: RAIZ, comp, rotulo: h + ' (com os modulos)' }))])];
       if (erros.length) throw new Error(erros.join('\n'));
     });
   }

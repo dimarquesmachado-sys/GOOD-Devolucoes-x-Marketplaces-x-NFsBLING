@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 require('./_fonte-painel');   // quem le o painel em utf8 recebe os modulos embutidos (test/painel-fonte-unica.test.js)
+require('./_fonte-fabrica');  // idem pra app-AMB.js (test/fabrica-fonte-unica.test.js)
 const { spawn, spawnSync } = require('child_process');
 
 // ── os arquivos ─────────────────────────────────────────────
@@ -85,25 +86,49 @@ function scriptsDaPagina(html) {
   }
   return achados;
 }
+/* os scripts da GOOD que a fabrica serve em /js-AMB/ (a lista mora no app-AMB.js) */
+function compartilhados(raiz) {
+  const src = fs.readFileSync(path.join(raiz, 'amb-devolucoes', 'app-AMB.js'), 'utf8');
+  const m = /const JS_COMPARTILHADOS = \[([\s\S]*?)\n\];/.exec(src);
+  if (!m) throw new Error('nao achei a lista JS_COMPARTILHADOS no app-AMB.js');
+  return [...m[1].replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g)].map((x) => x[1]);
+}
+/* qual arquivo o servidor entrega pro `src` daquela pagina, ou null — os mesmos enderecos de arquivoDaUrlGood
+   (server.js) e arquivoDaUrlFabrica (app-AMB.js); rota nova la entra aqui, senao a tela dela fica vermelha */
+function arquivoServido(raiz, pagina, src, comp) {
+  const AMB = 'amb-devolucoes/public-AMB';
+  const daFabrica = pagina.startsWith(AMB + '/');
+  const u = decodeURIComponent(new URL(src, 'http://pagina.local' + pagina.slice((daFabrica ? AMB : 'public').length)).pathname);
+  const existe = (rel) => (fs.existsSync(path.join(raiz, rel)) && fs.statSync(path.join(raiz, rel)).isFile() ? rel : null);
+  const m = /^\/js-AMB\/([^/]+)$/.exec(u);
+  if (!daFabrica) {
+    if (existe('public' + u)) return 'public' + u;
+    if (u === '/js/defeitos-ficha.js' || u === '/js-AMB/base-amb.js' || (m && /^painel-[a-z0-9-]+\.js$/.test(m[1]))) return existe(AMB + '/js-AMB/' + path.posix.basename(u));
+    return null;
+  }
+  if (m && (m[1] === 'lancar-defeito.js' || comp.includes(m[1])) && existe('public/js/' + m[1])) return 'public/js/' + m[1];
+  if (u === '/admin/relatorios.js') return existe('public/admin/relatorios.js');
+  return existe(AMB + u);
+}
 /* os erros da página: script que não compila, atributo ou tipo que este verificador não conhece, src nosso que não existe */
-function errosDaPagina(html, pagina, jsServidos) {
+function errosDaPagina(html, pagina, { raiz, comp, rotulo = pagina }) {
   const erros = [];
-  const nomes = new Set(jsServidos.map((j) => path.posix.basename(j)));
   for (const s of scriptsDaPagina(html)) {
-    const onde = pagina + ':' + s.linha + ' ';
+    const onde = rotulo + ':' + s.linha + ' ';
     if (s.semFim) { erros.push(onde + '<script> sem </script>'); continue; }
     const estranho = Object.keys(s.atributos).filter((a) => !ATRIBUTOS.has(a) && !a.startsWith('data-'));
     if (estranho.length) erros.push(onde + 'atributo de <script> que o verificador nao conhece: ' + estranho.join(', '));
     if (s.atributos.src !== undefined) {
       const src = s.atributos.src.trim();
       if (/^(https?:)?\/\//i.test(src)) continue;                                   // de fora: nao e arquivo nosso
-      const nome = path.posix.basename(src.split(/[?#]/)[0]);
-      if (!nome || !nomes.has(nome)) erros.push(onde + 'pede ' + (src || '(src vazio)') + ', que nao existe nas pastas servidas');
+      let arq = null;
+      try { arq = src && arquivoServido(raiz, pagina, src, comp); } catch (e) { /* endereco impossivel: nao ha arquivo */ }
+      if (!arq) erros.push(onde + 'pede ' + (src || '(src vazio)') + ', e nenhum arquivo responde nesse endereco');
       continue;
     }
     const tipo = (s.atributos.type || '').trim().toLowerCase();
     try {
-      if (CLASSICO.has(tipo)) new vm.Script(s.corpo, { filename: pagina, lineOffset: s.linha - 1 });
+      if (CLASSICO.has(tipo)) new vm.Script(s.corpo, { filename: rotulo, lineOffset: s.linha - 1 });
       else if (tipo === 'application/json' || tipo === 'application/ld+json') JSON.parse(s.corpo);
       else if (tipo === 'module') {
         const r = spawnSync(process.execPath, ['--check', '--input-type=module', '-'], { input: s.corpo, encoding: 'utf8' });
@@ -111,7 +136,7 @@ function errosDaPagina(html, pagina, jsServidos) {
       } else erros.push(onde + 'tipo de <script> que o verificador nao conhece: ' + tipo);
     } catch (e) {
       const l = /^[^\n]*:(\d+)\n/.exec(String(e.stack || ''));
-      erros.push(pagina + ':' + (l ? l[1] : s.linha) + ' ' + e.name + ': ' + e.message);
+      erros.push(rotulo + ':' + (l ? l[1] : s.linha) + ' ' + e.name + ': ' + e.message);
     }
   }
   return erros;
@@ -164,7 +189,7 @@ function rodarTeste(arquivo, { cwd, prazoMs, avisar, avisarACadaMs = 60000 } = {
     const t0 = Date.now();
     const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'verifica-')));
     fs.chmodSync(tmp, 0o755);   // o Postgres de teste roda como outro usuario quando somos root
-    const filho = spawn(process.execPath, [arquivo], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp }) });
+    const filho = spawn(process.execPath, [arquivo], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp, VERIFICA_TMP_COMUM: process.env.VERIFICA_TMP_COMUM || os.tmpdir() }) });
     if (filho.pid) _atual = { pid: filho.pid, tmp, nome: path.basename(arquivo) };
     const saiu = { stdout: '', stderr: '' };
     for (const k of ['stdout', 'stderr']) { filho[k].setEncoding('utf8'); filho[k].on('data', (b) => { saiu[k] = (saiu[k] + b).slice(-400000); }); }
@@ -190,6 +215,6 @@ function rodarTeste(arquivo, { cwd, prazoMs, avisar, avisarACadaMs = 60000 } = {
 }
 
 module.exports = {
-  OBRIGATORIAS, PRAZOS, jsDoRepo, paginasDoRepo, erroDeSintaxe, scriptsDaPagina, errosDaPagina,
+  OBRIGATORIAS, PRAZOS, jsDoRepo, paginasDoRepo, erroDeSintaxe, scriptsDaPagina, errosDaPagina, arquivoServido, compartilhados,
   classeDoTeste, causaDaFalha, rodarTeste, encerrarAtual,
 };

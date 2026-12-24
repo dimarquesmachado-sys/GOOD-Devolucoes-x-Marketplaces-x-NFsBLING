@@ -4,6 +4,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+require('./_fonte-fabrica');
 const P = require('./_verifica-pecas');
 
 let falhas = 0;
@@ -30,7 +31,8 @@ const ate = async (f, ms = 5000) => { const t = Date.now(); while (Date.now() - 
   ok(/^public\/admin\/novo\.js\n/.test(e1) && /novo\.js:1/.test(e1) && /SyntaxError/.test(e1), 'o avulso do admin quebrado diz o caminho, a linha e o erro');
 
   console.log('=== A351: qualquer forma de <script> ===');
-  const erros = (h) => P.errosDaPagina(h, 'public/t.html', ['public/js/app.js']);
+  grava('public/js/app.js', ''); grava('public/js/so-good.js', '');
+  const erros = (h, pagina = 'public/t.html') => P.errosDaPagina(h, pagina, { raiz: base, comp: ['app.js'] });
   for (const abre of ['<script>', '<script defer>', '<SCRIPT TYPE="text/javascript">', "<script data-x='a>b' id=z>", '<script\n async>']) {
     ok(erros(abre + 'var a=1;</script>').length === 0, JSON.stringify(abre) + ' bom passa');
     ok(erros(abre + 'function (</script>').length === 1, '  e quebrado e pego');
@@ -43,10 +45,22 @@ const ate = async (f, ms = 5000) => { const t = Date.now(); while (Date.now() - 
   ok(erros('<script src="js/app.js?v=auto"></script><script src="https://cdn.x/y.js" integrity="k" crossorigin></script><script src="//cdn.x/y.js"></script>').length === 0, 'src nosso que existe e o de fora passam');
   ok(/pede js\/sumiu\.js/.test(erros('<script src="js/sumiu.js?v=auto"></script>')[0]), 'src nosso que nao existe e dito');
   ok(erros('<script src=""></script>').length === 1, 'src vazio tambem');
+  const pede = (src, pagina) => erros('<script src="' + src + '"></script>', pagina).length === 0;
+  ok(!pede('/nao-existe/app.js') && !pede('app.js') && !pede('js/app.js', 'public/admin/x.html') && pede('../js/app.js', 'public/admin/x.html') && pede('novo.js', 'public/admin/x.html'), 'vale o endereco inteiro, a partir da pagina — nao so o nome (Codex, #726)');
+  ok(!pede('js') && !pede('%E0%A4%A.js'), 'pasta e endereco torto nao sao arquivo');
+  const AMBP = 'amb-devolucoes/public-AMB/x.html'; grava('public/js/lancar-defeito.js', ''); grava('amb-devolucoes/public-AMB/js-AMB/defeitos-ficha.js', ''); grava('amb-devolucoes/public-AMB/js-AMB/base-amb.js', '');
+  ok(pede('js-AMB/z.js', AMBP) && pede('js-AMB/app.js', AMBP) && pede('js-AMB/lancar-defeito.js', AMBP) && pede('/admin/relatorios.js', AMBP) === false, 'na fabrica: o dela, o compartilhado e o lancar-defeito');
+  grava('public/admin/relatorios.js', ''); ok(pede('/admin/relatorios.js', AMBP), '  e o relatorios do admin');
+  ok(!pede('js-AMB/so-good.js', AMBP) && !pede('js/app.js', AMBP), '  e nao o da GOOD que a lista dela nao tem');
+  ok(pede('js/defeitos-ficha.js') && pede('/js-AMB/base-amb.js') && !pede('/js-AMB/z.js'), 'na GOOD: so os da fabrica que tem rota la');
+  const comp = P.compartilhados(real);
+  ok(comp.includes('busca.js') && comp.includes('senha-olho.js') && comp.every((n) => /^[a-z-]+\.js$/.test(n)), 'a lista dos compartilhados vem do app-AMB.js: ' + comp.length);
   ok(erros('<!-- <script>function (</script> --><script>var a;</script>').length === 0, 'o comentado nao conta');
   ok(erros('<!-- x --><script>function (</script>').length === 1, 'e o que vem depois do comentario conta');
   ok(/sem <\/script>/.test(erros('<script>var a;')[0]), 'script sem fim');
   ok(P.scriptsDaPagina('<scripts>a</scripts><script>1</script>').length === 1, 'so <script>, nao <scripts>');
+
+  ok(P.paginasDoRepo(real).paginas.every((p) => P.errosDaPagina(fs.readFileSync(path.join(real, p)).toString('utf8'), p, { raiz: real, comp }).length === 0), 'as telas do repositorio passam');
 
   console.log('=== A352: prazo, causa e filhos ===');
   const pids = path.join(base, 'pids');
@@ -80,6 +94,11 @@ const ate = async (f, ms = 5000) => { const t = Date.now(); while (Date.now() - 
   const orfao = +fs.readFileSync(pids, 'utf8');
   ok(r6.ok && r6.ms < 5000 && await ate(() => !vivo(orfao)), 'teste verde que deixa filho rodando nao segura a bateria, e o filho acaba');
   ok(!(await P.rodarTeste(path.join(base, 't/bom.js'), { cwd: path.join(base, 'nao-existe') })).ok, 'nao conseguiu rodar: falha, nao verde');
+
+  const r7 = await P.rodarTeste(grava('t/cache.js', 'console.log("FALHA " + process.env.VERIFICA_TMP_COMUM + " " + require("os").tmpdir()); process.exit(1)'), { cwd: base });
+  const [comum, dele] = r7.causa.replace('FALHA ', '').split(' ');
+  ok(comum === (process.env.VERIFICA_TMP_COMUM || os.tmpdir()) && dele !== comum, 'o que se baixa uma vez (o PostgREST) tem pasta comum, fora da do teste (Codex, #726)');
+  ok(/VERIFICA_TMP_COMUM/.test(fs.readFileSync(path.join(__dirname, '_postgrest-real.js'), 'utf8')), '  e o _postgrest-real usa ela');
 
   const andando = P.rodarTeste(trava, { cwd: base, prazoMs: 60000 });
   fs.rmSync(pids, { force: true });
