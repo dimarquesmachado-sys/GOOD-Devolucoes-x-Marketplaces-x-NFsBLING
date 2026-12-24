@@ -117,7 +117,7 @@ para a próxima empresa, com as correções de `docs/EMBARCAR-GIRASSOL.md`.
 
 **Qualquer outro CNPJ, não** — mas há um gerador que faz a parte chata, e desde
 o b800 um **ensaio** que percorre o caminho inteiro com uma empresa de mentira
-(`test/empresa-nova-de-ponta-a-ponta.test.js`: ficha gerada → tabelas num
+(`test/empresa-nova-de-ponta-a-ponta.test.js`: declaração gerada → tabelas num
 Postgres de verdade → `server.js` → tela, login, triagem). O que ele acha e o
 que ele não prova estão no roteiro, item V-17.
 
@@ -125,19 +125,24 @@ que ele não prova estão no roteiro, item V-17.
 node scripts/nova-empresa.js <chave> "<Nome da Empresa>"
 ```
 
-Ele escreve a ficha, o trecho do contrato, o comando do Supabase e a lista de
-envs — no formato das empresas que já rodam. Você revisa, cola e abre o PR.
+Ele escreve **uma** declaração pro `contrato-empresas.json`, o comando do Supabase
+e a lista de envs. Você revisa, cola e abre o PR. Desde 24/12/2026 (Codex A322) não
+há mais bloco de código pra colar: a ficha do Devoluções sai do contrato, do bloco
+`ficha_devolucoes` (cores, logo e pasta do checkout), conferida por
+`lib/empresa-declarada.js`. Declaração com erro (prefixo, rota ou tabela de outra
+empresa, cor torta, campo digitado errado) deixa **só ela** de fora, com o motivo no
+log do boot; as que já rodam sobem normalmente.
 
 ⚠️ **Ele não escreve nos arquivos, não inventa id fiscal e não ativa nada.**
-Um teste prova que a ficha gerada é aceita pelo registro de verdade — gerar
+Um teste prova que a declaração gerada é aceita pelo registro de verdade — gerar
 texto bonito que o registro recusa não serviria.
 
-A lista de empresas continua sendo **código**, não cadastro:
-`contrato-empresas.json` mais a ficha em `lib/empresas.js`, com chave, chave
-de dados, rota, prefixos, tabelas, campos fiscais e capacidades. Isso é PR,
-revisão e deploy — não uma tela.
+A lista de empresas continua entrando por **PR**, não por uma tela: a entrada no
+`contrato-empresas.json`, com chave, rota, prefixos, sufixo das tabelas,
+capacidades, cores e logo. (A GOOD, a AMB e a Girassol seguem com a ficha escrita em
+`lib/empresas.js`, porque têm histórico que o contrato não conta.)
 
-📌 Isso é uma **escolha**, não um esquecimento: ficha em código passa pelos
+📌 Isso é uma **escolha**, não um esquecimento: a declaração passa pelos
 testes de paridade e pela revisão. Mas quem promete "plugar amanhã" precisa
 saber que o dia inclui um PR.
 
