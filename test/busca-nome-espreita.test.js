@@ -87,11 +87,14 @@ const RAIZ = path.join(__dirname, '..');
   // b278.2 - a leitura migrou pra `montarCruzamentoEspreita` (fonte unica
   // compartilhada com /health e /api/espreita/casa-nf/:nf), mas os campos
   // continuam os mesmos: `nunca_bipadas` e `em_transito`, nao `itens`.
-  ok(/c\.nunca_bipadas/.test(SRV) && /c\.em_transito/.test(SRV),
+  // Codex A349 (24/12): a funcao mora em lib/espreita-cruzamento.js e e EXECUTADA aqui (antes eram padroes de texto).
+  const { montarCruzamentoEspreita } = require('../lib/espreita-cruzamento');
+  const chaves = (c) => Array.from(montarCruzamentoEspreita(c).porNF.keys()).join(',');
+  ok(chaves({ nunca_bipadas: [{ nf: '1' }], em_transito: [{ nf: '2' }], itens: [{ nf: '3' }] }) === '1/1,2/1',
      '  lendo `nunca_bipadas` e `em_transito` — os campos que montarEspreita DEVOLVE (nao `itens`)');
-  ok(/\.filter\(\(e\) => !e\.baixado\)/.test(SRV), '  e sem os baixados');
-  ok(/const chaveNF = \(nf, serie\)/.test(SRV), '  com chave numero+SERIE');
-  ok(/function montarCruzamentoEspreita\(cache\)/.test(SRV) && /const \{ porNF, chaveNF \} = montarCruzamentoEspreita\(ESP_CACHE\)/.test(SRV),
+  ok(chaves({ nunca_bipadas: [{ nf: '1', baixado: true }, { nf: '2' }] }) === '2/1', '  e sem os baixados');
+  ok(chaves({ em_transito: [{ nf: '7', nf_serie: '1' }, { nf: '7', nf_serie: '3' }] }) === '7/1,7/3', '  com chave numero+SERIE');
+  ok(/require\('\.\/lib\/espreita-cruzamento'\)/.test(SRV) && /const \{ porNF, chaveNF \} = montarCruzamentoEspreita\(ESP_CACHE\)/.test(SRV),
      '  e o cruzamento real chama a mesma funcao (nao duplica a logica)');
 
   const AMB = fs.readFileSync(path.join(RAIZ, 'amb-devolucoes', 'lib-AMB', 'identificar-AMB.js'), 'utf8');
