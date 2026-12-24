@@ -193,6 +193,31 @@ const semOutraEmpresa = (texto, onde) => { const a = achados(texto); return ok(a
     const painelLista = json(await s.pedir(copia.rota + '/api/admin/devolucoes?limit=10', { cookie: dono })) || {};
     ok(JSON.stringify(painelLista).indexOf('SKU-SERRANA') > 0, '  e o painel dela enxerga o que foi triado');
 
+    // ── Codex A322 (23/12): o que o ensaio ainda nao atravessava na empresa nova — a DIVISAO (boas + defeito na mesma
+    // triagem, coluna e indice que entraram por migracao DEPOIS do provisionador), a fila do admin e o RELATORIO.
+    const fotoA322 = (k) => 'https://127.0.0.1/storage/v1/object/public/fotos-problema/teste/serrana-' + k + '.jpg';
+    const corpoDiv = Object.assign(base(4), { produto_qtd: 3, produto_valor_unit: 30, descricao: 'globo trincado', localizacao: 'DEF-B2',
+      fotos: [1, 2, 3, 4, 5, 6].map(fotoA322), grupo_triagem: 'grp-serrana-a1b2c3d4',
+      itens_devolvidos: [{ sku: 'SKU-SERRANA', titulo: 'Produto Serrana', qtd: 2, valor_unit: 30, boas: 1 }, { sku: 'SKU-SERRANA-B', titulo: 'Abajur Serrana', qtd: 1, valor_unit: 80, boas: 0 }] });
+    const rd = await s.pedir(copia.rota + '/api/triagem/dividida', { metodo: 'POST', cookie: esto, corpo: corpoDiv });
+    const jd = json(rd) || {};
+    const doGrupo = JSON.parse(pg.sql(`select coalesce(json_agg(json_build_object('status', status, 'sku', produto_sku) order by id), '[]') from public.${T} where grupo_triagem = 'grp-serrana-a1b2c3d4'`) || '[]');
+    ok(rd.status === 200 && jd.ok === true && (jd.problemas || []).length === 2 && jd.aprovado && jd.aprovado.id != null && doGrupo.length === 3,
+      '⚠️ A322 DIVISAO: 2 fichas de defeito + as boas gravam na tabela dela, ligadas pelo grupo (' + rd.status + ' ' + String(rd.corpo).slice(0, 160) + ' · no banco: ' + JSON.stringify(doGrupo) + ')');
+    const rd2 = await s.pedir(copia.rota + '/api/triagem/dividida', { metodo: 'POST', cookie: esto, corpo: corpoDiv });
+    const depoisDoDobro = Number(pg.sql(`select count(*) from public.${T} where grupo_triagem = 'grp-serrana-a1b2c3d4'`));
+    ok(rd2.status === 200 && (json(rd2) || {}).ok === true && depoisDoDobro === 3, '⚠️ A322 e o toque dobrado nao duplica (o indice das boas veio junto com a tabela): continuam 3 (' + rd2.status + ', ' + depoisDoDobro + ')');
+    const indices = pg.sql(`select string_agg(indexdef, ' || ') from pg_indexes where schemaname = 'public' and tablename = '${T}' and indexdef like '%grupo_triagem%'`);
+    ok(/unique/i.test(indices) && /condicao/.test(indices), '⚠️ A322 a tabela dela nasceu com o indice unico das boas por divisao (' + String(indices).slice(0, 200) + ')');
+    const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+    const rel = await s.pedir(copia.rota + '/api/admin/relatorios/devolucoes?data_inicio=' + hoje + '&data_fim=' + hoje, { cookie: dono, timeoutMs: 20000 });
+    const jr = json(rel) || {};
+    ok(rel.status === 200 && jr.ok === true && JSON.stringify(jr).indexOf('SKU-SERRANA-B') > 0, '⚠️ A322 RELATORIO: o do dia traz o que ela triou, inclusive o 2o produto da divisao (' + rel.status + ' ' + String(rel.corpo).slice(0, 160) + ')');
+    semOutraEmpresa(semArquivos(rel.corpo), 'relatorio');
+    ok((await s.pedir(copia.rota + '/api/admin/relatorios/devolucoes?data_inicio=' + hoje + '&data_fim=' + hoje, { cookie: esto })).status !== 200, '  e o estoquista dela nao abre o relatorio');
+    const depoisA322 = [cont(T), cont('devolucoes'), cont('devolucoes_amb'), cont('devolucoes_girassol')];
+    ok(depoisA322.join('/') === '6/0/0/0', '⚠️ A322 a divisao tambem ficou SO na tabela dela (' + depoisA322.join('/') + ')');
+
     // ── as 3 de hoje continuam de pe
     const outras = [];
     for (const e of DE_HOJE) outras.push(e.nome + (await login(e, 'dono', 's2') ? ' ok' : ' NAO LOGA'));
