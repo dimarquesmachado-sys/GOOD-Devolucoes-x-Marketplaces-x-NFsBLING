@@ -33,7 +33,8 @@ const { spawn, execFileSync } = require('child_process');
 const VERSAO = 'v14.5';
 const URL_BIN = 'https://github.com/PostgREST/postgrest/releases/download/' + VERSAO + '/postgrest-' + VERSAO + '-linux-static-x86-64.tar.xz';
 const SHA256 = 'ab5cc7e974d4940447991804588cfb8b3f7b2c57b691f0905df04d51ede69470';
-const CACHE = path.join(os.tmpdir(), 'postgrest-cache-' + VERSAO);
+// no verifica.js cada teste tem a pasta temporaria dele, apagada no fim: o binario fica na de fora, uma vez pra todos
+const CACHE = path.join(process.env.VERIFICA_TMP_COMUM || os.tmpdir(), 'postgrest-cache-' + VERSAO);
 
 function portaLivre() {
   return new Promise((resolve, reject) => {
