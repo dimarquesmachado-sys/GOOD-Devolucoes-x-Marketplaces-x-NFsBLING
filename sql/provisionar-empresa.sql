@@ -175,6 +175,66 @@ begin
           return next;
         end loop;
 
+        -- Codex A322 (23/12/2026) - E OS INDICES QUE LHE FALTAM.
+        -- As migracoes do sql/ enumeram as tabelas das empresas de hoje: a empresa embarcada ANTES de uma migracao
+        -- fica de fora dela. As colunas ja voltavam (b664, acima); os indices nao — a tabela ganhava `grupo_triagem`
+        -- e ficava sem o indice unico das boas por divisao (sql/2026-12-22): so nela o banco deixava de decidir o
+        -- toque dobrado, calado. Agora cada indice do molde que a tabela nao tem (comparado pela DEFINICAO, sem o
+        -- nome) e criado nela, e cada um aparece no resultado.
+        -- Regra: SO ACRESCENTA. Nunca apaga nem troca indice que a empresa tem. A chave primaria fica de fora (a
+        -- tabela ja tem a dela). Indice unico que os dados gravados nao deixam criar (duplicata) NAO derruba a
+        -- rodada e NAO apaga linha: sai "ERRO: indice ... NAO criado", com o motivo (o servidor le o "ERRO" e nao
+        -- diz que provisionou — lib/provisionar-empresa.js), e a rodada seguinte tenta de novo.
+        declare
+          idx record;
+          def_sem_nome text;
+          nome_novo text;
+          miolo text;
+        begin
+          for idx in
+            select ci.relname as nome, pg_get_indexdef(i.indexrelid) as def
+              from pg_index i
+              join pg_class ci on ci.oid = i.indexrelid
+             where i.indrelid = ('public.' || quote_ident(molde))::regclass
+               and not i.indisprimary and i.indisvalid
+             order by ci.relname
+          loop
+            -- "CREATE [UNIQUE] INDEX <nome> ON public.<molde> <miolo>": o miolo e o que vale comparar
+            miolo := regexp_replace(idx.def, '^CREATE (UNIQUE )?INDEX \S+ ON public\.\S+ ', '');
+            def_sem_nome := (case when idx.def like 'CREATE UNIQUE INDEX %' then 'U ' else 'N ' end) || miolo;
+            if miolo = idx.def then
+              tabela := nova;
+              resultado := 'ERRO: indice ' || idx.nome || ' do molde NAO criado: definicao em formato que nao reconheci (' || left(idx.def, 120) || ')';
+              return next;
+              continue;
+            end if;
+            if exists (
+              select 1 from pg_index j
+               where j.indrelid = ('public.' || quote_ident(nova))::regclass
+                 and (case when j.indisunique then 'U ' else 'N ' end)
+                     || regexp_replace(pg_get_indexdef(j.indexrelid), '^CREATE (UNIQUE )?INDEX \S+ ON public\.\S+ ', '') = def_sem_nome
+            ) then
+              continue;
+            end if;
+            nome_novo := left(case when position(molde in idx.nome) > 0 then replace(idx.nome, molde, nova)
+                                   else nova || '_' || idx.nome end, 63);
+            if to_regclass('public.' || quote_ident(nome_novo)) is not null then
+              nome_novo := left(nova, 45) || '_i' || substr(md5(def_sem_nome), 1, 12);
+            end if;
+            begin
+              execute format('create %sindex %I on public.%I %s',
+                             case when def_sem_nome like 'U %' then 'unique ' else '' end, nome_novo, nova, miolo);
+              tabela := nova;
+              resultado := 'indice ' || nome_novo || ' criado (faltava em relacao ao molde: ' || left(miolo, 160) || ')';
+              return next;
+            exception when others then
+              tabela := nova;
+              resultado := 'ERRO: indice ' || nome_novo || ' NAO criado: ' || sqlerrm || ' — nada foi apagado; resolva o dado e rode de novo (' || left(miolo, 160) || ')';
+              return next;
+            end;
+          end loop;
+        end;
+
         tabela := nova;
         resultado := case when n_add = 0 then 'ja existia (colunas em dia)'
                           else 'ja existia — ' || n_add || ' coluna(s) acrescentada(s), linhas preservadas' end;
