@@ -442,7 +442,7 @@ app.post(seguranca.ROTA_RELATO, express.json({ type: ['application/csp-report', 
       chave: 'good',
       rotasAtivas: ativas.map((e) => e.rota),
       caminhosDoServico: ['/health', '/api/keepalive', '/api/interno', '/api/admin/eventos-checkout',
-        '/api/admin/sonda-empresa', '/api/admin/backup', '/politica-de-privacidade', '/termos-de-uso'],
+        '/api/admin/sonda-empresa', '/api/admin/backup', '/api/backup-alerta', '/politica-de-privacidade', '/termos-de-uso'],
       raiz: String(process.env.DEVOLUCOES_RAIZ || '').trim(),
     }));
   }
@@ -2686,6 +2686,9 @@ const backupRotina = require('./lib/backup-rotina').criarRotina({
   log: console.log,
 });
 backupRotina.ligar(drenagem);
+/* 25/12: a barra dos paineis (nav.js, no Mover-Pedidos) pergunta aqui se o backup falhou ou parou. Publica e com CORS, como as outras
+   da barra: so a situacao e os dias; o motivo inteiro fica no /api/admin/backup */
+app.get('/api/backup-alerta', (req, res) => { res.set('Access-Control-Allow-Origin', '*'); res.json(backupRotina.situacao()); });
 app.get('/api/admin/backup', (req, res) => {
   if (!adminOk(req)) return res.status(404).send('Not found');
   if (String(req.query.rodar || '') === '1') {
