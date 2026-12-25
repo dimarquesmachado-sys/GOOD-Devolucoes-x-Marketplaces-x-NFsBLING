@@ -9593,6 +9593,12 @@ app.post('/api/interno/triagem-da-devolucao', express.json({ limit: '50kb' }), r
   supabase: () => supabase, adminKey: () => ADMIN_KEY, obterEmpresa: (chave) => require('./lib/empresas').obterEmpresa(chave),
 }));
 
+// 25/12 - ESTE PEDIDO PASSOU NA TRIAGEM? (o DRE do Mover pergunta das vendas que o marketplace cancelou). A peca e a
+// explicacao: lib/triagem-do-pedido.js.
+app.post('/api/interno/triagem-do-pedido', express.json({ limit: '50kb' }), require('./lib/triagem-do-pedido').criarRota({
+  supabase: () => supabase, adminKey: () => ADMIN_KEY, obterEmpresa: (chave) => require('./lib/empresas').obterEmpresa(chave),
+}));
+
 // ev1 - consulta pro Diego: /api/admin/eventos-checkout?k=ADMIN_KEY&q=CODIGO
 // (sem q = os 40 mais recentes; q casa por pedaco do codigo/pedido)
 app.get('/api/admin/eventos-checkout', async (req, res) => {
