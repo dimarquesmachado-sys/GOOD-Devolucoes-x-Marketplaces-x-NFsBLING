@@ -57,7 +57,19 @@ de novo, espera **5 min**, depois **15 min**, e daí em diante **60 min** — no
 - Envs (opcionais): `BACKUP_HORA` (`HH:MM`, Brasília), `BACKUP_BUCKET`, `BACKUP_RETER` (dias).
 - **O que cobre:** DDL errado, delete errado, tabela derrubada — restore pelo `scripts/restaurar-tabelas.js` a partir
   do dia anterior (baixar a pasta do carimbo no painel do Supabase → Storage → `backups-privados`, descompactar os
-  `.gz`). **O que não cobre:** perder o projeto do Supabase inteiro — o bucket mora nele; isso é a camada 1.
+  `.gz`). Perder o projeto do Supabase inteiro (o bucket mora nele) é com a cópia de fora, logo abaixo, e com a camada 1.
+
+### Fora do Supabase (25/12)
+
+`lib/backup-fora.js` entrega a rodada completa mais nova ao **Mover-Pedidos** (`/interno/backup-devolucoes`, com a `ADMIN_TOKEN_LEITURA_KEY`
+que os dois já têm). Lá ela é conferida tabela por tabela, guardada no disco (as 3 mais novas) e levada, **cifrada**, pro GitHub privado no
+backup das 3h, que toda noite prova que restaura. Ela sai às 03:30 e o do Mover roda às 3h: no GitHub ela entra na noite seguinte.
+Falhou, tenta de novo em 5, 15 e 60 min; a 3ª falha, ou 50 h sem cópia nova, acende o aviso (`fora`) na barra dos painéis. Estado: `/health` →
+`coordenacao.backup.fora_do_supabase`.
+
+**Pra voltar uma tabela dela:** no Mover, a pasta `backup-devolucoes/<carimbo>/` do disco (ou de dentro da cópia do GitHub, aberta com
+`scripts/backup-decifrar.js`) tem os mesmos `.jsonl.gz`: descompactar e usar o `scripts/restaurar-tabelas.js` daqui.
+**As fotos não vão nela:** junto segue só quantas são, quanto ocupam e se o depósito é público.
 
 ### À mão (Shell do Render ou máquina do dono)
 
@@ -144,6 +156,7 @@ Ordem pra voltar uma tabela inteira a um ponto no tempo:
 ## O que ainda falta (decisões do dono)
 
 - ~~Agendar o backup lógico e definir onde a pasta fica~~ — feito no b775 (diário, 03:30, Storage privado, 14 dias).
-- Uma cópia **fora** do projeto do Supabase (Drive do dono, outro bucket) — hoje o diário mora no mesmo projeto.
+- ~~Uma cópia **fora** do projeto do Supabase~~ — feito em 25/12 pras tabelas (acima). **Faltam as fotos**, que não têm cópia nenhuma: o lugar
+  depende do tamanho, que a entrega diária passa a medir.
 - PITR no Supabase, se o RPO de 1 dia for pouco pra triagem (cada hora de operação = dezenas de
   triagens que não se refazem).
