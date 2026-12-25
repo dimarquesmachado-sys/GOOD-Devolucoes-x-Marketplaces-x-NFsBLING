@@ -140,6 +140,14 @@ const URL_FOTO = (pgUrl, chave) => `${pgUrl}/storage/v1/object/public/fotos-prob
 
   // ── P1-09: o proxy de fotos so entrega foto da propria empresa (fabrica) ──
   console.log('\n── proxy de fotos (P1-09)');
+  // 25/12: /api/foto — a mesma foto pra quem esta logado na empresa (a ficha do estoquista), nunca sem login nem pra outra empresa
+  for (const e of EMPRESAS) {
+    const url = (x) => `${e.rota}/api/foto/${x.chaveDados}/foto-${x.nome}.jpg`, outra = EMPRESAS.find((o) => o !== e);
+    const minha = await s.pedir(url(e), { cookie: sessoes[e.nome].esto });
+    ok(minha.status === 200 && /image\/jpeg/.test(String(minha.headers['content-type'])) && minha.corpo.includes('JPEG-' + e.nome), '⚠️ ' + e.nome + ': estoquista logado ve a foto da empresa (' + minha.status + ')');
+    const [sem, alheia, cruzada] = [await s.pedir(url(e)), await s.pedir(url(outra), { cookie: sessoes[e.nome].esto }), await s.pedir(url(e), { cookie: sessoes[outra.nome].dono })];
+    ok(sem.status === 401 && alheia.status === 404 && cruzada.status === 401, '⚠️ ' + e.nome + ': sem login 401, foto de outra 404, login de outra 401 (' + [sem.status, alheia.status, cruzada.status] + ')');
+  }
   for (const e of EMPRESAS.slice(1)) {
     const outra = EMPRESAS.find((o) => o !== e && o.rota);
     const minha = await s.pedir(`${e.rota}/api/admin/foto/${e.chaveDados}/foto-${e.nome}.jpg`, { cookie: sessoes[e.nome].dono });

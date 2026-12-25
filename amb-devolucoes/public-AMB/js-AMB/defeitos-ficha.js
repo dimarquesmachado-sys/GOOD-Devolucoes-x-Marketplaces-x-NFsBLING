@@ -114,9 +114,12 @@
   }
 
   // b706 (P1-01) - o que vai no src: pelo proxy da empresa quando o painel tem `srcFoto`; fora dele, so https
+  // 25/12 - na tela do estoquista a foto sai por /api/foto (com o login dele), nao mais pelo endereco publico do Supabase
   function srcSeguro(url) {
     var u = String(url || '');
     if (typeof window.srcFoto === 'function') return window.srcFoto(u);
+    var m = /^https:\/\/[^/]+\/storage\/v1\/object\/public\/fotos-problema\/(.+)$/.exec(u);
+    if (m) return (window.APP_BASE || '') + '/api/foto/' + m[1].split('/').map(function (s) { try { s = decodeURIComponent(s); } catch (e) { /* como veio */ } return encodeURIComponent(s); }).join('/');
     return /^https:\/\//.test(u) ? u : '';
   }
   function esc(s) {
@@ -406,10 +409,10 @@
   // elas sempre estiveram — e o botão pra ela fica aqui dentro.
   // b290 (review do Codex) - visualizador que funciona nas DUAS telas
   window.verFotoDefeito = function (url) {
-    if (typeof window.abrirZoomProduto === 'function') return window.abrirZoomProduto(url);
+    if (typeof window.abrirZoomProduto === 'function') return window.abrirZoomProduto(srcSeguro(url));
     if (typeof window.abrirFoto === 'function') return window.abrirFoto(url);
     // b706 (P1-01) - so abre endereco https: `window.open('javascript:…')` executaria o que estiver gravado
-    if (/^https:\/\//.test(String(url || ''))) window.open(url, '_blank', 'noopener');
+    var u = srcSeguro(url); if (u) window.open(u, '_blank', 'noopener');
   };
   // b706 (P1-01, auditoria do Codex) - A FOTO E DADO. As miniaturas saiam com um onclick chamando
   // verFotoDefeito('<url escapada em HTML>'): o parser HTML DESFAZ o escape antes de entregar ao JS, entao uma

@@ -124,7 +124,7 @@ Ordem pra voltar uma tabela inteira a um ponto no tempo:
 
 ## Fotos (Storage)
 
-- Nenhum fluxo do sistema apaga foto; o bucket é público de leitura (o proxy `/api/admin/foto/...`
+- Nenhum fluxo do sistema apaga foto. Desde 25/12 nenhuma tela nem e-mail usa o endereço público dela: a foto sai pelo servidor, com login (o proxy `/api/admin/foto/...`
   confere a dona antes de servir). O Supabase replica o Storage — não há cópia local de rotina.
 - Cópia manual, se precisar: painel do Supabase → *Storage* → `fotos-problema` → pasta da empresa →
   download; ou o botão "baixar todas as fotos" da ficha de defeito (P2-11), uma devolução por vez.

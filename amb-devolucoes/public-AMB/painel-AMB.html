@@ -1233,7 +1233,7 @@
       // que base-amb.js prefixa por empresa; sem o APP_BASE aqui, a Girassol
       // (e qualquer empresa fora da raiz) pedia a foto na raiz da GOOD sem a
       // sessão certa e levava 401.
-      return (window.APP_BASE || '') + '/api/admin/foto/' + partes[1].split('/').map(encodeURIComponent).join('/');
+      return (window.APP_BASE || '') + '/api/admin/foto/' + partes[1].split('/').map((s) => { try { s = decodeURIComponent(s); } catch (e) { /* como veio */ } return encodeURIComponent(s); }).join('/');   // 25/12: a URL gravada ja vem codificada (login com espaco ou acento)
     }
 
     // b706 (P1-01, auditoria do Codex 15/11) - AS FOTOS SAO DADO, NAO CODIGO. Ate o b705 cada <img> saia com
