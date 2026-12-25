@@ -301,6 +301,43 @@ function storageFalso({ falharUpload } = {}) {
       relogio = new Date('2026-12-10T06:31:00Z');
       ok(rotC.tick() === false && rodadasC === 1, '  e o minuto seguinte nao roda de novo');
     }
+
+    // ── 12. 25/12: o backup que falha ou para AVISA (o do Mover ficou 40 dias parado em silencio) ──
+    {
+      console.log('── 12. a situacao: falhou, parado, e a data que sobrevive ao deploy');
+      const st = storageFalso(); st.buckets.add('bk12'); let quebra = true;
+      const nova = () => criarRotina({ rodarBackup: async (o) => { if (quebra) throw new Error('simulado'); return rodar(Object.assign({ empresas: CHAVES, criar: createClient }, o)); }, obterSupabase: () => st.api, bucket: 'bk12', hora: '03:30', agora: () => relogio, log: silencio });
+      const terminar = async (r) => { for (let i = 0; i < 2000 && r.diagnostico().rodando; i++) await new Promise((x) => setTimeout(x, 5)); };
+      const e = (r) => JSON.stringify(r.situacao());
+      relogio = new Date('2026-12-10T12:00:00Z');
+      let r = nova();
+      ok(e(r) === '{"alerta":false,"motivo":null,"dias":null}', '  acabou de subir e ainda nao sabe: nao avisa');
+      relogio = new Date('2026-12-12T15:00:00Z');
+      ok(e(r) === '{"alerta":true,"motivo":"parado","dias":null}', '⚠️ 51 h sem rodada nenhuma e sem saber de outra: avisa ' + e(r));
+      // deploy: processo novo, a data vem do Storage — a pasta SEM manifesto nao conta como backup
+      st.objetos.set('bk12/2026-11-15T06-30-00/manifesto.json', Buffer.from('{}')); st.objetos.set('bk12/2026-12-12T06-30-00/good/d.jsonl.gz', Buffer.from('x'));
+      relogio = new Date('2026-12-25T12:00:00Z'); r = nova();
+      ok(r.situacao().alerta === false, '  processo novo, antes de ler o Storage: nao sabe'); await r.conferirUltima();
+      ok(e(r) === '{"alerta":true,"motivo":"parado","dias":40}' && r.diagnostico().ultima_completa === '2026-11-15T06:30:00.000Z', '⚠️ o deploy nao apaga: 40 dias sem backup completo ' + e(r));
+      // a escada de falhas: a passageira nao avisa; a 3a seguida avisa
+      st.objetos.set('bk12/2026-12-25T06-30-00/manifesto.json', Buffer.from('{}')); r = nova(); await r.conferirUltima();
+      ok(e(r) === '{"alerta":false,"motivo":null,"dias":0}', '  em dia: nada a avisar');
+      const passos = [];
+      for (const h of ['06:30', '06:31', '06:36']) { relogio = new Date('2026-12-26T' + h + ':00Z'); r.tick(); await terminar(r); passos.push(r.situacao().motivo); }
+      ok(JSON.stringify(passos) === '[null,null,"falhou"]', '⚠️ a 3a falha seguida avisa: ' + JSON.stringify(passos));
+      quebra = false; relogio = new Date('2026-12-26T06:51:00Z'); r.tick(); await terminar(r);
+      ok(e(r) === '{"alerta":false,"motivo":null,"dias":0}' && r.diagnostico().ultima_completa === '2026-12-26T06:51:00.000Z', '⚠️ deu certo: o aviso sai sozinho ' + e(r));
+      // ja sabe a data: nao pergunta de novo; Storage fora: continua sem saber, sem inventar data
+      let listas = 0; const from = st.api.storage.from; st.api.storage.from = (b) => { listas++; return from(b); };
+      await r.conferirUltima(); ok(listas === 0, '  ja sabe: nao consulta de novo');
+      const fora = criarRotina({ rodarBackup: async () => ({}), obterSupabase: () => ({ storage: { from: () => ({ list: async () => ({ data: null, error: { message: 'fora' } }) }) } }), bucket: 'x', agora: () => relogio, log: silencio });
+      let erro = null; try { await fora.conferirUltima(); } catch (x) { erro = x; }
+      ok(/fora/.test(erro && erro.message) && fora.diagnostico().ultima_completa === null, '  Storage fora: erro dito, data continua desconhecida');
+      const intervalos = []; r.ligar({ intervalo: (f, ms) => { intervalos.push(ms); return 1; } });
+      ok(JSON.stringify(intervalos) === '[300000,60000]', '  ligar: o relogio de 1 min de sempre e a leitura da data a cada 5');
+      const SRV = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+      ok(/app\.get\('\/api\/backup-alerta', \(req, res\) => \{ res\.set\('Access-Control-Allow-Origin', '\*'\); res\.json\(backupRotina\.situacao\(\)\); \}\);/.test(SRV) && /caminhosDoServico: \[[^\]]*'\/api\/backup-alerta'/.test(SRV), '⚠️ a rota da barra: so a situacao, e de pe com a GOOD desligada');
+    }
   } catch (err) {
     falhas++; console.log('FALHA ' + (err && err.stack || err));
   } finally {

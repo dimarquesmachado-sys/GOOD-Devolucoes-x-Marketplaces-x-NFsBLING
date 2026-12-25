@@ -52,6 +52,8 @@ de novo, espera **5 min**, depois **15 min**, e daí em diante **60 min** — no
   (também aparece em `/health` → `coordenacao.backup`). `ultimo.ok:false` + `ultimo.erro` = a rodada falhou — uma
   tabela que falha derruba a rodada inteira, nada vai pro Storage, e o dia **não** conta como feito.
 - **Rodar agora** (sem Shell): a mesma URL com `?rodar=1`; recarregar sem o `?rodar=1` mostra o resultado.
+- **Aviso** (25/12): `/api/backup-alerta` (pública, só a situação) diz `falhou` (3 falhas seguidas no dia) ou `parado` (mais de 50 h sem
+  rodada completa no Storage). É o que a barra dos painéis do Mover-Pedidos consulta. Sem login, o `/health` mostra `coordenacao.backup`.
 - Envs (opcionais): `BACKUP_HORA` (`HH:MM`, Brasília), `BACKUP_BUCKET`, `BACKUP_RETER` (dias).
 - **O que cobre:** DDL errado, delete errado, tabela derrubada — restore pelo `scripts/restaurar-tabelas.js` a partir
   do dia anterior (baixar a pasta do carimbo no painel do Supabase → Storage → `backups-privados`, descompactar os
