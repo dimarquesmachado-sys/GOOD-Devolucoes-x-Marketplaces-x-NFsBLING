@@ -69,7 +69,11 @@ Falhou, tenta de novo em 5, 15 e 60 min; a 3ª falha, ou 50 h sem cópia nova, a
 
 **Pra voltar uma tabela dela:** no Mover, a pasta `backup-devolucoes/<carimbo>/` do disco (ou de dentro da cópia do GitHub, aberta com
 `scripts/backup-decifrar.js`) tem os mesmos `.jsonl.gz`: descompactar e usar o `scripts/restaurar-tabelas.js` daqui.
-**As fotos não vão nela:** junto segue só quantas são, quanto ocupam e se o depósito é público.
+**As fotos** (25/12): cada foto do `fotos-problema` vai **uma vez** pro Mover (`passoFotos`, em levas de até 60 MB; depois, só as novas, de hora em
+hora). Ele guarda a leva num pacote cifrado no GitHub privado (releases `…-fotos-devolucoes-AAAA-MM`, que nenhuma limpeza apaga), baixa de volta,
+abre e só então diz que tem. Foto apagada do Supabase continua lá. **Pra voltar:** baixar os pacotes, abrir cada um com `scripts/backup-decifrar.js`
+do Mover, `tar -xf` numa pasta e, aqui, `node scripts/restaurar-fotos.js --pasta=<pasta> --ensaio=1` (só conta) e depois sem o `--ensaio`: cada foto volta
+pro caminho dela e a URL gravada na triagem resolve de novo. Foto que já está no depósito não é tocada.
 
 ### À mão (Shell do Render ou máquina do dono)
 
@@ -125,7 +129,7 @@ Ordem pra voltar uma tabela inteira a um ponto no tempo:
 ## Fotos (Storage)
 
 - Nenhum fluxo do sistema apaga foto; o bucket é público de leitura (o proxy `/api/admin/foto/...`
-  confere a dona antes de servir). O Supabase replica o Storage — não há cópia local de rotina.
+  confere a dona antes de servir). A cópia fora do Supabase está em "Fora do Supabase", acima.
 - Cópia manual, se precisar: painel do Supabase → *Storage* → `fotos-problema` → pasta da empresa →
   download; ou o botão "baixar todas as fotos" da ficha de defeito (P2-11), uma devolução por vez.
 - Restore de foto apagada por engano: re-upload na mesma chave (`<empresa>/<arquivo>`); a URL gravada
@@ -156,7 +160,6 @@ Ordem pra voltar uma tabela inteira a um ponto no tempo:
 ## O que ainda falta (decisões do dono)
 
 - ~~Agendar o backup lógico e definir onde a pasta fica~~ — feito no b775 (diário, 03:30, Storage privado, 14 dias).
-- ~~Uma cópia **fora** do projeto do Supabase~~ — feito em 25/12 pras tabelas (acima). **Faltam as fotos**, que não têm cópia nenhuma: o lugar
-  depende do tamanho, que a entrega diária passa a medir.
+- ~~Uma cópia **fora** do projeto do Supabase~~ — feito em 25/12, tabelas e fotos (acima).
 - PITR no Supabase, se o RPO de 1 dia for pouco pra triagem (cada hora de operação = dezenas de
   triagens que não se refazem).

@@ -5,6 +5,8 @@
 //   2. o Mover ja tem: nao manda de novo; e sabendo disso nem lista o bucket;
 //   3. falhou: espera 5, 15, 60 min; a 3a acende o aviso; deu certo, apaga; o erro nao leva a chave;
 //   4. sem a chave, foto que nao deu pra medir (null, nunca zero) e copia velha (> 50 h) tambem dizem a verdade;
+//   6. as FOTOS: cada uma vai uma vez, em levas; so conta quando o Mover diz que tem; leva perdida vai de novo e avisa; a foto que nao vai nao
+//      segura as outras; e voltam pro caminho delas (scripts/restaurar-fotos.js);
 //   5. na rotina: a situacao vira `fora`, mas `falhou`/`parado` continuam na frente; rodada em curso nao e entregue.
 const http = require('http');
 const crypto = require('crypto');
@@ -84,6 +86,51 @@ function rodada(st, c, manifesto = true) {
     ok(/nao respondeu/.test(f.diagnostico().erro) && /ADMIN_TOKEN_LEITURA_KEY/.test(semChave.diagnostico().erro) && mv.pedidos.length === n, '  Mover fora do ar e chave que falta: ditos');
     ok(!linhas.concat(JSON.stringify(f.diagnostico())).join('\n').includes(CHAVE), '⚠️ a chave nao aparece em log nem no estado');
 
+    // 6. as fotos
+    {
+      const s6 = storage(), M = { tenho: {}, mesa: {}, guardando: false, erro: null, guarda: true, posts: 0, recusa: null, fechar: 0 };
+      const srv6 = http.createServer(async (req, res) => {
+        const p = []; for await (const c of req) p.push(c); const corpo = Buffer.concat(p), r = (st, o) => { res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+        if (req.headers['x-token-leitura'] !== CHAVE) return r(401, { ok: false });
+        if (req.method === 'GET') return r(200, { ok: true, tenho: M.tenho, guardando: M.guardando, erro: M.erro });
+        if (/fechar$/.test(req.url)) { M.fechar++; if (M.guarda) Object.assign(M.tenho, M.mesa); M.mesa = {}; return r(200, { ok: true, guardando: true }); }
+        const c = Buffer.from(req.headers['x-foto'], 'base64url').toString(); M.posts++; if (M.recusa && M.recusa(c)) return r(400, { ok: false, erro: 'foto vazia' });
+        M.mesa[c] = corpo.length; r(200, { ok: true, sha: M.troca ? 'x' : crypto.createHash('sha256').update(corpo).digest('hex') });
+      });
+      await new Promise((r) => srv6.listen(0, '127.0.0.1', r));
+      const nova6 = () => criarFora({ obterSupabase: () => s6.api, bucket: 'bk', completas: async () => [], url: 'http://127.0.0.1:' + srv6.address().port, chave: CHAVE, agora: () => t, log: (l) => linhas.push(l) });
+      const poe = (c, n) => s6.obj.set('fotos-problema/' + c, crypto.randomBytes(n)), H6 = 3600000;
+      for (let i = 0; i < 310; i++) poe('good/ana/' + i + '.jpg', 50); poe('jos\u00e9 antigo/a b+1.jpg', 70); s6.obj.set('fotos-problema/amb/.emptyFolderPlaceholder', Buffer.alloc(0)); s6.obj.set('fotos-problema/amb/vazia.jpg', Buffer.alloc(0));
+      let g = nova6(); ok(await g.passoFotos() === true && M.posts === 300 && Object.keys(M.tenho).length === 300, '⚠️ 6. fotos: a 1a leva para em 300');
+      M.guardando = true; M.posts = 0; await g.passoFotos(); ok(M.posts === 0, '  enquanto o Mover guarda, nao manda outra'); M.guardando = false;
+      await g.passoFotos(); await g.passoFotos(); ok(Object.keys(M.tenho).length === 311 && M.tenho['jos\u00e9 antigo/a b+1.jpg'] === 70 && M.posts === 11, '⚠️ a 2a leva so as que faltam, com o nome antigo intacto (' + M.posts + ')');
+      ok(JSON.stringify(g.diagnostico().fotos) === '{"guardadas":311,"faltam":0,"falhas_seguidas":0,"erro":null}', '  estado: ' + JSON.stringify(g.diagnostico().fotos));
+      poe('good/ana/nova.jpg', 60); s6.listas = 0; await g.passoFotos(); ok(s6.listas === 0, '  tudo guardado: nao fica listando o deposito'); t += H6; await g.passoFotos(); ok(M.tenho['good/ana/nova.jpg'] === 60, '  a foto nova vai na hora seguinte');
+      poe('grande/1.jpg', 40 * 1048576); poe('grande/2.jpg', 40 * 1048576); M.fechar = 0; g = nova6(); await g.passoFotos(); await g.passoFotos(); ok(M.fechar === 2 && M.tenho['grande/2.jpg'], '  leva tem teto de tamanho: as duas grandes vao em levas separadas');
+      // leva que nao foi guardada (com e sem motivo dito): falha, avisa na 3a, e vai de novo ate dar certo
+      poe('good/z.jpg', 80); M.guarda = false; M.erro = 'GitHub respondeu 403'; g = nova6(); const passos = [];
+      for (let i = 0; i < 6; i++) { await g.passoFotos(); passos.push(g.situacao().alerta); t += H6; }
+      ok(JSON.stringify(passos) === '[false,false,false,false,false,true]' && /nao guardou a leva: GitHub respondeu 403/.test(g.diagnostico().fotos.erro), '⚠️ leva que o Mover nao guardou: 3 vezes, avisa ' + JSON.stringify(passos) + ' ' + g.diagnostico().fotos.erro);
+      M.erro = null; await g.passoFotos(); await g.passoFotos(); ok(/se perdeu/.test(g.diagnostico().fotos.erro), '  Mover reiniciou no meio: dito'); M.guarda = true; t += H6;
+      await g.passoFotos(); t += H6; await g.passoFotos(); ok(M.tenho['good/z.jpg'] === 80 && g.situacao().alerta === false && g.diagnostico().fotos.erro === null, '⚠️ deu certo: o aviso sai');
+      // uma foto que nao vai nao segura as outras; a conexao ruim para logo
+      poe('a/ruim.jpg', 10); poe('z/boa.jpg', 10); M.recusa = (c) => c === 'a/ruim.jpg'; g = nova6(); await g.passoFotos(); ok(M.tenho['z/boa.jpg'] === 10 && /1 foto\(s\) nao foram: .*foto vazia/.test(g.diagnostico().fotos.erro), '⚠️ a foto ruim e dita e as outras vao');
+      for (let i = 0; i < 9; i++) poe('q/' + i + '.jpg', 10); M.recusa = () => true; M.posts = 0; g = nova6(); await g.passoFotos(); ok(M.posts === 3, '  tres seguidas: para (' + M.posts + ')');
+      M.recusa = null; M.troca = true; M.fechar = 0; g = nova6(); await g.passoFotos(); ok(M.fechar === 0 && /diferente/.test(g.diagnostico().fotos.erro), '  chegou diferente: nao fecha a leva'); M.troca = false; M.mesa = {};
+      // deposito que nao abre inteiro nunca vira "nao falta nada"
+      s6.fotosFora = true; g = nova6(); await g.passoFotos(); ok(g.diagnostico().fotos.faltam === null && /listar/.test(g.diagnostico().fotos.erro), '⚠️ deposito fora do ar: nao diz que esta tudo guardado');
+      srv6.close();
+      // e volta: do pacote aberto pro mesmo caminho, sem tocar no que ja esta la
+      const fs = require('fs'), path = require('path'), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'volta-')), { restaurar } = require('../scripts/restaurar-fotos');
+      const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(20)]), dig = (b) => crypto.createHash('sha256').update(b).digest('hex'), idx = { fotos: { 'jos\u00e9/a b.jpg': { arquivo: '1', sha: dig(jpg) }, 'good/tem.jpg': { arquivo: '2', sha: dig(jpg) } } };
+      fs.writeFileSync(path.join(dir, '1'), jpg); fs.writeFileSync(path.join(dir, '2'), jpg); fs.writeFileSync(path.join(dir, 'fotos.json'), JSON.stringify(idx));
+      const subiu = {}, sb = { storage: { from: (b) => ({ upload: async (c, v, o) => { if (o.upsert !== false) return { error: { message: 'trocaria' } }; if (c === 'good/tem.jpg') return { error: { statusCode: '409', message: 'The resource already exists' } }; subiu[b + '/' + c] = [v.length, o.contentType]; return { error: null }; } }) } };
+      let r = await restaurar({ pasta: dir, ensaio: true, supabase: sb, log() {} }); ok(r.total === 2 && !Object.keys(subiu).length, '  ensaio: so conta');
+      r = await restaurar({ pasta: dir, supabase: sb, log() {} }); ok(r.voltaram === 1 && r.ja_estavam === 1 && !r.erros.length && JSON.stringify(subiu) === JSON.stringify({ 'fotos-problema/jos\u00e9/a b.jpg': [24, 'image/jpeg'] }), '⚠️ a foto volta pro caminho dela: ' + JSON.stringify(subiu));
+      fs.writeFileSync(path.join(dir, '2'), 'x'); delete subiu['fotos-problema/jos\u00e9/a b.jpg']; r = await restaurar({ pasta: dir, supabase: sb, log() {} }); ok(r.erros.length === 1 && !Object.keys(subiu).length, '  pacote estragado: nada e enviado');
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+
     // 5. ligada na rotina de verdade
     rodada(st, '2026-12-26T19-30-00', false);   // a que morreu no meio e a mais nova do bucket: nao e copia
     let liberar; const rot = criarRotina({ rodarBackup: () => new Promise((_, no) => { liberar = () => no(new Error('simulado')); }), obterSupabase: () => Object.assign(st.api, { storage: Object.assign(st.api.storage, { createBucket: async () => ({ error: null }) }) }), bucket: 'bk', hora: '03:30', agora: () => new Date(t), log: () => {}, fora: { url, chave: CHAVE } });
@@ -95,6 +142,7 @@ function rodada(st, c, manifesto = true) {
     mv.status = 200; mv.pedidos = []; const rodando = rot.executar({ motivo: 'manual' }); await rot.levarPraFora();
     ok(mv.pedidos.length === 0, '  rodada em curso: nada e entregue pela metade'); liberar(); await rodando;
     await rot.levarPraFora(); ok(mv.ultima === '2026-12-26T06-30-00', '  terminou: entrega a ultima completa');
+    const relogios = []; rot.ligar({ intervalo: (fn) => relogios.push(fn) }); mv.pedidos = []; await relogios[1](); ok(mv.pedidos.includes('GET /fotos'), '  o relogio de 5 min leva as fotos tambem: ' + JSON.stringify(mv.pedidos));
   } catch (err) { falhas++; console.log('FALHA ' + (err && err.stack || err)); }
   srv.close();
   console.log(falhas ? '=== ' + falhas + ' FALHA(S)' : '=== todos passaram');
