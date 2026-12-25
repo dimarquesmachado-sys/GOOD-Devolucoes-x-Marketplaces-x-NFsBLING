@@ -75,14 +75,17 @@ async function fotoPertenceAEstaEmpresa(arquivo) {
   return Array.isArray(r.data) && r.data.length > 0;
 }
 
-app.get('/api/admin/foto/*', requerAdmin, async (req, res) => {
+// 25/12/2026 — A FOTO SO COM LOGIN. A tela do estoquista (ficha da peca com defeito) mostrava a foto pelo endereco publico do Supabase,
+// que abre sem login. `/api/foto/*` e a mesma entrega, com a mesma conferencia da dona, pra quem esta logado NESTA empresa (admin ou
+// estoquista). O `/api/admin/foto/*` segue so do admin.
+async function entregarFoto(req, res) {
   try {
     if (!supabase) return res.status(500).send('Supabase nao configurado');
     const arquivo = String(req.params[0] || '')
       .replace(/\\/g, '/')
       .replace(/\.\./g, '')
       .replace(/^\/+/, '')
-      .replace(/[^a-zA-Z0-9._/-]/g, '');
+      .replace(/[\x00-\x1f\x7f"'<>`]/g, '');   // 25/12: login com @, espaco ou acento virou pasta (as fotos antigas): quem decide e a conferencia da dona, abaixo
     if (!arquivo) return res.status(400).send('arquivo invalido');
 
     // b710 (P1-09) - a conferencia vem ANTES de qualquer download
@@ -130,7 +133,9 @@ app.get('/api/admin/foto/*', requerAdmin, async (req, res) => {
   } catch (e) {
     return res.status(500).send('erro: ' + (e.message || String(e)));
   }
-});
+}
+app.get('/api/admin/foto/*', requerAdmin, entregarFoto);
+if (deps.requerLogin) app.get('/api/foto/*', deps.requerLogin, entregarFoto);
 
 // ============================================================
 // v3.31 - RETROFIT: grava os itens da NF num card antigo (e o

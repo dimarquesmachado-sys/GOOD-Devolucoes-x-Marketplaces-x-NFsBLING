@@ -4261,11 +4261,12 @@ async function enviarEmailProblema(devolucao, fotos, usuario) {
   const baseUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
   const linkAdmin = baseUrl ? `${baseUrl}/painel-devolucoes.html` : '/painel-devolucoes.html';
 
-  const fotosHtml = fotos.map((url, i) =>
-    `<a href="${url}" target="_blank" style="display:inline-block;margin:4px;text-decoration:none;">
-      <img src="${url}" alt="Foto ${i+1}" style="max-width:200px;max-height:200px;border:2px solid #ddd;border-radius:8px;"/>
-    </a>`
-  ).join('');
+  // 25/12: as fotos vao DENTRO do e-mail (lib/email-fotos.js), nao pelo endereco publico
+  const { html: fotosHtml, anexos } = await require('./lib/email-fotos').montar(fotos, async (caminho) => {
+    const { data, error } = await supabase.storage.from('fotos-problema').download(caminho);
+    if (error || !data) throw new Error((error && error.message) || 'vazia');
+    return Buffer.from(await data.arrayBuffer());
+  });
 
   const html = `
     <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:680px;margin:auto;padding:20px;">
@@ -4322,6 +4323,7 @@ async function enviarEmailProblema(devolucao, fotos, usuario) {
     to: EMAIL_TO,
     subject: `⚠️ PROBLEMA na devolucao - NF ${devolucao.nf_numero || '?'} - ${devolucao.produto_titulo?.substring(0, 50) || '?'}`,
     html,
+    attachments: anexos,
   });
 }
 
@@ -9213,6 +9215,7 @@ require('./amb-devolucoes/lib-AMB/rotas-admin-AMB.js')(app, Object.assign({}, DE
   chamarBling: (u, ...resto) => chamarBling(/^https?:/i.test(String(u)) ? u : 'https://api.bling.com.br/Api/v3' + u, ...resto),
   tabelaDevolucoes: 'devolucoes',
   colunaCriadoEm: 'created_at',
+  requerLogin,   // 25/12: a foto pro estoquista logado (/api/foto)
   supabaseUrl: SUPABASE_URL,   // b710 (P1-09/P2-12): o proxy de fotos confere a dona e monta a URL publica com ISTO
   triagemNoTipo: true,   // b546 (Codex #449): na GOOD o resultado da triagem fica em `tipo` e o card aberto e status 'pendente'
   // b546: a copia unica chama o ML com caminho relativo ('/users/me'); o cliente da GOOD exige o endereco inteiro

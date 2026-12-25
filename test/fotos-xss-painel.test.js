@@ -165,13 +165,13 @@ ok(!/onclick="[^"]*verFotoDefeito\(/.test(FICHA) && !/onclick="window\.open\(thi
    '⚠️ ficha de defeitos: nenhuma miniatura com onclick montado como texto (verFotoDefeito / window.open(this.src))');
 ok((FICHA.match(/data-foto-defeito="' \+ esc\(/g) || []).length === 2 && /closest\('img\[data-foto-defeito\]'\)/.test(FICHA),
    '  as 2 galerias levam a URL em data-foto-defeito (escapada) e o clique e por delegacao');
-ok(/if \(\/\^https:\\\/\\\/\/\.test\(String\(url \|\| ''\)\)\) window\.open\(url, '_blank', 'noopener'\);/.test(FICHA),
-   '  verFotoDefeito so abre https (nao executa javascript: gravado no banco)');
+ok(/var u = srcSeguro\(url\); if \(u\) window\.open\(u, '_blank', 'noopener'\);/.test(FICHA),
+   '  verFotoDefeito so abre o que o srcSeguro deixa passar (nao executa javascript: gravado no banco)');
 {
   // srcSeguro, executado: com srcFoto do painel vai pelo proxy; sem, so https
   function fonteVar(nome) { const i = FICHA.search(new RegExp('function ' + nome + '\\s*\\(')); let j = FICHA.indexOf('{', i), p = 0, k = j; for (; k < FICHA.length; k++) { if (FICHA[k] === '{') p++; else if (FICHA[k] === '}') { p--; if (p === 0) break; } } return FICHA.slice(i, k + 1); }
   const c1 = { window: {}, String }; vm.createContext(c1); vm.runInContext(fonteVar('srcSeguro'), c1);
-  ok(c1.srcSeguro('javascript:alert(1)') === '' && c1.srcSeguro(BOA) === BOA, '  srcSeguro fora do painel: https passa, javascript: vira vazio');
+  ok(c1.srcSeguro('javascript:alert(1)') === '' && c1.srcSeguro('https://x.com/a.jpg') === 'https://x.com/a.jpg' && c1.srcSeguro(BOA).startsWith('/api/foto/'), '  srcSeguro fora do painel: a foto vai por /api/foto (25/12), https passa, javascript: vira vazio');
   const c2 = { window: { srcFoto: (u) => '/proxy/' + u.length }, String }; vm.createContext(c2); vm.runInContext(fonteVar('srcSeguro'), c2);
   ok(c2.srcSeguro(BOA) === '/proxy/' + BOA.length, '  srcSeguro dentro do painel: delega ao srcFoto da empresa');
 }

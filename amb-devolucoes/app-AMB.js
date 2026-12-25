@@ -2199,6 +2199,7 @@ registrarRotasAdminNF(router, {
   tiktokPonte, tiktokLoja: tiktokPonte.lojaDaEmpresa(CFG_EMPRESA.CHAVE_REGISTRO || SEM_EMPRESA),   // b598 - anuncio do TikTok; b661: nunca a AMB
   supabase: db.conectar(),
   requerAdmin: auth.requerAdmin,
+  requerLogin: auth.requerLogin,   // 25/12: a foto pro estoquista logado (/api/foto)
   // usado nas fotos: aceita sessao de admin OU a chave ?k=ADMIN_KEY
   // b763 (V-03): sessao de admin ou header x-admin-key — `?k=` nao vale mais
   adminOk: (req) => !!auth.validarSessao(auth.tokenDaRequisicao(req), 'admin')

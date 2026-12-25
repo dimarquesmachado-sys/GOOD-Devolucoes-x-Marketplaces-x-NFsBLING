@@ -112,6 +112,9 @@ function capturarFoto() {
   const ctx = canvas.getContext('2d');
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
+  // 25/12: a tira mostra a miniatura DAQUI, nao a foto pelo endereco publico do Supabase (e uma imagem de poucos KB, sem nada a soltar)
+  const miniatura = miniaturaDe(canvas);
+
   // Feedback visual
   btn.style.transform = 'scale(0.85)';
   setTimeout(() => { btn.style.transform = ''; }, 150);
@@ -131,6 +134,7 @@ function capturarFoto() {
     // e um upload fantasma que nunca saia de "subindo". Agora a resposta so atualiza a entrada que a originou, e so se
     // ela ainda estiver na lista corrente.
     const entrada = registrarFotoPendente(window.fotosUploadadas, blob);
+    entrada.miniatura = miniatura;
     atualizarCameraUI();
 
     // Upload (em paralelo - usuario pode tirar mais fotos enquanto sobe)
@@ -150,6 +154,15 @@ function capturarFoto() {
     if (estado === 'falhou') toast('Erro ao subir foto' + (resultado && resultado.erro ? ': ' + resultado.erro : ''), 'err');
     if (estado !== 'descartado') atualizarCameraUI();   // resposta de um fluxo que ja fechou nao redesenha o atual
   }, 'image/jpeg', 0.85);
+}
+
+function miniaturaDe(origem) {
+  try {
+    const m = document.createElement('canvas'), k = 160 / Math.max(origem.width, origem.height);
+    m.width = Math.max(1, Math.round(origem.width * k)); m.height = Math.max(1, Math.round(origem.height * k));
+    m.getContext('2d').drawImage(origem, 0, 0, m.width, m.height);
+    return m.toDataURL('image/jpeg', 0.7);
+  } catch (e) { return ''; }
 }
 
 // b716 (P1-07) - identidade das fotos: cada entrada tem um id proprio; a conclusao do upload acha a entrada por
@@ -267,7 +280,7 @@ function atualizarCameraUI() {
       </div>`;
     }
     return `<div class="camera-thumb">
-      <img src="${f.url}" alt="foto ${i+1}">
+      ${f.miniatura ? `<img src="${f.miniatura}" alt="foto ${i+1}">` : ''}
       ${numHtml}
       ${delBtn}
     </div>`;
