@@ -334,7 +334,7 @@ function storageFalso({ falharUpload } = {}) {
       let erro = null; try { await fora.conferirUltima(); } catch (x) { erro = x; }
       ok(/fora/.test(erro && erro.message) && fora.diagnostico().ultima_completa === null, '  Storage fora: erro dito, data continua desconhecida');
       const intervalos = []; r.ligar({ intervalo: (f, ms) => { intervalos.push(ms); return 1; } });
-      ok(JSON.stringify(intervalos) === '[300000,60000]', '  ligar: o relogio de 1 min de sempre e a leitura da data a cada 5');
+      ok(JSON.stringify(intervalos) === '[300000,300000,60000]', '  ligar: o relogio de 1 min de sempre, a leitura da data e a entrega pra fora a cada 5');
       const SRV = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
       ok(/app\.get\('\/api\/backup-alerta', \(req, res\) => \{ res\.set\('Access-Control-Allow-Origin', '\*'\); res\.json\(backupRotina\.situacao\(\)\); \}\);/.test(SRV) && /caminhosDoServico: \[[^\]]*'\/api\/backup-alerta'/.test(SRV), '⚠️ a rota da barra: so a situacao, e de pe com a GOOD desligada');
     }
