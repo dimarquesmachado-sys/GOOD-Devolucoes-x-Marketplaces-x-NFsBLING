@@ -30,7 +30,7 @@ const recorte = (src, ini, fim) => { const i = src.indexOf(ini), j = src.indexOf
   const SRV = ler('server.js'), mail = recorte(SRV, 'async function enviarEmailProblema', '// FASE 3: AREA ADMIN');
   ok(/attachments: anexos,/.test(mail) && !/href="\$\{url\}"|src="\$\{url\}"/.test(mail), '⚠️ o e-mail de producao usa os anexos');
 
-  const FICHA = ler('amb-devolucoes/public-AMB/js-AMB/defeitos-ficha.js'), PAINEL = ler('amb-devolucoes/public-AMB/painel-AMB.html');
+  const FICHA = ler('amb-devolucoes/public-AMB/js-AMB/defeitos-ficha.js'), PAINEL = require('./_fonte-painel').fonteCrua();
   const ctx = { window: { APP_BASE: '/girassol' } }; vm.createContext(ctx);
   vm.runInContext(recorte(FICHA, '  function srcSeguro(url)', '  function esc(s)'), ctx);
   ok(ctx.srcSeguro(BASE + 'ana/1.jpg') === '/girassol/api/foto/ana/1.jpg', '⚠️ 2. a ficha pede a foto ao servidor, na empresa: ' + ctx.srcSeguro(BASE + 'ana/1.jpg'));

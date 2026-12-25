@@ -4,6 +4,10 @@
 > espreita de notas, recados, peças retiradas, de-para de SKU, tags, ciclo de defeitos) e as fotos do
 > bucket `fotos-problema`. Tudo o resto (índices do ML/Magalu, caches, tokens) se reconstrói sozinho
 > ou se reautoriza.
+>
+> **Foto só com login (25/12):** nenhuma tela nem e-mail usa mais o endereço público da foto. Ela sai pelo servidor (`/api/foto` pro logado,
+> `/api/admin/foto` pro admin), que confere se é da empresa. O depósito `fotos-problema` pode ser fechado no Supabase; o endereço gravado na
+> triagem continua o mesmo e serve só de referência.
 
 Projeto Supabase do Devoluções: `sldnshulmhpmyjqrkstq` (as 3 empresas no mesmo projeto, tabelas por
 sufixo: sem sufixo = GOOD, `_amb`, `_girassol`). Fotos: bucket `fotos-problema`, pasta por empresa
@@ -124,7 +128,7 @@ Ordem pra voltar uma tabela inteira a um ponto no tempo:
 
 ## Fotos (Storage)
 
-- Nenhum fluxo do sistema apaga foto. Desde 25/12 nenhuma tela nem e-mail usa o endereço público dela: a foto sai pelo servidor, com login (o proxy `/api/admin/foto/...`
+- Nenhum fluxo do sistema apaga foto; o bucket é público de leitura (o proxy `/api/admin/foto/...`
   confere a dona antes de servir). O Supabase replica o Storage — não há cópia local de rotina.
 - Cópia manual, se precisar: painel do Supabase → *Storage* → `fotos-problema` → pasta da empresa →
   download; ou o botão "baixar todas as fotos" da ficha de defeito (P2-11), uma devolução por vez.
