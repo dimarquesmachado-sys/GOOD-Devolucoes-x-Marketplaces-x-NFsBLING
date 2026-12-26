@@ -873,6 +873,24 @@ async function devolucaoJaResolvida(ids) {
   } catch (e) { return false; }
 }
 
+/** 26/12/2026: quais recados ja cumpriram o papel, em 3 idas ao banco pra lista INTEIRA — era uma por recado, a cada abertura do painel (e
+ *  o painel pede a lista mais de uma vez). O criterio e o do devolucaoJaResolvida. Banco recusou = nenhum "resolvido" (o recado segue). */
+async function chavesDeDevolucaoResolvida(chaves) {
+  const ids = [...new Set((chaves || []).flatMap((c) => variantesId(c)))], achadas = new Set();
+  if (!supabase || !ids.length) return achadas;
+  const lotes = []; for (let i = 0; i < ids.length; i += 150) lotes.push(ids.slice(i, i + 150));
+  await Promise.all(['shipment_id', 'order_id', 'nf_chave'].flatMap((coluna) => lotes.map(async (lote) => {
+    const procurar = coluna === 'nf_chave' ? lote.filter((x) => /^\d{44}$/.test(x)) : lote;
+    if (!procurar.length) return;
+    try {
+      const { data, error } = await supabase.from('devolucoes').select(coluna + ', status, nf_numero').in(coluna, procurar);
+      if (error) throw new Error(error.message);
+      for (const d of (data || [])) if (d.status === 'concluido' || (d.nf_numero != null && String(d.nf_numero).trim() !== '')) achadas.add(String(d[coluna]));
+    } catch (e) { console.warn('[RECADOS] nao conferi as devolucoes por ' + coluna + ':', e.message); }
+  })));
+  return achadas;
+}
+
 async function recadoPendente(dados) {
   try {
     const ids = new Set();
@@ -7005,10 +7023,8 @@ app.get('/api/admin/recados', requerAdmin, async (req, res) => {
     // v4.45 - anexa se a devolucao daquele recado ja foi resolvida (triada/NF).
     // O recado continua na lista (historico agarrado ao pedido), mas sinalizado.
     const recados = data || [];
-    await Promise.all(recados.map(async (rc) => {
-      try { rc.resolvido = await devolucaoJaResolvida(variantesId(rc.chave)); }
-      catch (e) { rc.resolvido = false; }
-    }));
+    const resolvidas = await chavesDeDevolucaoResolvida(recados.map((rc) => rc.chave));
+    for (const rc of recados) rc.resolvido = variantesId(rc.chave).some((v) => resolvidas.has(v));
     return res.json({ ok: true, recados });
   } catch (e) { return res.status(500).json({ ok: false, erro: e.message }); }
 });

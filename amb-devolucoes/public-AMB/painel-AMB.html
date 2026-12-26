@@ -1245,7 +1245,7 @@
       const lista = Array.isArray(fotos) ? fotos.filter(Boolean) : [];
       if (!lista.length) return '';
       const compacto = !!(opcoes && opcoes.compacto);
-      const imgs = lista.map((url) => '<img src="' + escapeHtml(srcFoto(url)) + '" data-foto="' + escapeHtml(url) + '" alt="foto">').join('');
+      const imgs = lista.map((url) => '<img src="' + escapeHtml(srcFoto(url)) + '" data-foto="' + escapeHtml(url) + '" alt="foto" loading="lazy" decoding="async">').join('');   // 26/12: so baixa a foto que aparece na tela (abrir o painel baixava as de TODAS as fichas)
       const estilo = compacto ? 'background:#1565c0;color:white;font-size:11px;padding:6px 10px;' : 'background:#1565c0;color:white;';
       return '<div class="fotos-mini">' + imgs + '</div>'
         + '<div style="margin-top:8px;">'
