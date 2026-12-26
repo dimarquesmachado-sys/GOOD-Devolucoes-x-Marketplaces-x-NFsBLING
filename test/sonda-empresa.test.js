@@ -322,9 +322,10 @@ async function testeTokenAceitoDeVerdade() {
   const adapterOrig = axios.defaults.adapter;
   const envUrl = process.env.MOVER_PEDIDOS_URL, envKey = process.env.MOVER_PEDIDOS_KEY;
   process.env.MOVER_PEDIDOS_URL = 'https://mp-teste.local'; process.env.MOVER_PEDIDOS_KEY = 'k';
-  let modo = 'nada'; const urls = [];
+  let modo = 'nada'; const urls = [], chavesH = [];
   axios.defaults.adapter = async (c) => {
     urls.push(String(c.url));
+    chavesH.push((c.headers && (c.headers['x-admin-key'] || c.headers['X-Admin-Key'])) || null);
     const resp = (d, st = 200) => ({ data: d, status: st, statusText: 'OK', headers: {}, config: c });
     if (modo === 'guard') return resp({ error: 'not found' }, 404);
     if (modo === 'fora') throw new Error('ECONNREFUSED');
@@ -335,7 +336,7 @@ async function testeTokenAceitoDeVerdade() {
   pendente(async () => {
     const r1 = await cp.fn('girassol');
     ok(r1.ok === true && /girassol-backup-offline\/buscar-produto: rota e chave conferidas/.test(r1.detalhe) && !r1.aviso, '  Mover-Pedidos responde "busca vazia" ao ping: ok, rota e chave provadas');
-    ok(/girassol-backup-offline\/buscar-produto\?k=k$/.test(urls[urls.length - 1]), '  b674: pingou na pasta da FICHA SEM q — nenhuma busca, zero cota do Bling');
+    ok(/girassol-backup-offline\/buscar-produto$/.test(urls[urls.length - 1]) && chavesH[chavesH.length - 1] === 'k' && !/[?&]k=/.test(urls[urls.length - 1]), '  b674: pingou na pasta da FICHA SEM q e com a chave no cabecalho — nenhuma busca, zero cota do Bling');
     modo = 'guard'; const r2 = await cp.fn('ambtotal');
     ok(r2.ok === true && /NAO respondeu/.test(r2.detalhe) && /404/.test(r2.aviso) && /nao resolve codigo de barras/.test(r2.aviso), '  404 do guard: AVISO com o efeito (nao bloqueia ativar)');
     modo = 'fora'; const r3 = await cp.fn('good');
