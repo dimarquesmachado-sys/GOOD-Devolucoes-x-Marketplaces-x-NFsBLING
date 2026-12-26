@@ -83,24 +83,15 @@ console.log('2. scripts dentro dos HTML');
 // ── 3. A BATERIA INTEIRA (nao os testes que eu lembro) ──────────────
 console.log('3. testes (todos, nao os que eu lembro)');
 {
-  const testes = fs.readdirSync(path.join(RAIZ, 'test'))
-    .filter((f) => f.endsWith('.test.js')).sort();
-  let vermelhos = 0, lento = { ms: 0 };
-  for (const t of testes) {
-    const nome = t.replace('.test.js', '');
-    const r = await P.rodarTeste(path.join(RAIZ, 'test', t), {
-      cwd: RAIZ,
-      avisar: (ms, prazo) => console.log('  … ' + nome + ' ainda rodando (' + Math.round(ms / 1000) + ' s; prazo ' + Math.round(prazo / 1000) + ' s)'),
-    });
-    if (r.ms > lento.ms) lento = { nome, ms: r.ms };
-    if (r.ok) continue;
-    vermelhos++;
-    falhou = true;
-    console.log('  ' + nome.padEnd(46) + 'FALHOU');
-    console.log('      ' + r.causa.split('\n').join('\n      '));
-  }
-  console.log('  ' + (testes.length + ' testes').padEnd(46) + (vermelhos ? vermelhos + ' VERMELHO(S)' : 'todos verdes')
-    + (lento.nome ? ' · mais lento: ' + lento.nome + ' (' + Math.round(lento.ms / 1000) + ' s)' : ''));
+  const b = await P.rodarBateria(path.join(RAIZ, 'test'), {
+    cwd: RAIZ,
+    avisar: (nome, ms, prazo) => console.log('  … ' + nome + ' ainda rodando (' + Math.round(ms / 1000) + ' s; prazo ' + Math.round(prazo / 1000) + ' s)'),
+    aoTerminar: (nome, r) => { if (!r.ok) { console.log('  ' + nome.padEnd(46) + 'FALHOU'); console.log('      ' + r.causa.split('\n').join('\n      ')); } },
+  });
+  if (b.vermelhos.length) falhou = true;
+  if (!b.achados || b.executados !== b.achados) { falhou = true; console.log('  a bateria executou ' + b.executados + ' de ' + b.achados + ' testes'); }
+  console.log('  ' + (b.executados + ' de ' + b.achados + ' testes').padEnd(46) + (b.vermelhos.length ? b.vermelhos.length + ' VERMELHO(S)' : 'todos verdes')
+    + (b.lento.nome ? ' · mais lento: ' + b.lento.nome + ' (' + Math.round(b.lento.ms / 1000) + ' s)' : ''));
 }
 
 // ── 4. boot real ────────────────────────────────────────────────────

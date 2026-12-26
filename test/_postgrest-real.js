@@ -48,18 +48,23 @@ function portaLivre() {
 async function binario() {
   const bin = path.join(CACHE, 'postgrest');
   if (fs.existsSync(bin)) return bin;
+  /* 26/12: dois testes juntos podem baixar ao mesmo tempo — cada um baixa e abre numa pasta so dele, e o binario pronto entra no
+     lugar de uma vez (rename): ninguem ve um arquivo pela metade */
   fs.mkdirSync(CACHE, { recursive: true });
+  const obra = fs.mkdtempSync(path.join(CACHE, 'baixando-')), pronto = path.join(obra, 'postgrest');
+  try {
   const r = await fetch(URL_BIN, { redirect: 'follow', signal: AbortSignal.timeout(120000) });
   if (!r.ok) throw new Error('download do PostgREST ' + VERSAO + ' falhou: HTTP ' + r.status);
   const buf = Buffer.from(await r.arrayBuffer());
   const hash = crypto.createHash('sha256').update(buf).digest('hex');
   if (hash !== SHA256) throw new Error('PostgREST baixado NAO bate com o sha256 fixado (' + hash + ') — nao roda');
-  const tarball = path.join(CACHE, 'postgrest.tar.xz');
+  const tarball = path.join(obra, 'postgrest.tar.xz');
   fs.writeFileSync(tarball, buf);
-  execFileSync('tar', ['-xJf', tarball, '-C', CACHE]);
-  fs.rmSync(tarball, { force: true });
-  if (!fs.existsSync(bin)) throw new Error('o pacote do PostgREST nao trouxe o binario `postgrest`');
-  fs.chmodSync(bin, 0o755);
+  execFileSync('tar', ['-xJf', tarball, '-C', obra]);
+  if (!fs.existsSync(pronto)) throw new Error('o pacote do PostgREST nao trouxe o binario `postgrest`');
+  fs.chmodSync(pronto, 0o755);
+  fs.renameSync(pronto, bin);
+  } finally { fs.rmSync(obra, { recursive: true, force: true }); }
   return bin;
 }
 

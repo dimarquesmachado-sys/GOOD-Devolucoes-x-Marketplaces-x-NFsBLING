@@ -3,27 +3,27 @@
 // de SyntaxError e outro que sobe mas nunca responde: os dois tem que sair como falha, com motivo.
 // Roda com: node test/boot-real-detecta-morte.test.js
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { subir } = require('./_boot-real');
 let falhas = 0;
 const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o); };
-const RAIZ = path.join(__dirname, '..');
+const PASTA = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-mentira-'));   // fora do repositorio: outro teste pode estar copiando ele
 
 (async () => {
-  const quebrado = '_boot-real-quebrado.tmp.js';
-  fs.writeFileSync(path.join(RAIZ, quebrado), "console.log('subindo'); this is not javascript ((\n");
+  const quebrado = path.join(PASTA, 'quebrado.js');
+  fs.writeFileSync(quebrado, "console.log('subindo'); this is not javascript ((\n");
   const a = await subir({ arquivo: quebrado, tetoMs: 10000 });
   ok(a.morreuCedo && !a.subiu && /MORREU antes de responder/.test(a.motivo), '⚠️ SyntaxError no boot = morte antecipada detectada em segundos, nao "passou" (motivo: ' + a.motivo + ')');
   ok(/SyntaxError/.test(a.log()), '  o fim do log traz o SyntaxError');
-  fs.unlinkSync(path.join(RAIZ, quebrado));
 
-  const mudo = '_boot-real-mudo.tmp.js';
-  fs.writeFileSync(path.join(RAIZ, mudo), "setInterval(() => {}, 1000);\n");   // vivo, mas sem porta
+  const mudo = path.join(PASTA, 'mudo.js');
+  fs.writeFileSync(mudo, "setInterval(() => {}, 1000);\n");   // vivo, mas sem porta
   const t0 = Date.now();
   const b = await subir({ arquivo: mudo, tetoMs: 1500 });
   b.matar();
   ok(!b.subiu && !b.morreuCedo && /nao respondeu 200/.test(b.motivo) && Date.now() - t0 < 6000, '  processo vivo que nunca responde: falha pelo teto, com motivo (' + b.motivo + ')');
-  fs.unlinkSync(path.join(RAIZ, mudo));
+  fs.rmSync(PASTA, { recursive: true, force: true });
 
   // b738 (Codex #603): resposta com headers e corpo truncado (conexao cai antes do fim) tem que resolver, nao ficar pendente
   const net = require('net');

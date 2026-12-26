@@ -102,15 +102,17 @@ const { gerar } = require('../scripts/nova-empresa');
 // contrato e rodar os testes que `node verifica.js` roda. Antes da correção
 // isto quebrava com TypeError (aliases/dono_hoje ausentes).
 {
-  const contratoPath = path.join(RAIZ, 'contrato-empresas.json');
-  const antesContrato = fs.readFileSync(contratoPath, 'utf8');
+  /* 26/12 (Codex, #734): numa COPIA do repositorio. Antes a ficha era colada no contrato DE VERDADE por alguns instantes, e o
+     teste que rodasse junto lia quatro empresas. */
+  const antesContrato = fs.readFileSync(path.join(RAIZ, 'contrato-empresas.json'), 'utf8');
+  const copia = require('./_empresa-nova').copiaComEmpresaNova({ chave: 'aurora', nome: 'Aurora Comercio', ativa: false });
   const r = gerar('aurora', 'Aurora Comercio', 'aur');
   const contratoObj = JSON.parse(antesContrato);
   Object.assign(contratoObj.empresas, JSON.parse(r.contrato));
 
   const rodar = (arquivo) => {
     try {
-      execFileSync(process.execPath, [path.join(RAIZ, 'test', arquivo)], { stdio: 'pipe' });
+      execFileSync(process.execPath, [path.join(copia.dir, 'test', arquivo)], { cwd: copia.dir, stdio: 'pipe' });
       return { ok: true };
     } catch (err) {
       return { ok: false, saida: String((err.stdout || '') + (err.stderr || '')) };
@@ -118,15 +120,16 @@ const { gerar } = require('../scripts/nova-empresa');
   };
 
   try {
-    fs.writeFileSync(contratoPath, JSON.stringify(contratoObj, null, 2));
+    fs.writeFileSync(path.join(copia.dir, 'contrato-empresas.json'), JSON.stringify(contratoObj, null, 2));
     const c1 = rodar('contrato-empresas.test.js');
     ok(c1.ok, '⚠️ com a empresa colada, `test/contrato-empresas.test.js` passa'
        + (c1.ok ? '' : ('\n' + c1.saida.split('\n').filter((l) => /FALHA/.test(l)).join('\n'))));
     const c2 = rodar('fontes-de-verdade.test.js');
     ok(c2.ok, '  e `test/fontes-de-verdade.test.js` tambem passa'
        + (c2.ok ? '' : ('\n' + c2.saida.split('\n').filter((l) => /FALHA/.test(l)).join('\n'))));
+    ok(fs.readFileSync(path.join(RAIZ, 'contrato-empresas.json'), 'utf8') === antesContrato, '  e o contrato de verdade nao foi tocado');
   } finally {
-    fs.writeFileSync(contratoPath, antesContrato);
+    copia.apagar();
   }
 }
 
