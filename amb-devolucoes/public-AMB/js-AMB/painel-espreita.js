@@ -32,19 +32,19 @@
         const atual = window._espComentarios[chave] || '';
         area.innerHTML = '<div style="background:#faf5ff;border:1px solid #c9b3e6;border-radius:8px;padding:10px;margin-top:8px;">'
           + '<b style="font-size:12px;color:var(--marca-texto);">💬 Comentário / tratativa com o marketplace</b>'
-          + '<textarea id="espTexto-' + chave + '" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px;padding:8px;border:1px solid #ccc;border-radius:8px;font-size:13px;">' + escapeHtml(atual) + '</textarea>'
+          + '<textarea id="espTexto-' + escapeHtml(chave) + '" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px;padding:8px;border:1px solid #ccc;border-radius:8px;font-size:13px;">' + escapeHtml(atual) + '</textarea>'
           + '<div style="margin-top:6px;">'
-          + '<button onclick="espreitaSalvarComentario(\'' + chave + '\')" style="background:#2e7d32;color:#fff;' + btnCss + '">💾 Salvar</button> '
-          + '<button onclick="espreitaFechar(\'' + chave + '\')" style="background:#999;color:#fff;' + btnCss + '">✖ Cancelar</button>'
-          + '<span id="espErro-' + chave + '" style="font-size:12px;color:#c62828;margin-left:8px;"></span>'
+          + '<button onclick="espreitaSalvarComentario(\'' + jsArg(chave) + '\')" style="background:#2e7d32;color:#fff;' + btnCss + '">💾 Salvar</button> '
+          + '<button onclick="espreitaFechar(\'' + jsArg(chave) + '\')" style="background:#999;color:#fff;' + btnCss + '">✖ Cancelar</button>'
+          + '<span id="espErro-' + escapeHtml(chave) + '" style="font-size:12px;color:#c62828;margin-left:8px;"></span>'
           + '</div></div>';
       } else {
         area.innerHTML = '<div style="background:#fff8e1;border:1px solid #ffcc80;border-radius:8px;padding:10px;margin-top:8px;">'
           + '<b style="font-size:12px;">Marcar como JÁ PROCESSADO?</b> <span style="font-size:12px;color:#666;">Some do painel (chegou antes do app, ou já tratado).</span>'
           + '<div style="margin-top:6px;">'
-          + '<button onclick="espreitaConfirmarProcessado(\'' + chave + '\')" style="background:#2e7d32;color:#fff;' + btnCss + '">✅ Sim, processar</button> '
-          + '<button onclick="espreitaFechar(\'' + chave + '\')" style="background:#999;color:#fff;' + btnCss + '">✖ Cancelar</button>'
-          + '<span id="espErro-' + chave + '" style="font-size:12px;color:#c62828;margin-left:8px;"></span>'
+          + '<button onclick="espreitaConfirmarProcessado(\'' + jsArg(chave) + '\')" style="background:#2e7d32;color:#fff;' + btnCss + '">✅ Sim, processar</button> '
+          + '<button onclick="espreitaFechar(\'' + jsArg(chave) + '\')" style="background:#999;color:#fff;' + btnCss + '">✖ Cancelar</button>'
+          + '<span id="espErro-' + escapeHtml(chave) + '" style="font-size:12px;color:#c62828;margin-left:8px;"></span>'
           + '</div></div>';
       }
       area.style.display = '';
@@ -221,7 +221,7 @@
           for (const e of nb) {
             const m = MKT[e.marketplace] || { nome: e.marketplace, cor: '#616161' };
             html += '<div style="border-left:4px solid ' + m.cor + ';background:#fff;border-radius:8px;padding:8px 10px;margin-bottom:6px;">'
-              + '<span style="background:' + m.cor + ';color:#fff;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">' + m.nome + '</span> '
+              + '<span style="background:' + m.cor + ';color:#fff;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">' + escapeHtml(m.nome) + '</span> '
               + (e.pedido && e.marketplace === 'ml' ? '<input type="checkbox" class="chkAlerta" value="' + escapeHtml(String(e.pedido)) + '" style="margin-right:7px;transform:scale(1.2);"> ' : '')
               + '<b>' + escapeHtml(String(e.pedido || e.tracking || '-')) + '</b>'
               + (e.pack_id ? ' · <span style="font-size:11px;color:#555;">pack <code>' + escapeHtml(String(e.pack_id)) + '</code></span>' : '')
@@ -250,22 +250,22 @@
                       '</span>' : ''))
               + (e.comentario ? '<div style="font-size:12px;color:var(--marca-texto);background:#f3e5f5;border-radius:6px;padding:6px 8px;margin-top:6px;">💬 ' + comentarioComLinks(e.comentario, e.marketplace) + '</div>' : '')
               + '<div style="margin-top:6px;">'
-              + '<button onclick="espreitaAbrir(\'' + e.chave_nota + '\', \'processar\')" style="background:#2e7d32;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">✓ achei / já processado</button> '
-              + '<button onclick="espreitaAbrir(\'' + e.chave_nota + '\', \'comentar\')" style="background:var(--marca);color:var(--sobre-marca);border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">💬 ' + (e.comentario ? 'editar comentário' : 'comentário') + '</button>'
-              + ' <button id="btnAlerta-' + e.chave_nota + '" onclick="alertarEstoquista(\'' + escapeHtml(String(e.pedido || '')) + '\', \'' + escapeHtml(String(e.tracking || '')) + '\', \'' + e.chave_nota + '\')" style="background:#c62828;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">📣 ' + (recadoDaChave(e.pedido, e.tracking) ? 'aviso ✔' : 'aviso estoquista') + '</button>'
+              + '<button onclick="espreitaAbrir(\'' + jsArg(e.chave_nota) + '\', \'processar\')" style="background:#2e7d32;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">✓ achei / já processado</button> '
+              + '<button onclick="espreitaAbrir(\'' + jsArg(e.chave_nota) + '\', \'comentar\')" style="background:var(--marca);color:var(--sobre-marca);border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">💬 ' + (e.comentario ? 'editar comentário' : 'comentário') + '</button>'
+              + ' <button id="btnAlerta-' + escapeHtml(e.chave_nota) + '" onclick="alertarEstoquista(\'' + jsArg(e.pedido || '') + '\', \'' + jsArg(e.tracking || '') + '\', \'' + jsArg(e.chave_nota) + '\')" style="background:#c62828;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">📣 ' + (recadoDaChave(e.pedido, e.tracking) ? 'aviso ✔' : 'aviso estoquista') + '</button>'
               + '</div>'
               + (e.marketplace === 'magalu' && e.ticket ? (
                   '<div style="margin-top:5px;font-size:11px;color:#555;">🎫 Ticket: <a href="' + magaluLinkTicket(e.ticket) + '" target="_blank" rel="noopener" style="color:#1565c0;font-weight:700;text-decoration:none;">' + escapeHtml(String(e.ticket)) + '</a>'
-                  + ' <button title="alterar" onclick="magaluEditarTicket(\'' + escapeHtml(String(e.chave_nota)) + '\', \'' + escapeHtml(String(e.ticket)) + '\')" style="background:none;border:none;cursor:pointer;font-size:12px;">✏️</button>'
-                  + ' <button title="apagar" onclick="magaluApagarTicket(\'' + escapeHtml(String(e.chave_nota)) + '\')" style="background:none;border:none;cursor:pointer;font-size:12px;">🗑️</button></div>'
+                  + ' <button title="alterar" onclick="magaluEditarTicket(\'' + jsArg(e.chave_nota) + '\', \'' + jsArg(e.ticket) + '\')" style="background:none;border:none;cursor:pointer;font-size:12px;">✏️</button>'
+                  + ' <button title="apagar" onclick="magaluApagarTicket(\'' + jsArg(e.chave_nota) + '\')" style="background:none;border:none;cursor:pointer;font-size:12px;">🗑️</button></div>'
                 ) : '')
               + (e.marketplace === 'magalu' && !e.ticket ? (
                   '<div style="margin-top:5px;background:#eef;border-radius:8px;padding:6px 9px;">'
                   + '<span style="font-size:11px;color:#555;font-weight:700;">🎫 Nº do ticket:</span> '
                   + '<input id="tk_' + escapeHtml(String(e.chave_nota)) + '" placeholder="cole o protocolo" style="width:130px;padding:4px 7px;border:1px solid #c9b3e6;border-radius:6px;font-size:12px;">'
-                  + ' <button onclick="magaluSalvarTicket(\'' + escapeHtml(String(e.chave_nota)) + '\')" style="background:var(--marca);color:var(--sobre-marca);border:none;border-radius:6px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer;">salvar ticket</button></div>'
+                  + ' <button onclick="magaluSalvarTicket(\'' + jsArg(e.chave_nota) + '\')" style="background:var(--marca);color:var(--sobre-marca);border:none;border-radius:6px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer;">salvar ticket</button></div>'
                 ) : '')
-              + '<div id="espArea-' + e.chave_nota + '" style="display:none;"></div>' + '<div id="recadoArea-' + e.chave_nota + '" style="display:none;"></div></div>';
+              + '<div id="espArea-' + escapeHtml(e.chave_nota) + '" style="display:none;"></div>' + '<div id="recadoArea-' + escapeHtml(e.chave_nota) + '" style="display:none;"></div></div>';
             window._espComentarios[e.chave_nota] = e.comentario || '';
           }
           html += '</div>';
@@ -301,7 +301,7 @@
           const m = MKT[e.marketplace] || { nome: e.marketplace || '?', cor: '#616161' };
           const atrasada = (e.dias_em_transito || 0) > 30;
           html += '<div style="border:1px solid ' + (atrasada ? '#ef9a9a' : '#c9b3e6') + ';border-left:5px solid ' + (atrasada ? '#c62828' : 'var(--marca)') + ';border-radius:8px;padding:10px 12px;margin-bottom:8px;background:' + (atrasada ? '#fff5f5' : '#faf5ff') + ';">' +
-            '<span style="background:' + m.cor + ';color:#fff;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">' + m.nome + '</span> ' +
+            '<span style="background:' + m.cor + ';color:#fff;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">' + escapeHtml(m.nome) + '</span> ' +
             '<b>' + escapeHtml(String(e.pedido || e.tracking || '-')) + '</b>' +
             (e.pack_id ? ' · <span style="font-size:11px;color:#555;">pack <code>' + escapeHtml(String(e.pack_id)) + '</code></span>' : '') +
             (e.pedido && e.tracking ? ' · <code style="font-size:11px;">' + escapeHtml(String(e.tracking)) + '</code>' : '') +
@@ -340,13 +340,13 @@
               '</span>' : '') +
             (e.comentario ? '<div style="font-size:12px;color:var(--marca-texto);background:#f3e5f5;border-radius:6px;padding:6px 8px;margin-top:6px;">💬 ' + comentarioComLinks(e.comentario, e.marketplace) + '</div>' : '') +
             '<div style="margin-top:6px;">' +
-              '<button onclick="espreitaAbrir(\'' + e.chave_nota + '\', \'processar\')" style="background:#2e7d32;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">✓ já processado</button> ' +
-              '<button onclick="espreitaAbrir(\'' + e.chave_nota + '\', \'comentar\')" style="background:var(--marca);color:var(--sobre-marca);border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">💬 ' + (e.comentario ? 'editar comentário' : 'comentário') + '</button>' +
-              ' <button id="btnAlerta-' + e.chave_nota + '" onclick="alertarEstoquista(\'' + escapeHtml(String(e.pedido || '')) + '\', \'' + escapeHtml(String(e.tracking || '')) + '\', \'' + e.chave_nota + '\')" style="background:#c62828;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">📣 ' + (recadoDaChave(e.pedido, e.tracking) ? 'aviso ✔' : 'aviso estoquista') + '</button>' +
+              '<button onclick="espreitaAbrir(\'' + jsArg(e.chave_nota) + '\', \'processar\')" style="background:#2e7d32;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">✓ já processado</button> ' +
+              '<button onclick="espreitaAbrir(\'' + jsArg(e.chave_nota) + '\', \'comentar\')" style="background:var(--marca);color:var(--sobre-marca);border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">💬 ' + (e.comentario ? 'editar comentário' : 'comentário') + '</button>' +
+              ' <button id="btnAlerta-' + escapeHtml(e.chave_nota) + '" onclick="alertarEstoquista(\'' + jsArg(e.pedido || '') + '\', \'' + jsArg(e.tracking || '') + '\', \'' + jsArg(e.chave_nota) + '\')" style="background:#c62828;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">📣 ' + (recadoDaChave(e.pedido, e.tracking) ? 'aviso ✔' : 'aviso estoquista') + '</button>' +
             // v4.30 - ML: link pra mensagens DENTRO do pedido + texto pronto pra colar
             (e.marketplace === 'ml' && e.pedido ? (
               ' <a href="https://www.mercadolivre.com.br/vendas/novo/mensagens/' + encodeURIComponent(e.pedido) + '" target="_blank" rel="noopener" style="background:#f9a825;color:#000;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;text-decoration:none;">💬 mensagens do pedido</a>' +
-              ' <button id="cpml_' + escapeHtml(String(e.pedido)) + '" onclick="mlCopiarReclamacao(\'' + escapeHtml(String(e.pedido)) + '\', \'' + btoa(unescape(encodeURIComponent(String(e.produto || '')))) + '\', ' + (e.dias_em_transito || 0) + ', ' + (e.valor != null ? Number(e.valor) : 'null') + ')" style="background:#00695c;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">📋 copiar texto</button>'
+              ' <button id="cpml_' + escapeHtml(String(e.pedido)) + '" onclick="mlCopiarReclamacao(\'' + jsArg(e.pedido) + '\', \'' + btoa(unescape(encodeURIComponent(String(e.produto || '')))) + '\', ' + (e.dias_em_transito || 0) + ', ' + (e.valor != null ? Number(e.valor) : 'null') + ')" style="background:#00695c;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">📋 copiar texto</button>'
             ) : '') +
             // v4.30 - Shopee: link pro pedido (o 🔗 ja resolve o de-para order_sn->id interno)
             (e.marketplace === 'shopee' && e.pedido ? (
@@ -360,20 +360,20 @@
             (e.marketplace === 'magalu' && e.ticket ? (
               '<div style="margin-top:6px;font-size:11px;color:#555;">' +
                 '🎫 Ticket: <a href="' + magaluLinkTicket(e.ticket) + '" target="_blank" rel="noopener" style="color:#1565c0;font-weight:700;text-decoration:none;">' + escapeHtml(String(e.ticket)) + '</a>' +
-                ' <button title="alterar" onclick="magaluEditarTicket(\'' + escapeHtml(String(e.chave_nota)) + '\', \'' + escapeHtml(String(e.ticket)) + '\')" style="background:none;border:none;cursor:pointer;font-size:12px;">✏️</button>' +
-                ' <button title="apagar" onclick="magaluApagarTicket(\'' + escapeHtml(String(e.chave_nota)) + '\')" style="background:none;border:none;cursor:pointer;font-size:12px;">🗑️</button>' +
+                ' <button title="alterar" onclick="magaluEditarTicket(\'' + jsArg(e.chave_nota) + '\', \'' + jsArg(e.ticket) + '\')" style="background:none;border:none;cursor:pointer;font-size:12px;">✏️</button>' +
+                ' <button title="apagar" onclick="magaluApagarTicket(\'' + jsArg(e.chave_nota) + '\')" style="background:none;border:none;cursor:pointer;font-size:12px;">🗑️</button>' +
               '</div>'
             ) : '') +
             (e.marketplace === 'magalu' && !e.ticket ? (
               '<div style="margin-top:6px;background:#eef;border-radius:8px;padding:6px 9px;">' +
                 '<span style="font-size:11px;color:#555;font-weight:700;">🎫 Nº do ticket:</span> ' +
                 '<input id="tk_' + escapeHtml(String(e.chave_nota)) + '" placeholder="cole o protocolo" style="width:130px;padding:4px 7px;border:1px solid #c9b3e6;border-radius:6px;font-size:12px;">' +
-                ' <button onclick="magaluSalvarTicket(\'' + escapeHtml(String(e.chave_nota)) + '\')" style="background:var(--marca);color:var(--sobre-marca);border:none;border-radius:6px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer;">salvar ticket</button>' +
-                ' <button id="cp_' + escapeHtml(String(e.pedido || '')) + '" onclick="magaluCopiarReclamacao(\'' + escapeHtml(String(e.pedido || '')) + '\', \'' + btoa(unescape(encodeURIComponent(String(e.produto || '')))) + '\', ' + (e.dias_em_transito || 0) + ', ' + (e.valor != null ? Number(e.valor) : 'null') + ')" style="background:#00695c;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;">📋 copiar texto</button>' +
+                ' <button onclick="magaluSalvarTicket(\'' + jsArg(e.chave_nota) + '\')" style="background:var(--marca);color:var(--sobre-marca);border:none;border-radius:6px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer;">salvar ticket</button>' +
+                ' <button id="cp_' + escapeHtml(String(e.pedido || '')) + '" onclick="magaluCopiarReclamacao(\'' + jsArg(e.pedido || '') + '\', \'' + btoa(unescape(encodeURIComponent(String(e.produto || '')))) + '\', ' + (e.dias_em_transito || 0) + ', ' + (e.valor != null ? Number(e.valor) : 'null') + ')" style="background:#00695c;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;">📋 copiar texto</button>' +
               '</div>'
             ) : '') +
             '</div>' +
-            '<div id="espArea-' + e.chave_nota + '" style="display:none;"></div>' + '<div id="recadoArea-' + e.chave_nota + '" style="display:none;"></div></div>';
+            '<div id="espArea-' + escapeHtml(e.chave_nota) + '" style="display:none;"></div>' + '<div id="recadoArea-' + escapeHtml(e.chave_nota) + '" style="display:none;"></div></div>';
           window._espComentarios[e.chave_nota] = e.comentario || '';
         }
         lista.innerHTML = html;

@@ -127,6 +127,12 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  // 26/12/2026 (check do Devolucoes) - texto dentro de onclick="f('...')": o navegador DESFAZ o &#39; antes de rodar o codigo,
+  // entao `esc` nao protege ali. A mesma regra do jsArg do painel e da triagem.
+  function argJs(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;')
+      .replace(/</g, '\\x3C').replace(/\r?\n/g, ' ');
+  }
   function dataBr(v) {
     if (!v) return '-';
     try { return new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); }
@@ -1388,9 +1394,9 @@
     html += '<div style="border-top:1px solid #eee;margin-top:16px;padding-top:12px;display:flex;gap:8px;flex-wrap:wrap;">'
       + '<button onclick="retirarPeca(\'' + esc(it.id) + '\')" '
       + 'style="flex:1;min-width:150px;background:#854F0B;color:#fff;border:none;border-radius:9px;padding:13px;font-weight:700;cursor:pointer;">🔧 Peça Retirada</button>'
-      + '<button onclick="abrirMontarBoa(\'' + esc(it.id) + '\',\'' + esc(it.sku || '') + '\')" '
+      + '<button onclick="abrirMontarBoa(\'' + esc(it.id) + '\',\'' + argJs(it.sku || '') + '\')" '
       + 'style="flex:1;min-width:150px;background:#116B4E;color:#fff;border:none;border-radius:9px;padding:13px;font-weight:700;cursor:pointer;">✅ Montei Uma Boa</button>'
-      + '<button onclick="pedirDescarte(\'' + esc(it.id) + '\',\'' + esc(it.sku || '') + '\')" '
+      + '<button onclick="pedirDescarte(\'' + esc(it.id) + '\',\'' + argJs(it.sku || '') + '\')" '
       + 'style="flex:1;min-width:150px;background:#9E1A1A;color:#fff;border:none;border-radius:9px;padding:13px;font-weight:700;cursor:pointer;">🗑️ Pedir Descarte</button>'
       + '</div>'
       // b166 - EXCLUIR REGISTRO (so admin, motivo obrigatorio). Soft

@@ -8,7 +8,7 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
 const h = fs.readFileSync(path.join(__dirname, '..', 'amb-devolucoes', 'public-AMB', 'painel-AMB.html'), 'utf8');
 const i = h.indexOf('function itemHtmlProblema'); const j = h.indexOf('function itemHtmlDivergente', i);
 const card = h.slice(i, j);
-ok(/'problema', '\$\{serieDoRegistro\(d\)\}', \$\{!!d\.so_rascunho\}\)/.test(card), '⚠️ o card de PROBLEMA manda "problema" pro Gerar NF (a fila decide, nao o texto do status de cada empresa)');
+ok(/'problema', '\$\{jsArg\(serieDoRegistro\(d\)\)\}', \$\{!!d\.so_rascunho\}\)/.test(card), '⚠️ o card de PROBLEMA manda "problema" pro Gerar NF (a fila decide, nao o texto do status de cada empresa)');
 const m = h.match(/var ehProblema = (\/[^\n]+?\/i)\.test\(String\(statusTriagem \|\| ''\)\);/);
 const re = m && eval(m[1]);
 ok(re && re.test('problema'), '⚠️ com isso o modal marca o deposito de DEFEITOS (regra de producao: ' + (m && m[1]) + ')');

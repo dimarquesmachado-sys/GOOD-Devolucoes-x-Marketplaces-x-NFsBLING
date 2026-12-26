@@ -50,7 +50,7 @@ async function buscarEansFaltantes() {
         if (it.ean && !span.innerHTML.includes('EAN')) {
           span.innerHTML = span.innerHTML.replace(
             ` · <strong id="bipItem${idx}">`,
-            ` · EAN <strong>${it.ean}</strong> · <strong id="bipItem${idx}">`
+            ` · EAN <strong>${escapeHtml(it.ean)}</strong> · <strong id="bipItem${idx}">`
           );
         }
       }

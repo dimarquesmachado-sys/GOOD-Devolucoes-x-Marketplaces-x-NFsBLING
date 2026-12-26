@@ -30,6 +30,17 @@ function escapeHtml(s) {
   if (s == null) return '';
   return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 }
+// 26/12/2026 (check do Devolucoes) - TEXTO DE FORA DENTRO DE onclick="f('...')": o navegador DESFAZ o &#39; do escapeHtml antes
+// de rodar o codigo, e o apostrofo fecha a string. A mesma regra do jsArg do painel (b308). E o link que vem num registro so
+// vira <a> se for http(s): outro esquema (javascript:) = ''.
+function jsArg(v) {
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;')
+    .replace(/</g, '\\x3C').replace(/\r?\n/g, ' ');
+}
+function linkSeguro(u) {
+  const s = String(u == null ? '' : u).trim();
+  return /^https?:\/\//i.test(s) ? escapeHtml(s) : '';
+}
 
 // ================ SONS DE FEEDBACK ================
 function beepOk() {

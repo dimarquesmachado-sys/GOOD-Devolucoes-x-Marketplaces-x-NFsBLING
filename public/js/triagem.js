@@ -1067,7 +1067,7 @@ async function buscarProdutoDivergente() {
         <span style="font-size:11px; color:#666;">
           SKU <strong>${escapeHtml(produto.codigo || codigo)}</strong>
           ${produto.gtin ? ` · EAN <strong>${escapeHtml(produto.gtin)}</strong>` : ''}
-          · ID Bling: <code>${produto.id || '?'}</code>
+          · ID Bling: <code>${escapeHtml(produto.id || '?')}</code>
         </span>
         ${caixa ? `<br><span style="font-size:11px; color:#0d47a1;">📦 Etiqueta da caixa ${caixa.n}${caixa.de ? ' de ' + caixa.de : ''} — é o mesmo produto (registra no SKU dele).</span>` : ''}
       `;

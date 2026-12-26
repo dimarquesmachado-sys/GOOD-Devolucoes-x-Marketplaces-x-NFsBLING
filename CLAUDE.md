@@ -149,6 +149,9 @@ Este é um ponto frequente de regressão.
 
 - HTML, JavaScript externo e handlers inline dependem de IDs e nomes globais. Ao renomear
   ou mover algo, pesquise todas as referências.
+- **Texto que vem de fora nunca vira código** (26/12/2026: um campo adulterado rodava no painel com a sessão do admin). No HTML,
+  `escapeHtml`; dentro de `onclick="f('...')"`, `jsArg` (ali o `escapeHtml` NÃO protege: o navegador desfaz o `&#39;` antes de rodar,
+  e um título com apóstrofo quebra o botão); link gravado num registro, `linkSeguro`. `test/texto-de-fora-navegador.test.js` cobra.
 - Uma mudança visual precisa preservar o fluxo no celular e os estados intermediários.
 - Não duplique lógica entre arquivos para "garantir"; encontre qual arquivo é a fonte real.
 - Quando houver alteração visual perceptível, abra a aplicação e registre uma captura para

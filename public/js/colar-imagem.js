@@ -357,11 +357,11 @@
     if (lista.length === 1 && !perguntar && lista[0].certo !== false) { usar(lista[0].valor); return; }
     status(lista.length === 1 ? 'achei este número na etiqueta — é o Ref. ID? toque nele pra buscar.' : 'achei mais de um código — qual é o certo?');
     opcoesEl.innerHTML = lista.slice(0, 4).map(function (c) {
-      return '<button type="button" onclick="usarCodigoColado(\'' + c.valor + '\')" '
+      return '<button type="button" onclick="usarCodigoColado(\'' + jsArg(c.valor) + '\')" '
         + 'style="display:block;width:100%;text-align:left;margin-bottom:4px;background:#fff;'
         + 'border:1px solid #e4dcf1;border-radius:8px;padding:7px 9px;cursor:pointer;font-size:12.5px;">'
-        + '<b style="font-family:ui-monospace,monospace;">' + c.valor + '</b> '
-        + '<span style="color:#71659a;font-size:11px;">' + c.tipo + '</span></button>';
+        + '<b style="font-family:ui-monospace,monospace;">' + escapeHtml(c.valor) + '</b> '
+        + '<span style="color:#71659a;font-size:11px;">' + escapeHtml(c.tipo) + '</span></button>';
     }).join('');
   }
 

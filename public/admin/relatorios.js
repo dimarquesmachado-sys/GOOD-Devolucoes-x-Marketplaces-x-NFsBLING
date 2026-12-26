@@ -75,6 +75,16 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+// 26/12/2026 (check do Devolucoes) - as mesmas regras da triagem (public/js/helpers.js): texto dentro de onclick="f('...')" e
+// link gravado no registro (so http/https)
+function jsArg(v) {
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;')
+    .replace(/</g, '\\x3C').replace(/\r?\n/g, ' ');
+}
+function linkSeguro(u) {
+  const s = String(u == null ? '' : u).trim();
+  return /^https?:\/\//i.test(s) ? escapeHtml(s) : '';
+}
 
 function setarDatasPadrao() {
   // Default: ultimos 30 dias
@@ -363,13 +373,13 @@ function renderizarTabela(devolucoes) {
 
     html += '<tr>';
     html += `<td>${fmtData(d.created_at)}</td>`;
-    html += `<td><span class="tipo-badge tipo-${d.tipo}">${d.tipo}</span></td>`;
+    html += `<td><span class="tipo-badge tipo-${escapeHtml(d.tipo)}">${escapeHtml(d.tipo)}</span></td>`;
     // (A313) um produto por linha da celula; com mais de um, a quantidade de cada um ao lado do SKU
     html += `<td>${itens.map((it) => `<strong>${escapeHtml(it.sku || '—')}</strong>${itens.length > 1 ? ` <small>×${it.qtd}</small>` : ''}`).join('<br>')}</td>`;
     html += `<td class="produto-celula">${itens.map((it) => escapeHtml(it.titulo || '—')).join('<br>')}</td>`;
     html += `<td>${qtde}</td>`;
     html += `<td${d.valor_aproximado ? ' title="Valor aproximado: triagem antiga, sem o preço de cada item que voltou"' : ''}>${fmtMoeda(valor)}${d.valor_aproximado ? ' ≈' : ''}${d.itens_sem_preco > 0 ? ' <small title="' + d.itens_sem_preco + ' item(ns) sem preço, fora da soma">(+' + d.itens_sem_preco + ' s/ preço)</small>' : ''}</td>`;
-    html += `<td>${d.nf_link_danfe ? `<a href="${escapeHtml(d.nf_link_danfe)}" target="_blank">${escapeHtml(d.nf_numero || '?')}</a>` : escapeHtml(d.nf_numero || '—')}</td>`;
+    html += `<td>${linkSeguro(d.nf_link_danfe) ? `<a href="${linkSeguro(d.nf_link_danfe)}" target="_blank">${escapeHtml(d.nf_numero || '?')}</a>` : escapeHtml(d.nf_numero || '—')}</td>`;
     html += `<td>${escapeHtml(d.buyer_nome || '—')}${d.buyer_nickname ? `<br><small style="color:#666;">${escapeHtml(d.buyer_nickname)}</small>` : ''}</td>`;
     html += `<td>${escapeHtml(d.order_id || '—')}</td>`;
     html += `<td>${escapeHtml(d.pedido_bling_numero || '—')}</td>`;
@@ -425,7 +435,7 @@ function renderizarListaTags() {
     <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f0f0f0;">
       <span class="tag" style="background:${escapeHtml(t.cor)};">${escapeHtml(t.nome)}</span>
       <span style="flex:1;font-size:12px;color:#666;">${escapeHtml(t.cor)}</span>
-      <button class="btn danger" onclick="excluirTag('${t.id}', '${escapeHtml(t.nome).replace(/'/g, "\\'")}')">Excluir</button>
+      <button class="btn danger" onclick="excluirTag('${t.id}', '${jsArg(t.nome)}')">Excluir</button>
     </div>
   `).join('');
 }
