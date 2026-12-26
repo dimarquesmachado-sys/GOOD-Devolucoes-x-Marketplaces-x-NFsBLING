@@ -92,6 +92,7 @@ function conectar() {
     const { createClient } = require('@supabase/supabase-js');
     cliente = createClient(cfg.supabase.url, cfg.supabase.key, {
       auth: { persistSession: false },
+      global: { fetch: require('../../lib/banco-com-prazo').fetchDoBanco },   // 26/12/2026: banco parado tem prazo
     });
     console.log(`[${TAG_EMP}/Supabase] conectado`);
   } catch (e) {
