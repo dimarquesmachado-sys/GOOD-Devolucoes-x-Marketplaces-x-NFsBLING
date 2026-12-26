@@ -29,6 +29,7 @@ function limparTelaDepoisDeGravar(ms) {
 
 // ================ TRIAGEM - APROVAR COM BIPAGEM ================
 function abrirModalAprovar() {
+  esquecerTriagemPausada();
   if (!ultimaBusca) return;
   const order = ultimaBusca.order || {};
   const nf = ultimaBusca.nf || {};
@@ -128,6 +129,7 @@ function abrirModalAprovar() {
 }
 
 async function confirmarAprovar() {
+  const geracao = _buscaSeq;   // 26/12: a devolucao que esta na tela agora (ver recadoNaRecusa)
   if (!ultimaBusca) return;
   const btn = document.getElementById('btnConfirmarAprovar');
   btn.disabled = true;
@@ -197,7 +199,7 @@ async function confirmarAprovar() {
       btn.innerHTML = '✅ Confirmar';
       alert('⚠️ NAO DA PRA APROVAR\n\n' + d.erro);
       if (typeof inputCodigo !== 'undefined' && inputCodigo) { inputCodigo.value = ''; inputCodigo.focus(); }
-    } else if (recadoNaRecusa(d)) {   // 26/12: recado sem ciencia que o bipe nao trouxe — o cartao apareceu no topo
+    } else if (recadoNaRecusa(d, geracao, () => document.getElementById('modalAprovar').classList.add('show'))) {   // 26/12: recado que o bipe nao trouxe
       btn.disabled = false;
       btn.innerHTML = '✅ Confirmar';
     } else if (r.status === 409 && d.erro === 'duplicata') {
@@ -420,6 +422,7 @@ function avisarFotosPendentes(d, fotos) {
 
 // ================ TRIAGEM - PROBLEMA ================
 function abrirModalProblema() {
+  esquecerTriagemPausada();
   // Reset estado
   window.fotosUploadadas = [];
   window._fluxoParcial = false; // v3.17.0 - garante fluxo problema (nao parcial)
@@ -716,6 +719,7 @@ function operacaoDoConserto(pc) {
 }
 
 async function enviarProblema() {
+  const geracao = _buscaSeq;   // 26/12: a devolucao que esta na tela agora (ver recadoNaRecusa)
   const fotos = window.fotosUploadadas || [];
   const fotosOk = fotos.filter(f => !f.uploading && f.url).map(f => f.url);
   const semFotos = semFotosMarcado();   // b778: so admin
@@ -787,7 +791,7 @@ async function enviarProblema() {
           if (typeof inputCodigo !== 'undefined' && inputCodigo) { inputCodigo.value = ''; inputCodigo.focus(); }
           return;
         }
-        if (recadoNaRecusa(dc)) return;   // 26/12: idem
+        if (recadoNaRecusa(dc, geracao, enviarProblema)) return;   // 26/12: idem
         toast(dc.erro || 'falhou', 'err');
         return;
       }
@@ -856,7 +860,7 @@ async function enviarProblema() {
         mostrarSucesso('\u26a0\ufe0f Problema reportado!', 'Email enviado pra Diego. Aguarde retorno.');
         limparTelaDepoisDeGravar(2500);
       }
-    } else if (recadoNaRecusa(d)) {   // 26/12: idem
+    } else if (recadoNaRecusa(d, geracao, enviarProblema)) {   // 26/12: idem
     } else if (r.status === 409 && d.erro === 'duplicata') {
       toast('Esta devolucao ja foi triada antes!', 'err');
       if (ultimaBusca?.shipment?.id) verificarTriagemExistente(ultimaBusca.shipment.id);
@@ -892,6 +896,7 @@ let divergenteEstado = {
 };
 
 function abrirModalDivergente() {
+  esquecerTriagemPausada();
   if (!ultimaBusca) return;
 
   // Reset estado
@@ -1137,6 +1142,7 @@ function abrirConfirmacaoDivergente(fotosOk) {
 
 // Envio final pro backend
 async function encerrarDivergente() {
+  const geracao = _buscaSeq;   // 26/12: a devolucao que esta na tela agora (ver recadoNaRecusa)
   const btn = document.getElementById('btnEncerrarDivergente');
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner-mini"></span>Salvando...';
@@ -1211,7 +1217,7 @@ async function encerrarDivergente() {
       );
       if (!d.aviso) toast('Divergente registrado!', 'ok');
       limparTelaDepoisDeGravar(2800);
-    } else if (recadoNaRecusa(d)) {   // 26/12: recado sem ciencia que o bipe nao trouxe — o cartao apareceu no topo
+    } else if (recadoNaRecusa(d, geracao, () => document.getElementById('modalConfirmacaoDivergente').classList.add('show'))) {   // 26/12: recado que o bipe nao trouxe
       btn.disabled = false;
       btn.innerHTML = '✅ Sim, Registrar';
     } else if (r.status === 409 && d.erro === 'duplicata') {
@@ -1286,6 +1292,7 @@ function abrirConfirmacaoParcial(fotosOk) {
 
 // Envio final pro backend
 async function encerrarParcial() {
+  const geracao = _buscaSeq;   // 26/12: a devolucao que esta na tela agora (ver recadoNaRecusa)
   const btn = document.getElementById('btnEncerrarParcial');
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner-mini"></span>Enviando...';
@@ -1367,7 +1374,7 @@ async function encerrarParcial() {
       btn.innerHTML = '✅ Sim, Encerrar';
       alert('⚠️ NAO DA PRA APROVAR\n\n' + d.erro);
       if (typeof inputCodigo !== 'undefined' && inputCodigo) { inputCodigo.value = ''; inputCodigo.focus(); }
-    } else if (recadoNaRecusa(d)) {   // 26/12: recado sem ciencia que o bipe nao trouxe — o cartao apareceu no topo
+    } else if (recadoNaRecusa(d, geracao, () => document.getElementById('modalConfirmacaoParcial').classList.add('show'))) {   // 26/12: recado que o bipe nao trouxe
       btn.disabled = false;
       btn.innerHTML = '✅ Sim, Encerrar';
     } else if (r.status === 409 && d.erro === 'duplicata') {

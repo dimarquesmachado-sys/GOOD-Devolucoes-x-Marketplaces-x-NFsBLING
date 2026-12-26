@@ -947,6 +947,7 @@ window.irProRecado = function () {
   }
   // v3.18.0 - 3 botoes: APROVAR (verde), PROBLEMA (vermelho), DIVERGENTE (roxo)
   cont.innerHTML = `
+    ${triagemPausada() ? `<button type="button" id="continuarTriagem" onclick="continuarTriagemPausada()" style="display:block;width:100%;margin-bottom:12px;background:#1565c0;color:#fff;border:none;border-radius:10px;padding:13px 14px;font-size:15px;font-weight:800;cursor:pointer;">↩️ Continuar de onde parou<br><span style="font-size:12.5px;font-weight:600;">a triagem já estava pronta — as fotos ficaram</span></button>` : ''}
     <div class="triagem-instrucao">
       Confere o produto, abre o pacote e escolhe abaixo:
     </div>
@@ -1213,22 +1214,42 @@ function htmlDoRecado(rc) {
 
 /** 26/12/2026: o servidor recusou a triagem porque ha recado sem o "OK, ciente" que o BIPE NAO TROUXE — o admin escreveu com o pacote ja
  *  aberto na mesa, ou o recado e preso ao numero da NF, que so foi achado depois. Bipar de novo nem sempre o traria: o cartao aparece aqui
- *  mesmo, no topo, e os botoes ficam travados ate o OK (a mesma trava de sempre). true = era recado, e ja foi mostrado. */
-function recadoNaRecusa(d) {
+ *  mesmo, no topo, e os botoes ficam travados ate o OK (a mesma trava de sempre).
+ *    geracao   — a `_buscaSeq` de quando a triagem saiu: se ja foi bipada OUTRA devolucao, o recado nao entra na tela dela (Codex #740);
+ *    continuar — reabre a triagem que ja estava pronta (produto, quantidade e fotos): depois do OK aparece o botao pra seguir dela.
+ *  true = era recado, e ja foi tratado. */
+function recadoNaRecusa(d, geracao, continuar) {
   const lista = (d && d.recado_pendente && Array.isArray(d.recados)) ? d.recados.filter(rc => rc && rc.id != null && !rc.ciente_em) : [];
+  if (!lista.length) return false;
+  if (geracao !== _buscaSeq) {
+    toast('A devolução ANTERIOR não foi gravada: tem recado sobre ela. Bipe ela de novo pra ler.', 'err');
+    return true;
+  }
   const card = divResultado && divResultado.querySelector('.card');
-  if (!lista.length || !card) return false;
+  if (!card) return false;
   document.querySelectorAll('.modal-bg.show').forEach(m => m.classList.remove('show'));
-  for (const rc of lista) {
+  for (const rc of lista.slice().reverse()) {
     const velho = document.getElementById('recado-' + rc.id);   // o cartao ja lido volta a pedir o OK (o admin editou o recado)
     if (velho) velho.remove();
     card.insertAdjacentHTML('afterbegin', htmlDoRecado(rc));
   }
   window._recadosPendentes = lista.map(rc => rc.id);
+  window._triagemPausada = { geracao, continuar };
   renderizarBotoesTriagem();
   window.irProRecado();
   toast('Tem RECADO sobre esta devolução: leia e clique em "OK, ciente" pra liberar', 'err');
   return true;
+}
+/** a triagem que parou por causa do recado, se ainda e a desta tela */
+function triagemPausada() {
+  const p = window._triagemPausada;
+  return p && p.geracao === _buscaSeq && typeof p.continuar === 'function' ? p : null;
+}
+function continuarTriagemPausada() { const p = triagemPausada(); if (p) p.continuar(); }
+/** comecou outra triagem do zero (os botoes de sempre): a que estava pronta deixa de valer */
+function esquecerTriagemPausada() {
+  window._triagemPausada = null;
+  const b = document.getElementById('continuarTriagem'); if (b) b.remove();
 }
 
 // v3.32 - ciencia do recado (registra quem leu e quando)

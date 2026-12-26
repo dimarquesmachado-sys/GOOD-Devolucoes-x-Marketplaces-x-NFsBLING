@@ -108,10 +108,40 @@ const venda = (codigo) => ({ ok: true, encontrado: true, codigo, recados: [],
       ok(st === 409 && gravadas() === n && v.cartao && /me chama/.test(v.texto) && v.primeiro && v.travada && v.modais === 0 && v.largura <= 412 && !v.xss,
         '⚠️ tela: o recado que o bipe nao trouxe aparece no topo, nada foi gravado e os botoes travaram (' + JSON.stringify({ st, ...v, texto: v.texto.length }) + ')');
       if (process.env.CAPTURA_RECADO) { await page.waitForTimeout(900); await page.screenshot({ path: process.env.CAPTURA_RECADO + '/recado-' + e.nome + '.png' }); }
-      await Promise.all([page.waitForResponse((r) => /\/api\/recado\/503\/ciente/.test(r.url())), page.click('#recado-503 button')]);
-      await page.waitForSelector('.triagem-btn-divergente', { state: 'visible', timeout: 8000 });
-      n = gravadas(); const st2 = await enviar();
-      ok(st2 === 200 && gravadas() === n + 1 && erros.length === 0, '⚠️ tela: deu o "OK, ciente", os botoes voltaram e a mesma triagem gravou (' + JSON.stringify({ st2, gravou: gravadas() - n, erros }) + ')');
+      const ciente = (id) => Promise.all([page.waitForResponse((r) => r.url().includes('/api/recado/' + id + '/ciente')), page.click('#recado-' + id + ' button')]);
+      await ciente(503); await page.waitForSelector('.triagem-btn-divergente', { state: 'visible', timeout: 8000 });
+      if (process.env.CAPTURA_RECADO) { await page.locator('#continuarTriagem').scrollIntoViewIfNeeded(); await page.waitForTimeout(3500); await page.screenshot({ path: process.env.CAPTURA_RECADO + '/continuar-' + e.nome + '.png' }); }
+      n = gravadas(); await page.click('#continuarTriagem');   // a triagem que ja estava pronta: sem bipar o produto nem fotografar de novo
+      await page.waitForFunction(() => document.getElementById('modalConfirmacaoDivergente').classList.contains('show'), null, { timeout: 8000 });
+      const [r2] = await Promise.all([page.waitForResponse((r) => /\/api\/triagem\/divergente/.test(r.url())), page.click('#btnEncerrarDivergente')]), mandou = JSON.parse(r2.request().postData());
+      ok(r2.status() === 200 && gravadas() === n + 1 && mandou.fotos.length === 3 && mandou.produto_correto_sku === 'OUTRO-SKU' && erros.length === 0,
+        '⚠️ tela: deu o "OK, ciente" e "Continuar de onde parou" grava a mesma triagem, com o produto e as 3 fotos (' + JSON.stringify({ st: r2.status(), gravou: gravadas() - n, fotos: mandou.fotos.length, erros }) + ')');
+
+      // o PROBLEMA (a camera ja fechou o quadro): continua com as 6 fotos; e quem comeca do zero perde o botao
+      const bipar = async (codigo) => { await page.waitForTimeout(3200); await page.fill('#codigo', codigo); await page.press('#codigo', 'Enter'); await page.waitForFunction((t) => document.getElementById('resultado').innerText.includes(t), 'Venda ' + codigo, { timeout: 8000 }); await page.waitForSelector('.triagem-btn-problema', { state: 'visible', timeout: 8000 }); };
+      await bipar('48219999888'); recados().push(novo(505, '48219999888', 'segundo caso'));
+      const problema = () => page.evaluate((f) => { abrirModalProblema(); document.getElementById('problemaDescricao').value = 'riscado'; document.getElementById('problemaLocal').value = 'A-01'; fecharModal('modalProblema'); window.fotosUploadadas = f.map((url) => ({ url })); return enviarProblema(); }, FOTOS(6));
+      n = gravadas(); await problema(); await page.waitForSelector('#recado-505', { timeout: 8000 }); const parou = gravadas() === n; await ciente(505);
+      await page.waitForSelector('#continuarTriagem', { state: 'visible', timeout: 8000 });
+      const [r3] = await Promise.all([page.waitForResponse((r) => /\/api\/triagem\/(problema|dividida)/.test(r.url())), page.click('#continuarTriagem')]), m3 = JSON.parse(r3.request().postData());
+      ok(parou && r3.status() === 200 && m3.fotos.length === 6 && m3.localizacao === 'A-01' && gravadas() === n + 1, '⚠️ tela: o problema também continua de onde parou, com as 6 fotos e o local (' + JSON.stringify({ parou, st: r3.status(), fotos: m3.fotos.length }) + ')');
+      await page.reload({ waitUntil: 'load' }); await page.waitForSelector('#codigo', { state: 'visible', timeout: 8000 });
+
+      // a resposta ATRASADA: a recusa da devolucao anterior chega com OUTRA na tela
+      await bipar('48219999666'); recados().push(novo(506, '48219999666', 'recado da anterior'));
+      let soltar; const espera = new Promise((r) => { soltar = r; });
+      await page.route('**/api/triagem/divergente', async (rt) => { await espera; await rt.continue(); });
+      const saiu = page.waitForResponse((r) => /\/api\/triagem\/divergente/.test(r.url()));
+      await page.evaluate((f) => { divergenteEstado.produtoEsperado = { sku: 'KC6', titulo: 'P' }; divergenteEstado.produtoCorreto = { sku: 'OUTRO-SKU', titulo: 'O' }; divergenteEstado.qtd = 1; window._fotosDivergente = f; encerrarDivergente(); }, FOTOS(3));
+      await page.waitForTimeout(300); await bipar('48219999555'); soltar(); await saiu; await page.waitForTimeout(400);
+      const outra = await page.evaluate(() => ({ cartao: !!document.getElementById('recado-506'), travada: /Triagem bloqueada/.test(document.getElementById('triagemConteudo').innerText), botao: !!document.getElementById('continuarTriagem'), aviso: /ANTERIOR não foi gravada/.test(document.body.innerText) }));
+      ok(!outra.cartao && !outra.travada && !outra.botao && outra.aviso, '⚠️ tela: a recusa atrasada da devolução anterior não mexe na que está na tela — só avisa que a anterior não foi gravada (' + JSON.stringify(outra) + ')');
+      await page.unroute('**/api/triagem/divergente');
+
+      // quem comeca do zero depois do OK perde o "continuar" (o que estava pronto foi trocado)
+      recados().push(novo(507, '48219999555', 'terceiro')); await enviar(); await ciente(507); await page.waitForSelector('#continuarTriagem', { state: 'visible', timeout: 8000 });
+      await page.click('.triagem-btn-divergente'); const sumiu = await page.evaluate(() => !document.getElementById('continuarTriagem') && triagemPausada() === null);
+      ok(sumiu && erros.length === 0, '⚠️ tela: começou outra triagem do zero, o "Continuar de onde parou" sai (' + JSON.stringify({ sumiu, erros }) + ')');
       await ctx.close();
     }
   } catch (err) { falhas++; console.log('FALHA ' + ((err && err.stack) || err)); }
