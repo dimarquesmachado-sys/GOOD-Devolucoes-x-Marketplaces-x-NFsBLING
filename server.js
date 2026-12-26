@@ -357,7 +357,7 @@ const {
 const uploadFoto = require('./lib/upload-foto');
 const upload = uploadFoto.criarUploadDeFoto(multer);
 
-app.use(express.json({ limit: '12mb' }));
+app.use(require('./lib/corpo-limitado').criar(express));   // 26/12/2026: era express.json de 12 MB, lido antes do login
 // b708 (V-05, auditoria do Codex) - cabecalhos de seguranca pras 3 empresas (o servico e um so): o que nao quebra
 // nada ja em vigor; a CSP completa em MODO RELATO, medida em /health → `csp`, antes de apertar. Ver a peca.
 const seguranca = require('./lib/cabecalhos-seguranca').criar();
@@ -766,7 +766,8 @@ app.get('/health', (req, res) => {
         } catch (e) { return { erro: e.message }; }
       })(),
       indice_nomes: (() => {
-        try { return nfNomes.statusIndice(); }
+        // 26/12/2026: sem a amostra (id da venda + numero da NF) — o /health e publico (a regra do b278.1, logo acima)
+        try { const st = Object.assign({}, nfNomes.statusIndice()); delete st.nf_por_venda_amostra; return st; }
         catch (e) { return { erro: e.message }; }
       })(),
       // b262 - a drenagem: se `drenando` for true, este processo esta
@@ -804,34 +805,35 @@ app.get('/health', (req, res) => {
 // Configurar cron-job.org pra bater nessa URL a cada 3-5 dias.
 // Faz um SELECT minimo (count) na tabela devolucoes - rapido e barato.
 // ============================================================
-app.get('/api/keepalive', async (req, res) => {
+// 26/12/2026: a rota e publica e cada chamada contava a tabela no banco — em rajada, quem sofre e o banco das tres. Uma ida por minuto basta
+// pro banco nao dormir: no intervalo vale a resposta guardada (so a boa), e quem chega com uma ida em curso ESPERA A MESMA (Codex #739).
+let KEEPALIVE_GUARDADO = null, KEEPALIVE_EM_CURSO = null;
+async function contarPraNaoDormir() {
   const inicio = Date.now();
-  if (!supabase) {
-    return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
-  }
   try {
     // Query minima que toca no banco (count nao baixa dados, so contagem)
     const { count, error } = await supabase
       .from('devolucoes')
       .select('*', { count: 'exact', head: true });
-
-    if (error) {
-      console.error('[KEEPALIVE] erro:', error.message);
-      return res.status(500).json({ ok: false, erro: error.message });
-    }
-
+    if (error) throw new Error(error.message);
     const tempoMs = Date.now() - inicio;
     console.log(`[KEEPALIVE] OK - ${count} devolucoes no banco - ${tempoMs}ms`);
-    return res.json({
-      ok: true,
-      total_devolucoes: count,
-      tempo_ms: tempoMs,
-      timestamp: new Date().toISOString(),
-    });
+    const corpo = { ok: true, total_devolucoes: count, tempo_ms: tempoMs, timestamp: new Date().toISOString() };
+    KEEPALIVE_GUARDADO = { em: Date.now(), corpo };
+    return { status: 200, corpo };
   } catch (err) {
     console.error('[KEEPALIVE] erro:', err.message);
-    return res.status(500).json({ ok: false, erro: err.message });
+    return { status: 500, corpo: { ok: false, erro: err.message } };
   }
+}
+app.get('/api/keepalive', async (req, res) => {
+  if (!supabase) {
+    return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
+  }
+  if (KEEPALIVE_GUARDADO && Date.now() - KEEPALIVE_GUARDADO.em < 60 * 1000) return res.json(KEEPALIVE_GUARDADO.corpo);
+  if (!KEEPALIVE_EM_CURSO) KEEPALIVE_EM_CURSO = contarPraNaoDormir().finally(() => { KEEPALIVE_EM_CURSO = null; });
+  const r = await KEEPALIVE_EM_CURSO;
+  return res.status(r.status).json(r.corpo);
 });
 
 // ============================================================
@@ -3140,34 +3142,14 @@ app.get('/ml/setup', async (req, res) => {
 // Login unificado (estoquista + admin)
 // Se usuario == ADMIN_USER, recebe sessao com tipo='admin'
 
-// ── seg1.2 - FREIO DE FORCA-BRUTA NO LOGIN (2a rodada da review) ──────
-// Historia: seg1 usava usuario+X-Forwarded-For (o cliente escolhe o header
-// = furava); seg1.1 passou a usar so o usuario (= um estranho conseguia
-// TRANCAR a conta de todo mundo, ainda mais com os nomes vazando no
-// /health). Agora sao DOIS baldes, e nenhum deles pode ser fechado por
-// terceiros:
-//   1) usuario + cliente -> 8 falhas em 10 min = 429 por 5 min
-//   2) cliente (IP)      -> 30 falhas em 10 min = 429 por 5 min (spray)
-// O IP vem de req.ip com "trust proxy" ligado, ou seja, o endereco que o
-// proxy do Render carimba - nao o primeiro valor que o cliente mandou.
-// Quem esta de castigo NUNCA e despejado pelo teto (senao bastava encher
-// o mapa pra zerar a punicao); com o mapa cheio, chave nova nao entra.
-const LOGIN_FALHAS = new Map();
-const LOGIN_MAX_USUARIO = 8;
-const LOGIN_MAX_CLIENTE = 30;
-const LOGIN_JANELA_MS = 10 * 60 * 1000;
-const LOGIN_CASTIGO_MS = 5 * 60 * 1000;
-const LOGIN_TETO_CHAVES = 1000;
+// ── O LIMITE DE SENHAS ERRADAS (26/12/2026): a peca e unica pras tres empresas — lib/login-freio.js (as contas, e de quem e a tentativa)
+const loginFreio = require('./lib/login-freio');
+const FREIO_LOGIN = loginFreio.criar();
 
 // seg1.3 (P2 da 3a rodada) - loginNome e a identidade COMPLETA (sem corte):
-// e ela que resolve a conta e decide privilegio. O corte de 60 chars vive
-// so na CHAVE do freio, senao duas contas com os mesmos 60 primeiros
-// caracteres virariam a mesma identidade - e uma delas podia herdar admin.
+// e ela que resolve a conta e decide privilegio.
 function loginNome(usuario) {
   return String(usuario || '').trim().toLowerCase();
-}
-function loginIdent(usuario) {
-  return loginNome(usuario).slice(0, 60);
 }
 // seg1.4 (P1 da 4a rodada) - nome maior que isto nem e olhado: normalizar
 // uma string de megabytes uma vez POR CONTA cadastrada travava o event loop
@@ -3192,77 +3174,6 @@ const USERS_NORM = (() => {
   }
   return mapa;
 })();
-function loginIp(req) {
-  return String((req && (req.ip || (req.socket && req.socket.remoteAddress))) || '').slice(0, 45);
-}
-function loginChaves(req, usuario) {
-  const ip = loginIp(req);
-  return { doUsuario: 'u:' + loginIdent(usuario) + '|' + ip, doCliente: 'c:' + ip };
-}
-function castigoRestante(chave, agora) {
-  const reg = LOGIN_FALHAS.get(chave);
-  if (!reg || !reg.ate) return 0;
-  if (agora < reg.ate) return Math.ceil((reg.ate - agora) / 1000);
-  // seg1.5 (P2 da 5a rodada) - castigo cumprido zerava o balde INTEIRO, e
-  // dentro da mesma janela de 10 min dava pra gastar 8 tentativas, esperar
-  // os 5 min e gastar mais 8 (o dobro do limite anunciado). Agora so a
-  // PUNICAO e liberada; a contagem sobrevive ate a janela fechar, entao o
-  // proximo erro dentro dela volta a bloquear na hora. O acerto continua
-  // limpando o balde do usuario naquele cliente.
-  if (agora - reg.desde > LOGIN_JANELA_MS) { LOGIN_FALHAS.delete(chave); return 0; }
-  reg.ate = 0;
-  LOGIN_FALHAS.set(chave, reg);
-  return 0;
-}
-function loginBloqueado(chaves) {
-  const agora = Date.now();
-  return Math.max(castigoRestante(chaves.doUsuario, agora), castigoRestante(chaves.doCliente, agora));
-}
-function podarFalhas(agora) {
-  for (const [k, v] of LOGIN_FALHAS) {
-    if (agora - v.desde > LOGIN_JANELA_MS && (!v.ate || agora > v.ate)) LOGIN_FALHAS.delete(k);
-  }
-  if (LOGIN_FALHAS.size <= LOGIN_TETO_CHAVES) return;
-  const descartaveis = [...LOGIN_FALHAS.entries()]
-    .filter(([, v]) => !(v.ate && agora < v.ate))     // em castigo fica
-    .sort((a, b) => a[1].desde - b[1].desde);          // mais antigos primeiro
-  let sobrando = LOGIN_FALHAS.size - LOGIN_TETO_CHAVES;
-  for (const [k] of descartaveis) {
-    if (sobrando <= 0) break;
-    LOGIN_FALHAS.delete(k);
-    sobrando -= 1;
-  }
-}
-function marcarFalha(chave, limite, agora) {
-  const existente = LOGIN_FALHAS.get(chave);
-  if (!existente && LOGIN_FALHAS.size >= LOGIN_TETO_CHAVES) return;   // cheio de castigos: nao cria chave nova
-  const reg = existente || { n: 0, desde: agora, ate: 0 };
-  if (agora - reg.desde > LOGIN_JANELA_MS) { reg.n = 0; reg.desde = agora; reg.ate = 0; }
-  reg.n += 1;
-  if (reg.n >= limite) reg.ate = agora + LOGIN_CASTIGO_MS;
-  LOGIN_FALHAS.set(chave, reg);
-}
-// seg1.3 (P1 da 3a rodada) - com o mapa cheio, marcarFalha simplesmente
-// nao registrava: um cliente novo ganhava tentativas ilimitadas (fail-OPEN).
-// Agora, se nao ha capacidade nem chave existente, a tentativa e RECUSADA
-// antes de olhar a senha - o limitador degrada FECHANDO, nao abrindo.
-function loginSemCapacidade(chaves) {
-  if (LOGIN_FALHAS.size < LOGIN_TETO_CHAVES) return false;
-  podarFalhas(Date.now());
-  if (LOGIN_FALHAS.size < LOGIN_TETO_CHAVES) return false;
-  return !LOGIN_FALHAS.has(chaves.doUsuario) && !LOGIN_FALHAS.has(chaves.doCliente);
-}
-function loginErrou(chaves) {
-  const agora = Date.now();
-  podarFalhas(agora);
-  marcarFalha(chaves.doUsuario, LOGIN_MAX_USUARIO, agora);
-  marcarFalha(chaves.doCliente, LOGIN_MAX_CLIENTE, agora);
-}
-function loginAcertou(chaves) {
-  // limpa so o balde do usuario naquele cliente; o do cliente segue
-  // contando, senao um acerto no meio zeraria a varredura
-  LOGIN_FALHAS.delete(chaves.doUsuario);
-}
 
 app.post('/api/auth/login', (req, res) => {
   const { usuario, senha } = req.body || {};
@@ -3281,20 +3192,17 @@ app.post('/api/auth/login', (req, res) => {
   const contaReal = Object.prototype.hasOwnProperty.call(USERS, usuario)
     ? usuario
     : (USERS_NORM.get(loginNome(usuario)) || null);
-  const chavesFreio = loginChaves(req, contaReal || usuario);
-  const esperar = loginBloqueado(chavesFreio);
+  const ip = loginFreio.ipDoCliente(req);
+  const esperar = FREIO_LOGIN.espera(ip, contaReal);
   if (esperar) {
     return res.status(429).json({ ok: false, erro: `Muitas tentativas. Tente de novo em ${Math.ceil(esperar / 60)} min.` });
   }
-  if (loginSemCapacidade(chavesFreio)) {
-    return res.status(429).json({ ok: false, erro: 'Sistema recebendo muitas tentativas de login. Tente de novo em alguns minutos.' });
-  }
   const senhaCorreta = contaReal ? USERS[contaReal] : null;
   if (!senhaCorreta || senhaCorreta !== senha) {
-    loginErrou(chavesFreio);
+    FREIO_LOGIN.errou(ip, contaReal);
     return res.status(401).json({ ok: false, erro: 'Usuario ou senha invalidos' });
   }
-  loginAcertou(chavesFreio);
+  FREIO_LOGIN.acertou(ip, contaReal);
 
   // Define o tipo: admin se a conta == ADMIN_USER, senao estoquista
   // seg1.4 (P1 da 4a rodada) - privilegio exige igualdade EXATA com a conta
