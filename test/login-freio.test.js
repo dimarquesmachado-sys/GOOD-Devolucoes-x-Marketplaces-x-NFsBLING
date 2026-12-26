@@ -68,10 +68,14 @@ const EMPRESAS = [{ nome: 'GOOD', rota: '' }, { nome: 'AMB', rota: '/amb', prefi
     }
     const h = await s.pedir('/health');
     ok(h.status === 200 && !/nf_por_venda_amostra/.test(h.corpo) && /"indice_nomes":\{/.test(h.corpo), '⚠️ o /health publico nao mostra a amostra de vendas e notas (e segue com as contagens)');
-    pg.pedidos.length = 0; const r = await Promise.all(Array.from({ length: 5 }, () => s.pedir('/api/keepalive'))); await s.pedir('/api/keepalive');
-    const idas = pg.pedidos.filter((p) => p.tabela === 'devolucoes' && p.metodo === 'HEAD').length;
-    for (let i = 0; i < 20; i++) await s.pedir('/api/keepalive');
-    ok(r.every((x) => x.status === 200) && pg.pedidos.filter((p) => p.tabela === 'devolucoes' && p.metodo === 'HEAD').length === idas && idas <= 5, '⚠️ /api/keepalive em rajada: o banco e consultado uma vez por minuto (' + idas + ' na 1a leva, 0 depois)');
+    const contou = () => pg.pedidos.filter((p) => p.tabela === 'devolucoes' && p.metodo === 'HEAD').length;
+    pg.pedidos.length = 0; let fora = true;   // o banco lento e, na 1a rajada, com erro: o erro nao e guardado
+    pg.ganchos.interceptar = async (p) => { if (p.tabela !== 'devolucoes' || p.metodo !== 'HEAD') return null; await new Promise((z) => setTimeout(z, 300)); return fora ? { status: 500, corpo: { message: 'fora' } } : null; };
+    const rajada = () => Promise.all(Array.from({ length: 30 }, () => s.pedir('/api/keepalive')));
+    const ruins = await rajada(), n1 = contou(); fora = false;
+    const boas = await rajada(), n2 = contou(), depois = await rajada(); pg.ganchos.interceptar = null;
+    ok(ruins.every((x) => x.status === 500) && n1 === 1, '⚠️ /api/keepalive: 30 chamadas juntas com o banco fora = UMA ida, e todas dizem que falhou (' + n1 + ')');
+    ok(boas.every((x) => x.status === 200) && n2 === 2 && depois.every((x) => x.status === 200) && contou() === 2, '⚠️ /api/keepalive: 60 chamadas em rajada com o banco lento = UMA ida, e o erro de antes nao ficou guardado (' + (contou() - n1) + ')');
   } catch (err) { falhas++; console.log('FALHA ' + ((err && err.stack) || err)); }
   s.matar(); await pg.parar();
   console.log(falhas ? '=== ' + falhas + ' FALHA(S)' : '=== todos passaram'); process.exit(falhas ? 1 : 0);

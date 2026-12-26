@@ -805,35 +805,35 @@ app.get('/health', (req, res) => {
 // Configurar cron-job.org pra bater nessa URL a cada 3-5 dias.
 // Faz um SELECT minimo (count) na tabela devolucoes - rapido e barato.
 // ============================================================
-let KEEPALIVE_GUARDADO = null;
-app.get('/api/keepalive', async (req, res) => {
+// 26/12/2026: a rota e publica e cada chamada contava a tabela no banco — em rajada, quem sofre e o banco das tres. Uma ida por minuto basta
+// pro banco nao dormir: no intervalo vale a resposta guardada (so a boa), e quem chega com uma ida em curso ESPERA A MESMA (Codex #739).
+let KEEPALIVE_GUARDADO = null, KEEPALIVE_EM_CURSO = null;
+async function contarPraNaoDormir() {
   const inicio = Date.now();
-  if (!supabase) {
-    return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
-  }
-  // 26/12/2026: a rota e publica e cada chamada contava a tabela no banco — chamada em rajada, quem sofre e o banco das tres. Uma ida por
-  // minuto basta pro banco nao dormir; no intervalo vale a resposta guardada (so a boa).
-  if (KEEPALIVE_GUARDADO && Date.now() - KEEPALIVE_GUARDADO.em < 60 * 1000) return res.json(KEEPALIVE_GUARDADO.corpo);
   try {
     // Query minima que toca no banco (count nao baixa dados, so contagem)
     const { count, error } = await supabase
       .from('devolucoes')
       .select('*', { count: 'exact', head: true });
-
-    if (error) {
-      console.error('[KEEPALIVE] erro:', error.message);
-      return res.status(500).json({ ok: false, erro: error.message });
-    }
-
+    if (error) throw new Error(error.message);
     const tempoMs = Date.now() - inicio;
     console.log(`[KEEPALIVE] OK - ${count} devolucoes no banco - ${tempoMs}ms`);
     const corpo = { ok: true, total_devolucoes: count, tempo_ms: tempoMs, timestamp: new Date().toISOString() };
     KEEPALIVE_GUARDADO = { em: Date.now(), corpo };
-    return res.json(corpo);
+    return { status: 200, corpo };
   } catch (err) {
     console.error('[KEEPALIVE] erro:', err.message);
-    return res.status(500).json({ ok: false, erro: err.message });
+    return { status: 500, corpo: { ok: false, erro: err.message } };
   }
+}
+app.get('/api/keepalive', async (req, res) => {
+  if (!supabase) {
+    return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
+  }
+  if (KEEPALIVE_GUARDADO && Date.now() - KEEPALIVE_GUARDADO.em < 60 * 1000) return res.json(KEEPALIVE_GUARDADO.corpo);
+  if (!KEEPALIVE_EM_CURSO) KEEPALIVE_EM_CURSO = contarPraNaoDormir().finally(() => { KEEPALIVE_EM_CURSO = null; });
+  const r = await KEEPALIVE_EM_CURSO;
+  return res.status(r.status).json(r.corpo);
 });
 
 // ============================================================
