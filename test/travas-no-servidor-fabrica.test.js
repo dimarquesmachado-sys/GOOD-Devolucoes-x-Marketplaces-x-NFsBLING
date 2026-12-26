@@ -62,18 +62,23 @@ const FOTOS = (n) => Array.from({ length: n }, (_, i) => 'https://127.0.0.1/stor
 
       // ── apagar uma anotacao ──
       const T = () => pg.tabela(COM), por = (id) => T().find((c) => String(c.id) === String(id)), rastros = () => T().filter((c) => /^\(apagou uma anotacao/.test(c.texto)).length;
-      T().push({ id: 701, defeito_id: 901, texto: 'falta o parafuso', quem: 'esto' }, { id: 702, defeito_id: 901, texto: 'outra', quem: 'esto' });
-      { pg.ganchos.interceptar = (p) => (p.tabela === COM && p.metodo === 'POST' ? { status: 500, corpo: { message: 'recusado' } } : null);
-        const r = await chamar(esto, 'DELETE', '/api/defeitos/comentario/701'); pg.ganchos.interceptar = null;
-        ok(r.j.ok === false && !!por(701), '⚠️ sem conseguir gravar o rastro, a anotação NÃO é apagada (' + r.st + ')'); }
-      { pg.ganchos.interceptar = (p) => (p.tabela === COM && p.metodo === 'GET' ? { status: 500, corpo: { message: 'fora' } } : null);
-        const r = await chamar(esto, 'DELETE', '/api/defeitos/comentario/701'); pg.ganchos.interceptar = null;
-        ok(r.j.ok === false && !!por(701), '⚠️ sem conseguir ler a anotação, não apaga às cegas (' + r.st + ')'); }
-      { let k = 0; pg.ganchos.interceptar = (p) => (p.tabela === COM && p.metodo === 'DELETE' && k++ === 0 ? { status: 500, corpo: { message: 'recusado' } } : null);
-        const x = rastros(), r = await chamar(esto, 'DELETE', '/api/defeitos/comentario/701'); pg.ganchos.interceptar = null;
-        ok(r.j.ok === false && !!por(701) && rastros() === x, '⚠️ não deu pra apagar: a anotação fica e o rastro mentiroso sai (' + r.st + ')'); }
-      { const x = rastros(), r = await chamar(esto, 'DELETE', '/api/defeitos/comentario/701');
-        ok(r.j.ok === true && !por(701) && !!por(702) && rastros() === x + 1 && T().some((c) => /falta o parafuso/.test(c.texto) && c.quem), '⚠️ apagou: some só ela, com o rastro de quem apagou'); }
+      T().push({ id: 701, defeito_id: 901, texto: 'falta o parafuso', quem: 'antigo' }, { id: 702, defeito_id: 901, texto: 'outra', quem: 'antigo' });
+      const como = (id) => JSON.stringify(por(id)), escritas = () => pg.pedidos.filter((p) => p.tabela === COM && p.metodo !== 'GET').length;
+      for (const [o, recusa] of [['ler', ['GET']], ['gravar', ['POST', 'PATCH', 'DELETE']]]) {
+        const antes = como(701), total = T().length; pg.ganchos.interceptar = (p) => (p.tabela === COM && recusa.includes(p.metodo) ? { status: 500, corpo: { message: 'recusado' } } : null);
+        const d = await chamar(esto, 'DELETE', '/api/defeitos/comentario/701'), ed = await chamar(esto, 'PUT', '/api/defeitos/comentario/701', { texto: 'mudei' }); pg.ganchos.interceptar = null;
+        ok(d.j.ok === false && ed.j.ok === false && como(701) === antes && T().length === total, '⚠️ o banco recusa ' + o + ': apagar e editar dizem que falhou, a anotação fica como estava e nenhum rastro mentiroso aparece (' + d.st + '/' + ed.st + ')');
+      }
+      { const x = rastros(), w = escritas(), r = await chamar(esto, 'DELETE', '/api/defeitos/comentario/701');
+        ok(r.j.ok === true && rastros() === x + 1 && /falta o parafuso/.test(por(701).texto) && /^\(apagou/.test(por(701).texto) && por(701).quem !== 'antigo' && !!por(701).criado_em && por(702).texto === 'outra' && escritas() === w + 1,
+          '⚠️ apagou: a anotação vira o rastro de quem apagou, numa gravação só (' + por(701).texto + ' — ' + por(701).quem + ')'); }
+      { const antes = como(701), a = await chamar(esto, 'DELETE', '/api/defeitos/comentario/701'), b = await chamar(esto, 'PUT', '/api/defeitos/comentario/701', { texto: 'sumiu' });
+        ok(a.st === 400 && b.st === 400 && como(701) === antes, '⚠️ o rastro não se apaga nem se edita'); }
+      { // os dois ao mesmo tempo: quem edita leu a anotacao antes de o outro apagar
+        let k = 0; pg.ganchos.interceptar = (p) => (p.tabela === COM && p.metodo === 'PATCH' && k++ === 0 ? { atrasoMs: 400 } : null);
+        const ed = chamar(esto, 'PUT', '/api/defeitos/comentario/702', { texto: 'por cima' }); await new Promise((r) => setTimeout(r, 150));
+        const d = await chamar(esto, 'DELETE', '/api/defeitos/comentario/702'), e2 = await ed; pg.ganchos.interceptar = null;
+        ok(d.j.ok === true && e2.j.ok === false && e2.st === 409 && /^\(apagou/.test(por(702).texto), '⚠️ um edita enquanto o outro apaga: o rastro fica, e a edição diz que a anotação foi apagada (' + e2.st + ')'); }
     }
   } catch (err) { falhas++; console.log('FALHA ' + ((err && err.stack) || err)); }
   s.matar(); await pg.parar();
