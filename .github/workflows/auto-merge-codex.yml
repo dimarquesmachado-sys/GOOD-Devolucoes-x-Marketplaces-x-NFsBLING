@@ -50,9 +50,16 @@
 
 name: auto-merge-codex
 
+# ⏸️ DESLIGADO EM 26/12/2026, por decisao do dono: "Quero desligar inicialmente o robô de correção automática
+# auto-merge-codex.yml. A própria conversa responsável pelo PR deverá tratar os apontamentos do Codex."
+#
+# Com a conversa tratando, os dois mexiam no mesmo apontamento ao mesmo tempo (aconteceu no #734).
+# Ficou so o botao, a mao. A revisao do Codex NAO passa por aqui: segue igual, a cada push.
+# Pra religar: devolver o gatilho abaixo do `on:`
+#   pull_request_review_comment:
+#     types: [created]
+
 on:
-  pull_request_review_comment:
-    types: [created]
   workflow_dispatch:
     inputs:
       pr:
