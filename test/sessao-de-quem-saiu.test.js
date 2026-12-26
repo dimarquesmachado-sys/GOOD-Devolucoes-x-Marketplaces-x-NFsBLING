@@ -46,6 +46,13 @@ async function subir(dir, banco, usuarios, admin) {
     assert.strictEqual((await eu(pre, C[pre].Bia)).ok, true, (pre || '/') + ': quem continua na lista segue logado');
     const d = await entrar(pre, 'Diego', 's1'); assert.strictEqual((await eu(pre, d.cookie)).tipo, 'estoquista', (pre || '/') + ': entrando de novo, com o que ele e hoje');
   }
+  await srv.parar();
+  /* ficou sem admin nenhum (a variavel vazia): a sessao de admin tambem cai (Codex #737); a de estoquista segue */
+  srv = await subir(dir, pg.url, 'Diego:s1,Lucas:s2', '');
+  for (const pre of PRES) {
+    assert.strictEqual((await eu(pre, C[pre].Diego)).ok, false, (pre || '/') + ': sem admin configurado, a sessao de admin cai');
+    assert.strictEqual((await eu(pre, C[pre].Lucas)).ok, true, (pre || '/') + ': o estoquista segue');
+  }
   await srv.parar(); fs.rmSync(dir, { recursive: true, force: true });
   console.log('ok - so entra e so continua quem esta na lista, nas tres empresas');
   process.exit(0);

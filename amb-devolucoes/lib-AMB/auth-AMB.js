@@ -291,8 +291,10 @@ function criar(cfg) {
             // 26/12/2026: quem saiu da lista (<PREFIXO>USERS) perde o acesso na hora, e quem deixou de ser admin perde o de admin
             const quem = String(dados.u).trim().toLowerCase();
             // (a lista vazia - a variavel sumiu - nao derruba quem esta trabalhando: a sessao dela cai na meia-noite)
-            if (Object.keys(users).length > 0 && !Object.prototype.hasOwnProperty.call(users, quem)) return null;
-            if (dados.t === 'admin' && admins.length > 0 && !admins.includes(quem)) return null;
+            if (Object.keys(users).length > 0) {
+              if (!Object.prototype.hasOwnProperty.call(users, quem)) return null;
+              if (dados.t === 'admin' && !admins.includes(quem)) return null;   // (Codex #737) tambem quando ficou sem admin nenhum
+            }
             if (tipoExigido && dados.t !== tipoExigido) return null;
             return { usuario: dados.u, tipo: dados.t, criado: criadoTok };
           } catch (e) { return null; }

@@ -3419,8 +3419,10 @@ function validarSessaoAssinada(token) {
     // 26/12/2026: quem saiu da lista (USERS) perde o acesso na hora, e quem deixou de ser o admin perde o de admin - antes
     // a sessao assinada valia ate a meia-noite
     // (a lista vazia - a variavel sumiu - nao derruba quem esta trabalhando: a sessao dela cai na meia-noite)
-    if (Object.keys(USERS).length > 0 && !Object.prototype.hasOwnProperty.call(USERS, d.u)) return null;
-    if (d.t === 'admin' && ADMIN_USER && d.u !== ADMIN_USER) return null;
+    if (Object.keys(USERS).length > 0) {
+      if (!Object.prototype.hasOwnProperty.call(USERS, d.u)) return null;
+      if (d.t === 'admin' && d.u !== ADMIN_USER) return null;   // (Codex #737) tambem quando ficou sem admin nenhum
+    }
     return { usuario: d.u, tipo: d.t };
   } catch (e) { return null; }
 }
