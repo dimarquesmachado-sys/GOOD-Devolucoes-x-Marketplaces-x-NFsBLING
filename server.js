@@ -93,7 +93,7 @@ const ML_USER_ID = envGood('ML_USER_ID');
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const supabase = (SUPABASE_URL && SUPABASE_KEY)
-  ? createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } })
+  ? createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false }, global: { fetch: require('./lib/banco-com-prazo').fetchDoBanco } })
   : null;
 
 // ============================================================
