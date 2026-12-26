@@ -891,7 +891,7 @@ async function recadoPendente(dados) {
     if (!data || !data[0]) return null;
     // v4.45 - se a devolucao ja foi triada/tem NF, o recado ja cumpriu o papel
     if (await devolucaoJaResolvida([...ids])) return null;
-    if (data.length === 1) return data[0];
+    if (data.length === 1) return Object.assign({ lista: data }, data[0]);   // 26/12: a tela mostra o cartao de cada um (busca.js, recadoNaRecusa)
     // varios: a TRAVA mostra os textos juntos, com autor. A tela do bipe
     // renderiza cada um separado (ja traz todos por outra rota), entao aqui
     // so o que a mensagem de bloqueio precisa.
@@ -899,25 +899,13 @@ async function recadoPendente(dados) {
       id: data[0].id,
       ids: data.map((rc) => rc.id),
       texto: data.map((rc) => rc.texto + (rc.criado_por ? ' (' + rc.criado_por + ')' : '')).join(' | '),
-      varios: data.length,
+      varios: data.length, lista: data,
     };
   } catch (e) { return null; }
 }
-function normId(v) {
-  const s = String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return s || null;
-}
-function variantesId(v) {
-  const n = normId(v);
-  if (!n) return [];
-  const out = [n];
-  if (/^\d+$/.test(n)) {
-    const semZeros = n.replace(/^0+/, '');
-    if (semZeros && semZeros !== n) out.push(semZeros);
-    if (n.length < 9) out.push(n.padStart(6, '0'));
-  }
-  return out;
-}
+// 26/12/2026: a regra mora no lib/ (a fabrica usa a mesma). `function` (e nao const) pra valer tambem nas rotas de cima
+function normId(v) { return require('./lib/identificador-recado').normId(v); }
+function variantesId(v) { return require('./lib/identificador-recado').variantesId(v); }
 function idsDoResultado(b) {
   const brutos = [
     b.order?.id, b.order_id, b.pack?.id, b.pack_id,
@@ -3507,7 +3495,7 @@ async function enriquecerTriagem(registroId, dados) {
 app.post('/api/triagem/aprovar', requerEstoquista, exigirFotosValidas, async (req, res) => {
   {
     const pend = await recadoPendente(req.body?.dados || req.body);
-    if (pend) return res.status(409).json({ ok: false, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar. ("' + String(pend.texto).slice(0, 160) + '")' });
+    if (pend) return res.status(409).json({ ok: false, recado_pendente: true, recados: pend.lista, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar. ("' + String(pend.texto).slice(0, 160) + '")' });
   }
   if (!supabase) {
     return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
@@ -3742,7 +3730,7 @@ app.post('/api/triagem/problema', requerEstoquista, exigirFotosValidas, async (r
   }
   {
     const pend = await recadoPendente(req.body?.dados || req.body);
-    if (pend) return res.status(409).json({ ok: false, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar. ("' + String(pend.texto).slice(0, 160) + '")' });
+    if (pend) return res.status(409).json({ ok: false, recado_pendente: true, recados: pend.lista, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar. ("' + String(pend.texto).slice(0, 160) + '")' });
   }
   if (!supabase) {
     return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
@@ -3893,7 +3881,7 @@ app.post('/api/triagem/dividida', requerEstoquista, exigirFotosValidas, async (r
   if (!String(dados.localizacao || '').trim()) return res.status(400).json({ ok: false, erro: 'Informe ONDE VAI GUARDAR o produto com defeito' });
   {
     const pend = await recadoPendente(dados);
-    if (pend) return res.status(409).json({ ok: false, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar. ("' + String(pend.texto).slice(0, 160) + '")' });
+    if (pend) return res.status(409).json({ ok: false, recado_pendente: true, recados: pend.lista, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar. ("' + String(pend.texto).slice(0, 160) + '")' });
   }
   if (!supabase) return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
   {
@@ -4055,7 +4043,7 @@ app.post('/api/triagem/:id/fotos', requerEstoquista, exigirFotosValidas, async (
 app.post('/api/triagem/divergente', requerEstoquista, exigirFotosValidas, async (req, res) => {
   {
     const pend = await recadoPendente(req.body?.dados || req.body);
-    if (pend) return res.status(409).json({ ok: false, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar.' });
+    if (pend) return res.status(409).json({ ok: false, recado_pendente: true, recados: pend.lista, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar.' });
   }
   if (!supabase) {
     return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
@@ -4617,7 +4605,7 @@ app.get('/api/defeitos/por-sku', requerEstoquista, async (req, res) => {
 app.post('/api/triagem/consertado', requerEstoquista, exigirFotosValidas, async (req, res) => {
   {
     const pend = await recadoPendente(req.body?.dados || req.body);
-    if (pend) return res.status(409).json({ ok: false, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar.' });
+    if (pend) return res.status(409).json({ ok: false, recado_pendente: true, recados: pend.lista, erro: (pend.varios > 1 ? pend.varios + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': leia e clique em "OK, ciente" em cada um antes de triar.' });
   }
   if (!supabase) return res.status(500).json({ ok: false, erro: 'Supabase nao configurado' });
   const dados = req.body || {};

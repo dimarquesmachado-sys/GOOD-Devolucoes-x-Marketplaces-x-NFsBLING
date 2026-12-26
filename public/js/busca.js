@@ -263,25 +263,7 @@ function renderizar(data, ok) {
   }
   window._recadosPendentes = (data.recados || []).filter(rc => !rc.ciente_em).map(rc => rc.id);
 
-  for (const rc of (data.recados || [])) {
-    const lido = !!rc.ciente_em;
-    html += '<div id="recado-' + rc.id + '" style="border:3px solid ' + (lido ? '#9e9e9e' : '#c62828') + ';background:' + (lido ? '#fafafa' : '#fff3e0') + ';border-radius:10px;padding:12px;margin-bottom:12px;">'
-      // b226 (pedido do Diego) - cores invertidas: o TITULO fica no vinho
-      // (#7f1d1d) e o texto do recado no vermelho mais claro (#c62828).
-      + '<div style="font-size:15px;font-weight:800;color:' + (lido ? '#616161' : '#7f1d1d') + ';">📣 RECADO SOBRE ESSA DEVOLUÇÃO</div>'
-      // b223 (pedido do Diego) - o texto do recado E a instrucao: ele estava
-      // do mesmo tamanho do resto da tela e passava batido. Agora vem
-      // grande, em negrito e com fundo proprio, pra o estoquista ler antes
-      // de encostar na caixa.
-      + '<div style="font-size:' + (lido ? '16px' : '21px') + ';font-weight:' + (lido ? '600' : '800') + ';'
-      + 'line-height:1.35;margin:10px 0;white-space:pre-wrap;color:' + (lido ? '#444' : '#c62828') + ';'
-      + (lido ? '' : 'background:#fff;border:2px solid #f0b4ae;border-radius:9px;padding:11px 13px;')
-      + '" id="recado-texto-' + rc.id + '">' + escapeHtml(rc.texto) + '</div>'
-      + (lido
-          ? '<div style="font-size:12px;color:#666;">✅ ciente por ' + escapeHtml(rc.ciente_por || '-') + ' em ' + (rc.ciente_em ? String(rc.ciente_em).slice(0, 10).split('-').reverse().join('/') : '-') + '</div>'
-          : '<button onclick="recadoCiente(' + rc.id + ', this)" style="background:#2e7d32;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:800;cursor:pointer;">✓ OK, ciente</button>')
-      + '</div>';
-  }
+  for (const rc of (data.recados || [])) html += htmlDoRecado(rc);
 
   // BADGES TOPO — b85: viram uma linha flex pra o botao do marketplace
   // caber no canto direito, em vez de ocupar uma linha so pra ele.
@@ -965,6 +947,7 @@ window.irProRecado = function () {
   }
   // v3.18.0 - 3 botoes: APROVAR (verde), PROBLEMA (vermelho), DIVERGENTE (roxo)
   cont.innerHTML = `
+    ${triagemPausada() ? `<button type="button" id="continuarTriagem" onclick="continuarTriagemPausada()" style="display:block;width:100%;margin-bottom:12px;background:#1565c0;color:#fff;border:none;border-radius:10px;padding:13px 14px;font-size:15px;font-weight:800;cursor:pointer;">↩️ Continuar de onde parou<br><span style="font-size:12.5px;font-weight:600;">a triagem já estava pronta — as fotos ficaram</span></button>` : ''}
     <div class="triagem-instrucao">
       Confere o produto, abre o pacote e escolhe abaixo:
     </div>
@@ -1206,6 +1189,67 @@ function renderizarCandidatosNome(mensagem, candidatos) {
   html += '</div>';
   divResultado.innerHTML = html + blocoEventosCheckout();   // ev2
   divResultado.classList.add('show');
+}
+
+/** o cartao de um recado do admin (o do topo do bipe; e o mesmo quando o servidor recusa a triagem por um recado que o bipe nao trouxe) */
+function htmlDoRecado(rc) {
+  const lido = !!rc.ciente_em;
+  return '<div id="recado-' + rc.id + '" style="border:3px solid ' + (lido ? '#9e9e9e' : '#c62828') + ';background:' + (lido ? '#fafafa' : '#fff3e0') + ';border-radius:10px;padding:12px;margin-bottom:12px;">'
+    // b226 (pedido do Diego) - cores invertidas: o TITULO fica no vinho
+    // (#7f1d1d) e o texto do recado no vermelho mais claro (#c62828).
+    + '<div style="font-size:15px;font-weight:800;color:' + (lido ? '#616161' : '#7f1d1d') + ';">📣 RECADO SOBRE ESSA DEVOLUÇÃO</div>'
+    // b223 (pedido do Diego) - o texto do recado E a instrucao: ele estava
+    // do mesmo tamanho do resto da tela e passava batido. Agora vem
+    // grande, em negrito e com fundo proprio, pra o estoquista ler antes
+    // de encostar na caixa.
+    + '<div style="font-size:' + (lido ? '16px' : '21px') + ';font-weight:' + (lido ? '600' : '800') + ';'
+    + 'line-height:1.35;margin:10px 0;white-space:pre-wrap;color:' + (lido ? '#444' : '#c62828') + ';'
+    + (lido ? '' : 'background:#fff;border:2px solid #f0b4ae;border-radius:9px;padding:11px 13px;')
+    + '" id="recado-texto-' + rc.id + '">' + escapeHtml(rc.texto) + '</div>'
+    + (lido
+        ? '<div style="font-size:12px;color:#666;">✅ ciente por ' + escapeHtml(rc.ciente_por || '-') + ' em ' + (rc.ciente_em ? String(rc.ciente_em).slice(0, 10).split('-').reverse().join('/') : '-') + '</div>'
+        : '<button onclick="recadoCiente(' + rc.id + ', this)" style="background:#2e7d32;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:800;cursor:pointer;">✓ OK, ciente</button>')
+    + '</div>';
+}
+
+/** 26/12/2026: o servidor recusou a triagem porque ha recado sem o "OK, ciente" que o BIPE NAO TROUXE — o admin escreveu com o pacote ja
+ *  aberto na mesa, ou o recado e preso ao numero da NF, que so foi achado depois. Bipar de novo nem sempre o traria: o cartao aparece aqui
+ *  mesmo, no topo, e os botoes ficam travados ate o OK (a mesma trava de sempre).
+ *    geracao   — a `_buscaSeq` de quando a triagem saiu: se ja foi bipada OUTRA devolucao, o recado nao entra na tela dela (Codex #740);
+ *    continuar — reabre a triagem que ja estava pronta (produto, quantidade e fotos): depois do OK aparece o botao pra seguir dela.
+ *  true = era recado, e ja foi tratado. */
+function recadoNaRecusa(d, geracao, continuar) {
+  const lista = (d && d.recado_pendente && Array.isArray(d.recados)) ? d.recados.filter(rc => rc && rc.id != null && !rc.ciente_em) : [];
+  if (!lista.length) return false;
+  if (geracao !== _buscaSeq) {
+    toast('A devolução ANTERIOR não foi gravada: tem recado sobre ela. Bipe ela de novo pra ler.', 'err');
+    return true;
+  }
+  const card = divResultado && divResultado.querySelector('.card');
+  if (!card) return false;
+  document.querySelectorAll('.modal-bg.show').forEach(m => m.classList.remove('show'));
+  for (const rc of lista.slice().reverse()) {
+    const velho = document.getElementById('recado-' + rc.id);   // o cartao ja lido volta a pedir o OK (o admin editou o recado)
+    if (velho) velho.remove();
+    card.insertAdjacentHTML('afterbegin', htmlDoRecado(rc));
+  }
+  window._recadosPendentes = lista.map(rc => rc.id);
+  window._triagemPausada = { geracao, continuar };
+  renderizarBotoesTriagem();
+  window.irProRecado();
+  toast('Tem RECADO sobre esta devolução: leia e clique em "OK, ciente" pra liberar', 'err');
+  return true;
+}
+/** a triagem que parou por causa do recado, se ainda e a desta tela */
+function triagemPausada() {
+  const p = window._triagemPausada;
+  return p && p.geracao === _buscaSeq && typeof p.continuar === 'function' ? p : null;
+}
+function continuarTriagemPausada() { const p = triagemPausada(); if (p) p.continuar(); }
+/** comecou outra triagem do zero (os botoes de sempre): a que estava pronta deixa de valer */
+function esquecerTriagemPausada() {
+  window._triagemPausada = null;
+  const b = document.getElementById('continuarTriagem'); if (b) b.remove();
 }
 
 // v3.32 - ciencia do recado (registra quem leu e quando)

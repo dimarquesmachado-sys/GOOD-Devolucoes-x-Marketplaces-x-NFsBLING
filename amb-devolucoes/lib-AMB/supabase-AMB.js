@@ -318,18 +318,18 @@ async function recadoDeQualquer(identificadores) {
     .filter(Boolean);
   if (!db || !lista.length) return { ok: true, recado: null };
   try {
-    const r = await db.from(T.recados)
+    // 26/12/2026: os recados ATIVOS (sao poucos) vem todos e o numero e comparado aqui, normalizado dos dois lados
+    // (lib/identificador-recado) — o `in` do banco so achava o escrito letra por letra: "6158" nao aparecia na nota "006158"
+    const ativos = await require('../../lib/ler-tudo').lerTudo(() => db.from(T.recados)
       .select('*')
-      .in('identificador', Array.from(new Set(lista)))
       .eq('resolvido', false)
-      .order('criado_em', { ascending: false })
+      .order('criado_em', { ascending: false }).order('id', { ascending: false })
       // b214/b215 (review do Codex) - TODOS os recados ativos, sem teto: com
       // dois avisos na mesma devolucao o estoquista dava ciencia em um e a
       // triagem DESTRAVAVA. E um teto (era 20) esconderia os mais antigos
       // pra sempre, ja que eles continuam `resolvido = false`.
-      ;
-    if (r.error) return { ok: false, erro: r.error.message };
-    const recados = r.data || [];
+    );
+    const recados = require('../../lib/identificador-recado').recadosDosNumeros(ativos, lista);
     return { ok: true, recados, recado: recados[0] || null };
   } catch (e) {
     return { ok: false, erro: e.message };
