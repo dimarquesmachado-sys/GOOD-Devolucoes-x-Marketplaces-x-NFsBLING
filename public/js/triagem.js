@@ -197,6 +197,9 @@ async function confirmarAprovar() {
       btn.innerHTML = '✅ Confirmar';
       alert('⚠️ NAO DA PRA APROVAR\n\n' + d.erro);
       if (typeof inputCodigo !== 'undefined' && inputCodigo) { inputCodigo.value = ''; inputCodigo.focus(); }
+    } else if (recadoNaRecusa(d)) {   // 26/12: recado sem ciencia que o bipe nao trouxe — o cartao apareceu no topo
+      btn.disabled = false;
+      btn.innerHTML = '✅ Confirmar';
     } else if (r.status === 409 && d.erro === 'duplicata') {
       fecharModal('modalAprovar');
       toast('Esta devolucao ja foi triada antes!', 'err');
@@ -784,6 +787,7 @@ async function enviarProblema() {
           if (typeof inputCodigo !== 'undefined' && inputCodigo) { inputCodigo.value = ''; inputCodigo.focus(); }
           return;
         }
+        if (recadoNaRecusa(dc)) return;   // 26/12: idem
         toast(dc.erro || 'falhou', 'err');
         return;
       }
@@ -852,6 +856,7 @@ async function enviarProblema() {
         mostrarSucesso('\u26a0\ufe0f Problema reportado!', 'Email enviado pra Diego. Aguarde retorno.');
         limparTelaDepoisDeGravar(2500);
       }
+    } else if (recadoNaRecusa(d)) {   // 26/12: idem
     } else if (r.status === 409 && d.erro === 'duplicata') {
       toast('Esta devolucao ja foi triada antes!', 'err');
       if (ultimaBusca?.shipment?.id) verificarTriagemExistente(ultimaBusca.shipment.id);
@@ -1206,6 +1211,9 @@ async function encerrarDivergente() {
       );
       if (!d.aviso) toast('Divergente registrado!', 'ok');
       limparTelaDepoisDeGravar(2800);
+    } else if (recadoNaRecusa(d)) {   // 26/12: recado sem ciencia que o bipe nao trouxe — o cartao apareceu no topo
+      btn.disabled = false;
+      btn.innerHTML = '✅ Sim, Registrar';
     } else if (r.status === 409 && d.erro === 'duplicata') {
       fecharModal('modalConfirmacaoDivergente');
       toast('Esta devolucao ja foi triada antes!', 'err');
@@ -1359,6 +1367,9 @@ async function encerrarParcial() {
       btn.innerHTML = '✅ Sim, Encerrar';
       alert('⚠️ NAO DA PRA APROVAR\n\n' + d.erro);
       if (typeof inputCodigo !== 'undefined' && inputCodigo) { inputCodigo.value = ''; inputCodigo.focus(); }
+    } else if (recadoNaRecusa(d)) {   // 26/12: recado sem ciencia que o bipe nao trouxe — o cartao apareceu no topo
+      btn.disabled = false;
+      btn.innerHTML = '✅ Sim, Encerrar';
     } else if (r.status === 409 && d.erro === 'duplicata') {
       fecharModal('modalConfirmacaoParcial');
       toast('Esta devolucao ja foi triada antes!', 'err');

@@ -1229,8 +1229,26 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
   }
 
 
+  // 26/12/2026 - O RECADO TRAVA NO SERVIDOR, como na GOOD. A tela ja segura os botoes, mas so com o que veio no BIPE: o recado feito pelo
+  // admin com o pacote ja aberto na mesa passava. Le os recados dos numeros desta triagem e recusa enquanto houver um sem o "OK, ciente".
+  // Sem conseguir ler, nao trava (a mesma escolha da GOOD: recado e ajuda, o galpao nao para por ele).
+  async function recadoAntesDeTriar(req, res, next) {
+    try {
+      const d = corpo(req);
+      const r = typeof db.recadoDeQualquer === 'function'
+        ? await db.recadoDeQualquer([d.shipment_id, d.order_id, d.pack_id, d.tracking, d.nf_chave, d.nf_numero, d.magalu_protocolo]) : null;
+      const pend = ((r && r.ok && r.recados) || []).filter((rc) => !rc.ciente_em);
+      if (pend.length) {
+        return res.status(409).json({ ok: false, recado_pendente: true, recados: pend.map((rc) => ({ id: rc.id, texto: rc.texto, criado_por: rc.criado_por || null, criado_em: rc.criado_em || null })),
+          erro: (pend.length > 1 ? pend.length + ' RECADOS PENDENTES' : 'RECADO PENDENTE') + ': bipe de novo, leia e clique em "OK, ciente" antes de triar — '
+            + pend.map((rc) => '"' + String(rc.texto || '').slice(0, 200) + '"').join(' | ') });
+      }
+    } catch (e) { console.warn('[TRIAGEM] nao conferi os recados:', e.message); }
+    return next();
+  }
+
   /** Triagem OK: o que voltou confere com a NF. */
-  router.post('/api/triagem/aprovar', auth.requerLogin, exigirFotosValidas, async (req, res) => {
+  router.post('/api/triagem/aprovar', auth.requerLogin, exigirFotosValidas, recadoAntesDeTriar, async (req, res) => {
     const d = corpo(req);
     // ⚠️ b459 - SEM ORIGEM NAO APROVA. O estoquista da Girassol bipou o codigo
     // de barras do PRODUTO em vez do rastreio: 3 cards nasceram so com SKU e
@@ -1276,7 +1294,7 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
     if (!pedeSemFotos) return res.status(400).json({ ok: false, erro: 'Minimo 6 fotos obrigatorias (recebido: ' + fotos.length + ')' });
     return next();
   }
-  router.post('/api/triagem/problema', auth.requerLogin, exigirFotosValidas, minimoDeFotosNoProblema, async (req, res) => {
+  router.post('/api/triagem/problema', auth.requerLogin, exigirFotosValidas, minimoDeFotosNoProblema, recadoAntesDeTriar, async (req, res) => {
     const d = comDescricao(corpo(req));
     let r = await db.registrarTriagem({ ...d, status: 'problema', funcionario: req.usuario });
     if (!r.ok) return res.json(r);
@@ -1316,7 +1334,7 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
     const p = conf.problemas[0] || {}, a = conf.aprovado || {};
     return { status: 200, corpo: { ok: true, ja_gravado: true, grupo_triagem: chave, id: p.id || null, problema: { id: p.id || null }, problemas: conf.problemas.map((x) => ({ id: x.id })), aprovado: { id: a.id || null } } };
   }
-  router.post('/api/triagem/dividida', auth.requerLogin, exigirFotosValidas, minimoDeFotosNoProblema, async (req, res) => {
+  router.post('/api/triagem/dividida', auth.requerLogin, exigirFotosValidas, minimoDeFotosNoProblema, recadoAntesDeTriar, async (req, res) => {
     const d = comDescricao(corpo(req));
     if (!String(d.localizacao || '').trim()) return res.status(400).json({ ok: false, erro: 'Informe ONDE VAI GUARDAR o produto com defeito' });
     const origem = require('../../lib/triagem-tem-origem').conferirOrigem(d);   // as boas sao um "aprovado" (b459)
@@ -1395,7 +1413,7 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
   });
 
   /** Veio produto DIFERENTE do que a NF diz. */
-  router.post('/api/triagem/divergente', auth.requerLogin, exigirFotosValidas, async (req, res) => {
+  router.post('/api/triagem/divergente', auth.requerLogin, exigirFotosValidas, recadoAntesDeTriar, async (req, res) => {
     const d = descricaoDivergente(corpo(req), req.usuario);
     // b497 (Codex #411): a tela monta itens_devolvidos com os itens ESPERADOS da NF que foram bipados;
     // no divergente o que voltou e o produto_correto_*, entao a lista nao pode ser gravada (a GOOD tambem nao grava).
@@ -1440,7 +1458,7 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
   /** Chegou com defeito mas o estoquista CONSERTOU: entra como aprovado,
    *  com o registro do conserto na descricao. Se usou peca de outra
    *  unidade em defeito, marca a retirada (canibalizacao). */
-  router.post('/api/triagem/consertado', auth.requerLogin, exigirFotosValidas, async (req, res) => {
+  router.post('/api/triagem/consertado', auth.requerLogin, exigirFotosValidas, recadoAntesDeTriar, async (req, res) => {
     const d = corpo(req);
     // b461 (Codex, P2): o "Consertei" grava aprovado pelo mesmo caminho — mesma trava
     const origemC = require('../../lib/triagem-tem-origem').conferirOrigem(d);
