@@ -178,8 +178,8 @@ function encerrarFilhos(pid, tmp) {
   }
 }
 
-let _atual = null;   // o teste rodando agora — quem interrompe o verificador encerra ele
-function encerrarAtual() { if (!_atual) return null; const a = _atual; _atual = null; encerrarFilhos(a.pid, a.tmp); apagar(a.tmp); return a.nome; }
+const _rodando = new Set();   // os testes rodando agora (um, ou varios em paralelo) — quem interrompe o verificador encerra todos
+function encerrarAtual() { if (!_rodando.size) return null; const t = [..._rodando]; _rodando.clear(); for (const a of t) { encerrarFilhos(a.pid, a.tmp); apagar(a.tmp); } return t.map((a) => a.nome).join(', '); }
 function apagar(tmp) { try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { /* temporario */ } }
 
 /* roda UM teste, num processo e numa pasta temporaria so dele → { ok, ms, causa } */
@@ -190,7 +190,8 @@ function rodarTeste(arquivo, { cwd, prazoMs, avisar, avisarACadaMs = 60000 } = {
     const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'verifica-')));
     fs.chmodSync(tmp, 0o755);   // o Postgres de teste roda como outro usuario quando somos root
     const filho = spawn(process.execPath, [arquivo], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp, VERIFICA_TMP_COMUM: process.env.VERIFICA_TMP_COMUM || os.tmpdir() }) });
-    if (filho.pid) _atual = { pid: filho.pid, tmp, nome: path.basename(arquivo) };
+    const eu = { pid: filho.pid, tmp, nome: path.basename(arquivo) };
+    if (filho.pid) _rodando.add(eu);
     const saiu = { stdout: '', stderr: '' };
     for (const k of ['stdout', 'stderr']) { filho[k].setEncoding('utf8'); filho[k].on('data', (b) => { saiu[k] = (saiu[k] + b).slice(-400000); }); }
     let estourou = false, fechou = false, fim = null;
@@ -200,7 +201,7 @@ function rodarTeste(arquivo, { cwd, prazoMs, avisar, avisarACadaMs = 60000 } = {
       if (fechou) return;
       fechou = true;
       clearTimeout(relogio); clearTimeout(fim); clearInterval(aviso);
-      _atual = null;
+      _rodando.delete(eu);
       apagar(tmp);
       const ok = codigo === 0 && !estourou && !erro;
       pronto({ ok, ms: Date.now() - t0, causa: ok ? null : causaDaFalha({ ...saiu, erro, codigo, sinal, prazoMs: estourou ? prazo : 0 }) });
@@ -214,7 +215,29 @@ function rodarTeste(arquivo, { cwd, prazoMs, avisar, avisarACadaMs = 60000 } = {
   });
 }
 
+/* A BATERIA INTEIRA (26/12/2026, etapa 10 do docs/OTIMIZACAO-ACTIONS.md do Mover-Pedidos): ate `n` testes de cada vez, cada um no
+   processo e na pasta temporaria dele. Dos ~21 min no CI, quase tudo era espera (navegador, prazo, ritmo), nao processamento.
+   Sem VERIFICA_PARALELO e um por vez, como sempre foi. Os pesados (banco e navegador) saem na frente, pra nenhum longo sobrar sozinho
+   no fim. Resolve com o que achou e o que executou: quem chama reprova se nao forem iguais. */
+const quantosPorVez = (n) => Math.max(1, Math.min(8, Math.trunc(Number(n !== undefined ? n : process.env.VERIFICA_PARALELO)) || 1));
+async function rodarBateria(pasta, { cwd, n, prazoMs, avisar, aoTerminar = () => {} } = {}) {
+  const achados = fs.readdirSync(pasta).filter((f) => f.endsWith('.test.js')).sort();
+  const fila = [...achados].sort((a, b) => (classeDoTeste(path.join(pasta, b)) === 'pesado') - (classeDoTeste(path.join(pasta, a)) === 'pesado'));
+  const resultados = new Map();
+  const trabalhar = async () => {
+    for (let t = fila.shift(); t; t = fila.shift()) {
+      const nome = t.replace('.test.js', '');
+      const r = await rodarTeste(path.join(pasta, t), { cwd, prazoMs, avisar: avisar && ((ms, prazo) => avisar(nome, ms, prazo)) });
+      resultados.set(nome, r);
+      aoTerminar(nome, r);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(quantosPorVez(n), achados.length) }, trabalhar));
+  const lento = [...resultados].reduce((a, [nome, r]) => (r.ms > a.ms ? { nome, ms: r.ms } : a), { nome: '', ms: 0 });
+  return { achados: achados.length, executados: resultados.size, vermelhos: [...resultados].filter(([, r]) => !r.ok).map(([nome]) => nome).sort(), lento };
+}
+
 module.exports = {
   OBRIGATORIAS, PRAZOS, jsDoRepo, paginasDoRepo, erroDeSintaxe, scriptsDaPagina, errosDaPagina, arquivoServido, compartilhados,
-  classeDoTeste, causaDaFalha, rodarTeste, encerrarAtual,
+  classeDoTeste, causaDaFalha, rodarTeste, encerrarAtual, quantosPorVez, rodarBateria,
 };

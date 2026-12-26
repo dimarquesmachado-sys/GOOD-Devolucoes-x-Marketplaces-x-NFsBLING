@@ -17,9 +17,15 @@ permissions:
   contents: read
   checks: write
 
+# push novo no PR cancela a rodada do anterior: ninguem vai mergear aquele commit
+concurrency:
+  group: ai-pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   ai-safety:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -60,28 +66,13 @@ jobs:
           done
           echo "sintaxe ok"
 
+      # 26/12 (docs/OTIMIZACAO-ACTIONS.md do Mover-Pedidos, etapa 10): seis testes de cada vez, SO aqui — quase todo o tempo era
+      # espera (navegador, prazo, ritmo). Cada teste no processo e na pasta temporaria dele; reprova se algum ficar vermelho ou se
+      # nao executar tudo o que achou. Na mao, `node verifica.js` continua um por vez.
       - name: Bateria de testes
-        run: |
-          FALHOU=0
-          QUEBRARAM=""
-          for t in test/*.test.js; do
-            printf "  %-34s " "$(basename $t)"
-            if node "$t" > /tmp/o.txt 2>&1; then
-              tail -1 /tmp/o.txt
-            else
-              echo "FALHOU"
-              QUEBRARAM="$QUEBRARAM $(basename $t)"
-              # b211: as 20 ultimas linhas, nao 5 — stack de require aparece
-              # inteiro e da pra ver se e erro de codigo ou de ambiente
-              sed 's/^/        /' /tmp/o.txt | tail -20
-              FALHOU=1
-            fi
-          done
-          if [ $FALHOU -ne 0 ]; then
-            echo ""
-            echo "=== quebraram:$QUEBRARAM"
-          fi
-          exit $FALHOU
+        env:
+          VERIFICA_PARALELO: '6'
+        run: node test/_bateria.js
 
       # b750 (T-06, auditoria do Codex 15/11): o "Boot real" dava require('./server.js') e esperava 5s sem pedir
       # nada. Agora o smoke sobe o server.js num filho com as 3 empresas e faz requisicoes de verdade (pagina de
