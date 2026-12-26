@@ -288,6 +288,13 @@ function criar(cfg) {
             // b734 (P2-09): a assinatura so prova que o token e nosso; se ele foi REVOGADO (logout, saida de todos
             // os aparelhos do usuario), nao vale — antes um token capturado entrava ate a meia-noite
             if (revogadas.revogado(token, { usuario: dados.u, criado: criadoTok })) return null;
+            // 26/12/2026: quem saiu da lista (<PREFIXO>USERS) perde o acesso na hora, e quem deixou de ser admin perde o de admin
+            const quem = String(dados.u).trim().toLowerCase();
+            // (a lista vazia - a variavel sumiu - nao derruba quem esta trabalhando: a sessao dela cai na meia-noite)
+            if (Object.keys(users).length > 0) {
+              if (!Object.prototype.hasOwnProperty.call(users, quem)) return null;
+              if (dados.t === 'admin' && !admins.includes(quem)) return null;   // (Codex #737) tambem quando ficou sem admin nenhum
+            }
             if (tipoExigido && dados.t !== tipoExigido) return null;
             return { usuario: dados.u, tipo: dados.t, criado: criadoTok };
           } catch (e) { return null; }
