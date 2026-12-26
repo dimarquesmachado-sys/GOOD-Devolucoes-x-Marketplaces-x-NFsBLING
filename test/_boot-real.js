@@ -39,7 +39,7 @@ function pedir(porta, caminho, { metodo = 'GET', cookie = null, corpo = null, ti
 async function subir({ env = {}, tetoMs = 30000, arquivo = 'server.js' } = {}) {
   const porta = await portaLivre();
   const ambiente = Object.assign({ ADMIN_KEY: 'x', NODE_ENV: 'test' }, process.env, env, { PORT: String(porta) });
-  const filho = spawn(process.execPath, [path.join(RAIZ, arquivo)], { cwd: RAIZ, env: ambiente, stdio: ['ignore', 'pipe', 'pipe'] });
+  const filho = spawn(process.execPath, [path.resolve(RAIZ, arquivo)], { cwd: RAIZ, env: ambiente, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   filho.stdout.on('data', (c) => { log = (log + c).slice(-8000); });
   filho.stderr.on('data', (c) => { log = (log + c).slice(-8000); });

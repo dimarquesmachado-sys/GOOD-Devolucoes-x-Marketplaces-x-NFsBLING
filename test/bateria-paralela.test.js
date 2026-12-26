@@ -34,6 +34,16 @@ const ate = async (f, ms = 8000) => { const t = Date.now(); while (Date.now() - 
   ok(b.vermelhos.join() === 'b,d' && b.executados === 4, 'os dois vermelhos sao ditos e os outros seguem: ' + b.vermelhos);
   ok(vistos.length === 4 && /FALHA o caso tal/.test(vistos.find((v) => v[0] === 'b')[2]) && /nao terminou em 2 s/.test(vistos.find((v) => v[0] === 'd')[2]), 'com a causa de cada um');
 
+  console.log('=== o repositorio e so leitura ===');
+  const R = path.join(__dirname, '..'), alvo = path.join(R, 'contrato-empresas.json'), novoArq = path.join(R, '_escrita-de-teste.tmp'), antes = fs.readFileSync(alvo, 'utf8');
+  const j = JSON.stringify, tenta = { 'escreve': `fs.writeFileSync(${j(alvo)}, 'x')`, 'cria': `fs.appendFileSync(${j(novoArq)}, 'x')`, 'abre': `fs.openSync(${j(novoArq)}, 'w')`, 'copia-pra-dentro': `fs.copyFileSync(__filename, ${j(novoArq)})`, 'move-de-dentro': `fs.renameSync(${j(alvo)}, require('os').tmpdir() + '/x')`,
+    'promessa': `fs.promises.writeFile(${j(novoArq)}, 'x').catch((e) => { console.error(e); process.exit(1); })`, 'neto': `process.exit(require('child_process').spawnSync(process.execPath, ['-e', ${j(`require('fs').writeFileSync(${j(novoArq)}, 'x')`)}], { stdio: 'inherit' }).status)` };
+  const d3 = pasta('escrevem', Object.fromEntries([...Object.entries(tenta).map(([n, c]) => [n + '.test.js', 'const fs=require("fs");' + c]), ['livre.test.js', `const fs=require('fs'),t=require('os').tmpdir();fs.copyFileSync(${j(alvo)}, t+'/c');fs.writeFileSync(t+'/d','x');fs.closeSync(fs.openSync(${j(alvo)},'r'));`]]));
+  const causas = {}; b = await P.rodarBateria(d3, { cwd: base, n: 4, aoTerminar: (nome, r) => { causas[nome] = r.causa; } });
+  ok(b.vermelhos.join() === Object.keys(tenta).sort().join(), 'escrever no repositorio reprova, de qualquer jeito e em qualquer processo; ler e escrever na temporaria, nao: ' + b.vermelhos);
+  ok(Object.keys(tenta).every((n) => /escreve no repositorio \(\w+ (contrato-empresas\.json|_escrita-de-teste\.tmp)\)/.test(causas[n])), 'e a causa diz o arquivo');
+  ok(fs.readFileSync(alvo, 'utf8') === antes && !fs.existsSync(novoArq), 'nada foi escrito');
+
   console.log('=== o comando do CI ===');
   const rodar = (d) => spawnSync(process.execPath, [path.join(__dirname, '_bateria.js')], { encoding: 'utf8', env: Object.assign({}, process.env, { BATERIA_PASTA: d, VERIFICA_PARALELO: '4' }) });
   const bom = rodar(d1), vazio = rodar(pasta('vazio', {})), ruim = rodar(pasta('ruim2', { 'a.test.js': '', 'b.test.js': 'process.exit(1)' }));

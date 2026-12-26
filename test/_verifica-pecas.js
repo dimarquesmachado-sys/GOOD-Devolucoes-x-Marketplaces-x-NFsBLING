@@ -183,13 +183,13 @@ function encerrarAtual() { if (!_rodando.size) return null; const t = [..._rodan
 function apagar(tmp) { try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { /* temporario */ } }
 
 /* roda UM teste, num processo e numa pasta temporaria so dele → { ok, ms, causa } */
-function rodarTeste(arquivo, { cwd, prazoMs, avisar, avisarACadaMs = 60000 } = {}) {
+function rodarTeste(arquivo, { cwd, prazoMs, avisar, avisarACadaMs = 60000, env = {} } = {}) {
   const prazo = prazoMs || PRAZOS[classeDoTeste(arquivo)];
   return new Promise((pronto) => {
     const t0 = Date.now();
     const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'verifica-')));
     fs.chmodSync(tmp, 0o755);   // o Postgres de teste roda como outro usuario quando somos root
-    const filho = spawn(process.execPath, [arquivo], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp, VERIFICA_TMP_COMUM: process.env.VERIFICA_TMP_COMUM || os.tmpdir() }) });
+    const filho = spawn(process.execPath, [arquivo], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp, VERIFICA_TMP_COMUM: process.env.VERIFICA_TMP_COMUM || os.tmpdir() }, env) });
     const eu = { pid: filho.pid, tmp, nome: path.basename(arquivo) };
     if (filho.pid) _rodando.add(eu);
     const saiu = { stdout: '', stderr: '' };
@@ -218,16 +218,17 @@ function rodarTeste(arquivo, { cwd, prazoMs, avisar, avisarACadaMs = 60000 } = {
 /* A BATERIA INTEIRA (26/12/2026, etapa 10 do docs/OTIMIZACAO-ACTIONS.md do Mover-Pedidos): ate `n` testes de cada vez, cada um no
    processo e na pasta temporaria dele. Dos ~21 min no CI, quase tudo era espera (navegador, prazo, ritmo), nao processamento.
    Sem VERIFICA_PARALELO e um por vez, como sempre foi. Os pesados (banco e navegador) saem na frente, pra nenhum longo sobrar sozinho
-   no fim. Resolve com o que achou e o que executou: quem chama reprova se nao forem iguais. */
+   no fim. Aqui o repositorio e so leitura (test/_repo-so-leitura.js): o que um teste escrevesse nele, outro leria. Resolve com o que achou e o que executou: quem chama reprova se nao forem iguais. */
 const quantosPorVez = (n) => Math.max(1, Math.min(8, Math.trunc(Number(n !== undefined ? n : process.env.VERIFICA_PARALELO)) || 1));
 async function rodarBateria(pasta, { cwd, n, prazoMs, avisar, aoTerminar = () => {} } = {}) {
   const achados = fs.readdirSync(pasta).filter((f) => f.endsWith('.test.js')).sort();
   const fila = [...achados].sort((a, b) => (classeDoTeste(path.join(pasta, b)) === 'pesado') - (classeDoTeste(path.join(pasta, a)) === 'pesado'));
   const resultados = new Map();
+  const env = { NODE_OPTIONS: ((process.env.NODE_OPTIONS || '') + ' --require ' + JSON.stringify(path.join(__dirname, '_repo-so-leitura.js'))).trim() };
   const trabalhar = async () => {
     for (let t = fila.shift(); t; t = fila.shift()) {
       const nome = t.replace('.test.js', '');
-      const r = await rodarTeste(path.join(pasta, t), { cwd, prazoMs, avisar: avisar && ((ms, prazo) => avisar(nome, ms, prazo)) });
+      const r = await rodarTeste(path.join(pasta, t), { cwd, prazoMs, env, avisar: avisar && ((ms, prazo) => avisar(nome, ms, prazo)) });
       resultados.set(nome, r);
       aoTerminar(nome, r);
     }
