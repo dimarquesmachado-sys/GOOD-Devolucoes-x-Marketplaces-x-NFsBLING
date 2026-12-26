@@ -4162,7 +4162,7 @@ app.post('/api/triagem/divergente', requerEstoquista, exigirFotosValidas, async 
     return res.status(400).json({ ok: false, erro: 'shipment_id, nf_chave ou magalu_protocolo obrigatorio' });
   }
   // Validacoes especificas: produto correto bipado + minimo 3 fotos
-  if (!dados.produto_correto_sku) {
+  if (!String(dados.produto_correto_sku || '').trim()) {
     return res.status(400).json({ ok: false, erro: 'produto_correto_sku obrigatorio (SKU do que voltou)' });
   }
   const fotos = Array.isArray(dados.fotos) ? dados.fotos : [];

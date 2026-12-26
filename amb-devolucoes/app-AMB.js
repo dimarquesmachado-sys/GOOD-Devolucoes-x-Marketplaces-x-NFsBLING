@@ -1817,7 +1817,8 @@ drenagem.daquiA(() => preAquecerEspreitaAMB('boot'), 90 * 1000);
 // na hora a cada abertura do painel; o indice do ML (ml-returns-AMB, remonta com mais de 30 min) segue no mesmo relogio.
 drenagem.intervalo(() => preAquecerEspreitaAMB('relogio'), 15 * 60 * 1000);
 
-router.post('/api/espreita/nota', auth.requerLogin, async (req, res) => {
+// 26/12/2026: so admin, como na GOOD (quem chama e o painel) — "baixado" tira a devolucao da lista de quem espera
+router.post('/api/espreita/nota', auth.requerAdmin, async (req, res) => {
   const { chave, marketplace, comentario, ticket, baixado } = req.body || {};
   if (!chave) return res.status(400).json({ ok: false, erro: 'falta a chave' });
   res.json(await db.notaEspreita({ chave, marketplace, comentario, ticket, baixado }));
@@ -1851,8 +1852,9 @@ router.get('/api/defeitos', auth.requerLogin, async (req, res) => {
   res.json(await db.listarDefeitos({ busca: req.query.q }));
 });
 
-/** Lancar produto que JA esta quebrado no galpao (nao veio de devolucao). */
-router.post('/api/defeitos/lancar', auth.requerLogin, async (req, res) => {
+/** Lancar produto que JA esta quebrado no galpao (nao veio de devolucao). 26/12/2026: rota ANTIGA, so pro admin — as telas usam
+ *  /api/defeitos/adicionar (com a trava de kit e as fotos). */
+router.post('/api/defeitos/lancar', auth.requerAdmin, async (req, res) => {
   const { sku, descricao, localizacao, quantidade } = req.body || {};
   if (!sku || !localizacao) {
     return res.status(400).json({ ok: false, erro: 'informe ao menos sku e localizacao' });
@@ -1893,7 +1895,8 @@ router.get('/api/defeitos/sku', auth.requerLogin, async (req, res) => {
   res.json(await db.defeitosDoSku(req.query.sku));
 });
 
-router.post('/api/defeitos/peca', auth.requerLogin, async (req, res) => {
+// 26/12/2026: rota ANTIGA, so pro admin — a ficha usa /api/defeitos/:id/peca-retirada (que exige dizer a peca)
+router.post('/api/defeitos/peca', auth.requerAdmin, async (req, res) => {
   const { defeito_id, peca, usada_em } = req.body || {};
   res.json(await db.registrarPecaRetirada({ defeitoId: defeito_id, peca, usadaEm: usada_em, quem: req.usuario }));
 });
