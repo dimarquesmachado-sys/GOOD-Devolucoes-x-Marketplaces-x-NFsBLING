@@ -40,11 +40,11 @@
       area.innerHTML =
         '<div style="background:#fff5f5;border:1px solid #ffcdd2;border-radius:8px;padding:8px;margin-top:6px;">' +
         '<div style="font-size:11px;color:#c62828;font-weight:700;margin-bottom:4px;">📣 Aviso pro estoquista (aparece quando bipar esta venda):</div>' +
-        '<textarea id="recadoTxt-' + chaveNota + '" rows="2" style="width:100%;box-sizing:border-box;padding:6px;border:1px solid #c9b3e6;border-radius:6px;font-size:12px;" placeholder="Ex: conferir o vidro antes de guardar — cliente reclamou que veio trincado.">' + escapeHtml(val) + '</textarea>' +
+        '<textarea id="recadoTxt-' + escapeHtml(chaveNota) + '" rows="2" style="width:100%;box-sizing:border-box;padding:6px;border:1px solid #c9b3e6;border-radius:6px;font-size:12px;" placeholder="Ex: conferir o vidro antes de guardar — cliente reclamou que veio trincado.">' + escapeHtml(val) + '</textarea>' +
         '<div style="margin-top:5px;display:flex;gap:5px;flex-wrap:wrap;">' +
-          '<button onclick="salvarAlertaEstoquista(\'' + chave + '\', \'' + chaveNota + '\')" style="background:#2e7d32;color:#fff;border:none;border-radius:6px;padding:5px 11px;font-size:12px;font-weight:700;cursor:pointer;">💾 salvar aviso</button>' +
-          (existente ? '<button onclick="removerAlertaEstoquista(' + existente.id + ', \'' + chaveNota + '\')" style="background:#c62828;color:#fff;border:none;border-radius:6px;padding:5px 11px;font-size:12px;font-weight:700;cursor:pointer;">🗑️ remover aviso</button>' : '') +
-          '<button onclick="document.getElementById(\'recadoArea-' + chaveNota + '\').style.display=\'none\'" style="background:#999;color:#fff;border:none;border-radius:6px;padding:5px 11px;font-size:12px;cursor:pointer;">✖ fechar</button>' +
+          '<button onclick="salvarAlertaEstoquista(\'' + jsArg(chave) + '\', \'' + jsArg(chaveNota) + '\')" style="background:#2e7d32;color:#fff;border:none;border-radius:6px;padding:5px 11px;font-size:12px;font-weight:700;cursor:pointer;">💾 salvar aviso</button>' +
+          (existente ? '<button onclick="removerAlertaEstoquista(' + existente.id + ', \'' + jsArg(chaveNota) + '\')" style="background:#c62828;color:#fff;border:none;border-radius:6px;padding:5px 11px;font-size:12px;font-weight:700;cursor:pointer;">🗑️ remover aviso</button>' : '') +
+          '<button onclick="document.getElementById(\'recadoArea-' + jsArg(chaveNota) + '\').style.display=\'none\'" style="background:#999;color:#fff;border:none;border-radius:6px;padding:5px 11px;font-size:12px;cursor:pointer;">✖ fechar</button>' +
           (existente ? '<span style="font-size:11px;color:' + (existente.ciente_em ? '#2e7d32' : '#e65100') + ';align-self:center;">' + (existente.ciente_em ? '✅ já visto pelo galpão' : '⏳ ainda não lido') + '</span>' : '') +
         '</div></div>';
       area.style.display = 'block';

@@ -30,7 +30,7 @@ for (const arq of ['amb-devolucoes/public-AMB/painel-AMB.html', 'amb-devolucoes/
     ok(/true, 'defeito', true\)" title=/.test(div), '⚠️ ' + arq + ': divergente da GOOD e so rascunho (soRascunho=true, divergente=true)');
   }
   if (/AMB/.test(arq)) {
-    ok(/'divergente'(, '\$\{serieDoRegistro\(d\)\}'(, \$\{!!d\.so_rascunho\})?)?\)" title=/.test(div), '  ' + arq + ': o modal recebe "divergente" como status');
+    ok(/'divergente'(, '\$\{jsArg\(serieDoRegistro\(d\)\)\}'(, \$\{!!d\.so_rascunho\})?)?\)" title=/.test(div), '  ' + arq + ': o modal recebe "divergente" como status');
     const modal = fonte(html, 'abrirModalGerarDevolucao');
     ok(/ehProblema = \/problema\|defeito\|avariad\|quebrad\|ruim\|divergen\/i/.test(modal), '⚠️ ' + arq + ': divergente abre no DEFEITOS');
   } else {
