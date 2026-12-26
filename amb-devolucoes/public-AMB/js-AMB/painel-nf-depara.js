@@ -124,7 +124,7 @@
           + '<code style="background:#f3f0fa;border-radius:5px;padding:2px 6px;">' + escapeHtml(x.sku_antigo) + '</code>'
           + '<span style="color:#888;">vira</span>'
           + '<code style="background:#e8f5e9;border-radius:5px;padding:2px 6px;">' + escapeHtml(x.sku_atual) + '</code>'
-          + '<button onclick="apagarDepara(\'' + escapeHtml(x.sku_antigo) + '\')" '
+          + '<button onclick="apagarDepara(\'' + jsArg(x.sku_antigo) + '\')" '
           + 'style="margin-left:auto;background:#fff;color:#8C1D18;border:1px solid #e0b4b0;border-radius:7px;'
           + 'padding:3px 9px;font-size:11.5px;cursor:pointer;">remover</button></div>';
       }).join('');

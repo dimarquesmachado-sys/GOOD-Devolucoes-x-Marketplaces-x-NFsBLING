@@ -720,7 +720,7 @@
               A NF de devolução <b>já foi emitida no Bling</b> — o app só não conseguiu localizá-la pra vincular.
               Se você já gerou essa devolução, pode marcar o card como concluído aqui e ele sai da fila.
               <div style="margin-top:10px;">
-                <button class="btn btn-verde" onclick="marcarFeitaNoBling(${devolucaoId})">✅ Já emiti no Bling — marcar como concluído</button>
+                <button class="btn btn-verde" onclick="marcarFeitaNoBling('${jsArg(devolucaoId)}')">✅ Já emiti no Bling — marcar como concluído</button>
               </div>
               ${htmlBuscaDoVinculo(buscaDoVinculo)}
             </div>` : ''}

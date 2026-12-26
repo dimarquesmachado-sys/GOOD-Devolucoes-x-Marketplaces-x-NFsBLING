@@ -108,10 +108,10 @@ async function buscarLinksBling(orderId, dataVenda, numeroNF) {
       // Atualiza nf na busca atual pra triagem usar
       if (ultimaBusca) ultimaBusca.nf = { ...(ultimaBusca.nf || {}), ...data.nf };
       let novosBotoes = '';
-      if (data.nf.linkDanfe) novosBotoes += `<a href="${data.nf.linkDanfe}" target="_blank" class="btn-action">📄 DANFE Bling</a>`;
-      if (data.nf.linkPdf) novosBotoes += `<a href="${data.nf.linkPdf}" target="_blank" class="btn-action">📥 Baixar PDF</a>`;
-      if (data.nf.linkXml) novosBotoes += `<a href="${data.nf.linkXml}" target="_blank" class="btn-action">📋 XML</a>`;
-      if (data.nf.idBling) novosBotoes += `<a href="https://www.bling.com.br/notas.fiscais.php#edit/${data.nf.idBling}" target="_blank" class="btn-action azul">🔗 Editar no Bling</a>`;
+      if (linkSeguro(data.nf.linkDanfe)) novosBotoes += `<a href="${linkSeguro(data.nf.linkDanfe)}" target="_blank" class="btn-action">📄 DANFE Bling</a>`;
+      if (linkSeguro(data.nf.linkPdf)) novosBotoes += `<a href="${linkSeguro(data.nf.linkPdf)}" target="_blank" class="btn-action">📥 Baixar PDF</a>`;
+      if (linkSeguro(data.nf.linkXml)) novosBotoes += `<a href="${linkSeguro(data.nf.linkXml)}" target="_blank" class="btn-action">📋 XML</a>`;
+      if (data.nf.idBling) novosBotoes += `<a href="https://www.bling.com.br/notas.fiscais.php#edit/${encodeURIComponent(data.nf.idBling)}" target="_blank" class="btn-action azul">🔗 Editar no Bling</a>`;
 
       const badgeFonte = document.querySelector('.badge-fonte-ml, .badge-fonte-bling');
       if (badgeFonte) {
@@ -289,7 +289,7 @@ function renderizar(data, ok) {
   html += ehDevolucao
     ? '<span class="badge badge-devolucao">📦 DEVOLUCAO</span>'
     : '<span class="badge badge-info">📦 ENVIO</span>';
-  html += `<span class="badge badge-info">Metodo: ${data.metodo || '-'}</span>`;
+  html += `<span class="badge badge-info">Metodo: ${escapeHtml(data.metodo || '-')}</span>`;
   // v3.28 - rotulo do marketplace conforme o metodo (era fixo "ML")
   const nomeMkt = data.magalu ? 'Magalu'
     : (data.tiktok || String(data.metodo || '').includes('tiktok')) ? 'TikTok'
@@ -444,8 +444,8 @@ function renderizar(data, ok) {
         alvo = { nome: 'Mercado Livre', url: 'https://www.mercadolivre.com.br/vendas/' + encodeURIComponent(order.id) + '/detalhe' };
       }
     }
-    if (alvo) {
-      html += `<a class="selo-mkt" href="${alvo.url}" target="_blank" rel="noopener"
+    if (alvo && linkSeguro(alvo.url)) {
+      html += `<a class="selo-mkt" href="${linkSeguro(alvo.url)}" target="_blank" rel="noopener"
         >🔗 Abrir pedido na ${escapeHtml(alvo.nome)}</a>`;
     }
   })();
@@ -576,11 +576,11 @@ function renderizar(data, ok) {
     html += `<span class="nfl-s">serie ${escapeHtml(nf.serie || '-')}</span>`;
     html += `<span>${dataFmt(nf.dataEmissao)}</span>`;
     html += `<span class="nfl-v">${moeda(nf.valor)}</span>`;
-    if (nf.peso) { html += `<span>${nf.peso}g</span>`; }
+    if (nf.peso) { html += `<span>${escapeHtml(nf.peso)}g</span>`; }
 
     html += '<span id="botoesNF" class="nfl-btns">';
     if (order.id) {
-      html += `<button id="btnBlingDemanda" class="btn-action cinza" onclick="buscarLinksBling('${order.id}', '${order.date_created || ''}', '${nf.numero || ''}')">🔍 Links Bling</button>`;
+      html += `<button id="btnBlingDemanda" class="btn-action cinza" onclick="buscarLinksBling('${jsArg(order.id)}', '${jsArg(order.date_created || '')}', '${jsArg(nf.numero || '')}')">🔍 Links Bling</button>`;
     }
     html += '</span>';
     html += '</div>';
@@ -595,7 +595,7 @@ function renderizar(data, ok) {
     html += '<div class="secao-nf-titulo">🧾 Nota Fiscal</div>';
     html += `<p style="margin: 10px 0;">⚠️ NF-e nao localizada${data.magalu ? ' (pedido Magalu ' + escapeHtml(String(data.magalu.protocolo || '')) + ')' : ' via ' + nomeMkt}.</p>`;
     html += '<div id="botoesNF">';
-    html += `<button id="btnBlingDemanda" class="btn-action" onclick="buscarLinksBling('${order.id}', '${order.date_created || ''}', '')">🔍 Buscar no Bling (~5s)</button>`;
+    html += `<button id="btnBlingDemanda" class="btn-action" onclick="buscarLinksBling('${jsArg(order.id)}', '${jsArg(order.date_created || '')}', '')">🔍 Buscar no Bling (~5s)</button>`;
     html += '</div>';
     html += '</div>';
   }
@@ -665,10 +665,10 @@ function renderizar(data, ok) {
       : (data.canal_pedido && _NOMES_CANAL[data.canal_pedido]) ? data.canal_pedido
       : null;
     const _rotuloPedido = _canal ? 'Pedido ' + _NOMES_CANAL[_canal] : 'Pedido';
-    html += `<div><div class="label">${_rotuloPedido}</div><div class="valor">${order.id || '-'}</div></div>`;
-    if (order.pack_id) html += `<div><div class="label">Pack ID</div><div class="valor">${order.pack_id}</div></div>`;
-    if (order.status) html += `<div><div class="label">Status venda</div><div class="valor">${traduzirStatus(order.status)}</div></div>`;
-    if (payment.status || payment.transaction_amount_refunded) html += `<div><div class="label">Status pagamento</div><div class="valor">${traduzirPagamento(payment.status)}${payment.transaction_amount_refunded ? ' (estornado: ' + moeda(payment.transaction_amount_refunded) + ')' : ''}</div></div>`;
+    html += `<div><div class="label">${_rotuloPedido}</div><div class="valor">${escapeHtml(order.id || '-')}</div></div>`;
+    if (order.pack_id) html += `<div><div class="label">Pack ID</div><div class="valor">${escapeHtml(order.pack_id)}</div></div>`;
+    if (order.status) html += `<div><div class="label">Status venda</div><div class="valor">${escapeHtml(traduzirStatus(order.status))}</div></div>`;
+    if (payment.status || payment.transaction_amount_refunded) html += `<div><div class="label">Status pagamento</div><div class="valor">${escapeHtml(traduzirPagamento(payment.status))}${payment.transaction_amount_refunded ? ' (estornado: ' + moeda(payment.transaction_amount_refunded) + ')' : ''}</div></div>`;
     html += '</div>';
     html += '</div>';
   }
@@ -677,8 +677,8 @@ function renderizar(data, ok) {
     html += '<div class="bloco">';
     html += '<div class="secao-titulo">Envio / Devolucao</div>';
     html += '<div class="item-grid">';
-    html += `<div><div class="label">Shipment ID</div><div class="valor">${shipment.id}</div></div>`;
-    html += `<div><div class="label">Status envio</div><div class="valor">${traduzirStatusEnvio(shipment.status)}</div></div>`;
+    html += `<div><div class="label">Shipment ID</div><div class="valor">${escapeHtml(shipment.id)}</div></div>`;
+    html += `<div><div class="label">Status envio</div><div class="valor">${escapeHtml(traduzirStatusEnvio(shipment.status))}</div></div>`;
     html += `<div><div class="label">Tipo</div><div class="valor">${escapeHtml(shipment.type || 'forward')}</div></div>`;
     html += `<div><div class="label">Custo do envio</div><div class="valor">${moeda(shipment.base_cost)}</div></div>`;
     if (shipment.tags?.length) {
@@ -722,7 +722,7 @@ function renderizar(data, ok) {
   html += '<ul class="tentativas-list">';
   data.tentativas.forEach(t => {
     const icone = t.ok ? '✅' : '❌';
-    html += `<li>${icone} <strong>${escapeHtml(t.tipo)}</strong>: <code>${escapeHtml(String(t.codigo))}</code> → status ${t.status || '?'}`;
+    html += `<li>${icone} <strong>${escapeHtml(t.tipo)}</strong>: <code>${escapeHtml(String(t.codigo))}</code> → status ${escapeHtml(t.status || '?')}`;
     if (t.tem_fiscal_key !== undefined) html += ` <em>(fiscal_key: ${t.tem_fiscal_key ? 'SIM' : 'NAO'})</em>`;
     if (t.encontradas !== undefined) html += ` <em>(${t.encontradas} encontradas)</em>`;
     if (t.claims_encontradas !== undefined) html += ` <em>(${t.claims_encontradas} claims)</em>`;
@@ -1111,7 +1111,7 @@ function renderizarEscolhaSerie(amb) {
     html += '<div style="margin-top:6px;font-size:12px;color:#666;">👤 ' + escapeHtml(o.cliente || '-') + ' &nbsp;·&nbsp; 📅 ' + data + ' &nbsp;·&nbsp; 💰 ' + valor + '</div>';
     if (o.numeroPedidoLoja) html += '<div style="font-size:12px;color:#666;">Pedido loja: ' + escapeHtml(String(o.numeroPedidoLoja)) + '</div>';
     if (o.chave) {
-      html += '<button class="btn btn-verde" style="margin-top:10px;" onclick="escolherNFSerie(\'' + escapeHtml(o.chave) + '\')">✅ E esta (serie ' + escapeHtml(String(o.serie)) + ')</button>';
+      html += '<button class="btn btn-verde" style="margin-top:10px;" onclick="escolherNFSerie(\'' + jsArg(o.chave) + '\')">✅ E esta (serie ' + escapeHtml(String(o.serie)) + ')</button>';
     }
     html += '</div>';
   });
@@ -1180,7 +1180,7 @@ function renderizarCandidatosNome(mensagem, candidatos) {
     } else if (naEsp && c.produto) {
       itens = '<div style="margin-top:6px; font-size:13px; color:#5d4037;">📦 ' + escapeHtml(c.produto) + '</div>';
     }
-    html += '<button class="btn" style="' + estilo + '" onclick="document.getElementById(\'codigo\').value=\'' + alvo + '\'; buscar();">'
+    html += '<button class="btn" style="' + estilo + '" onclick="document.getElementById(\'codigo\').value=\'' + jsArg(alvo) + '\'; buscar();">'
       + (naEsp ? '<span style="font-size:18px;">⭐</span> ' : '')
       + '<b>' + escapeHtml(c.nome) + '</b>'
       // b229 (Codex): ENTREGUE e EM TRANSITO sao estados diferentes — antes
@@ -1252,7 +1252,7 @@ function renderizarErro(mensagem, tentativas, avisos) {
   if (tentativas?.length) {
     html += '<div class="secao-titulo" style="margin-top:14px;">Tentativas</div><ul class="tentativas-list">';
     tentativas.forEach(t => {
-      html += `<li>${escapeHtml(t.tipo)}: <code>${escapeHtml(String(t.codigo))}</code> → status ${t.status}${t.degradado ? (t.indisponivel ? ' ⚠️ (consulta indisponivel)' : ' ⏱️ (sem resposta a tempo)') : ''}</li>`;
+      html += `<li>${escapeHtml(t.tipo)}: <code>${escapeHtml(String(t.codigo))}</code> → status ${escapeHtml(t.status)}${t.degradado ? (t.indisponivel ? ' ⚠️ (consulta indisponivel)' : ' ⏱️ (sem resposta a tempo)') : ''}</li>`;
     });
     html += '</ul>';
   }
@@ -1371,7 +1371,7 @@ function desenharNaoEntregues() {
     // b798 (dono, 21/11: "deixar o símbolo de já triada algo similar à outra comunicação") — a ja triada tem a cara do
     // aviso "ESTA DEVOLUÇÃO JÁ FOI TRIADA" (renderizarTriagemDuplicata): ⛔ e o vermelho de "pare", na linha dela.
     // Era "· ✔ já triada" cinza no fim da linha do Ref. ID (no celular quebrava no meio: "✔ já / triada").
-    html += '<div data-ref-id="' + escapeHtml(String(it.ref_id)) + '" style="padding:8px 10px;margin:5px 0;' + (it.ja_triado ? 'background:#ffebee;border:2px solid #c62828;' : 'background:#e3f2fd;') + 'border-radius:8px;cursor:pointer;" onclick="buscarPedidoRetiro(\'' + escapeHtml(String(it.ref_id)) + '\')">'
+    html += '<div data-ref-id="' + escapeHtml(String(it.ref_id)) + '" style="padding:8px 10px;margin:5px 0;' + (it.ja_triado ? 'background:#ffebee;border:2px solid #c62828;' : 'background:#e3f2fd;') + 'border-radius:8px;cursor:pointer;" onclick="buscarPedidoRetiro(\'' + jsArg(it.ref_id) + '\')">'
       + (it.ja_triado ? '<div data-marca="ja-triada" style="font-size:13px;font-weight:800;color:#b71c1c;margin-bottom:2px;">⛔ JÁ TRIADA</div>' : '')
       + '<div style="color:' + (it.ja_triado ? '#4e342e' : '#0d47a1') + ';">Ref. ID <b style="font-family:ui-monospace,monospace;font-size:16px;letter-spacing:.5px;">' + escapeHtml(String(it.ref_id)) + '</b>'
       + (dm(it.data) ? ' <span style="font-size:12px;">· venda de ' + dm(it.data) + '</span>' : '') + '</div>'
@@ -1498,7 +1498,7 @@ async function sugerirRetiro() {
       const verde = peso(it) > 0;
       const selo = peso(it) === 2 ? '✅ O número desta etiqueta é deste pedido'
         : peso(it) === 1 ? '🟢 O número desta etiqueta está numa retirada do Full deste PRODUTO' + (doAnuncio > 1 ? ' — ' + doAnuncio + ' pedidos com a mesma retirada: confira cliente e data' : ' — confira o produto') : '';
-      html += '<div data-retiro-pedido="' + escapeHtml(String(it.pedido || '')) + '" style="padding:7px 9px;margin:5px 0;background:' + (verde ? '#e8f5e9;border:2px solid #2e7d32' : '#f3e5f5') + ';border-radius:8px;cursor:pointer;" onclick="buscarPedidoRetiro(\'' + escapeHtml(String(it.pedido || '')) + '\')">' +
+      html += '<div data-retiro-pedido="' + escapeHtml(String(it.pedido || '')) + '" style="padding:7px 9px;margin:5px 0;background:' + (verde ? '#e8f5e9;border:2px solid #2e7d32' : '#f3e5f5') + ';border-radius:8px;cursor:pointer;" onclick="buscarPedidoRetiro(\'' + jsArg(it.pedido || '') + '\')">' +
         (selo ? '<div style="font-weight:700;color:#2e7d32;margin-bottom:3px;">' + escapeHtml(selo) + '</div>' : '') +
         '📦 ' + linhaProd +
         '<div style="font-size:12px;color:#4a148c;margin-top:3px;">' + linhas.map((l) => escapeHtml(l)).join('<br>') + '</div></div>';
@@ -1523,7 +1523,7 @@ function mostrarCapturadas(lista) {
       // So vira toque quando ha NF guardada: buscar o PEDIDO repetiria a consulta que acabou de falhar e
       // devolveria este mesmo card (Codex #432). Sem NF, o card so informa.
       const alvo = c.nf_numero || '';
-      html += '<div style="padding:7px 9px;margin:5px 0;background:#e0f2f1;border-radius:8px;' + (alvo ? 'cursor:pointer;" onclick="buscarPedidoRetiro(\'' + escapeHtml(String(alvo)) + '\')"' : '"') + '>'
+      html += '<div style="padding:7px 9px;margin:5px 0;background:#e0f2f1;border-radius:8px;' + (alvo ? 'cursor:pointer;" onclick="buscarPedidoRetiro(\'' + jsArg(alvo) + '\')"' : '"') + '>'
         + escapeHtml(String(c.marketplace || '').toUpperCase()) + ' · Pedido <b>' + escapeHtml(String(c.pedido || '-')) + '</b>'
         + (c.nf_numero ? ' · NF <b>' + escapeHtml(String(c.nf_numero)) + '</b>' : '')
         + (c.cliente_nome ? ' · ' + escapeHtml(String(c.cliente_nome)) : '')
