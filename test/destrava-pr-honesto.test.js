@@ -130,6 +130,15 @@ exit 0
 ok(/GH_REPO: \$\{\{ github\.repository \}\}/.test(yml) && /jobs:\n  destravar:[\s\S]*?continue-on-error: true/.test(yml), '  yml: GH_REPO no env do passo; job continue-on-error (o PR nunca e bloqueado por este workflow)');
 ok(!/- name: Destravar o que for mecanico\n        continue-on-error: true/.test(yml), '  o PASSO nao engole mais a propria falha');
 
+// 6) (26/12) o robo de correcao esta desligado por decisao do dono: so o botao liga, e nenhum outro workflow o chama
+{
+  const semC = (t) => t.replace(/^\s*#.*$/gm, '');
+  const robo = semC(fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'auto-merge-codex.yml'), 'utf8'));
+  const on = robo.slice(robo.indexOf('\non:'), robo.indexOf('\npermissions:'));
+  ok(/^  workflow_dispatch:/m.test(on) && (on.match(/^  \w+:/gm) || []).length === 1, 'o auto-merge-codex so roda a mao');
+  ok(!/gh workflow run/.test(semC(yml)), 'o destrava-pr nao re-dispara o robo');
+}
+
 console.log('');
 console.log(falhas === 0 ? '=== TODOS OS CASOS PASSARAM' : '=== ' + falhas + ' FALHA(S)');
 process.exit(falhas ? 1 : 0);
