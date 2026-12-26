@@ -35,14 +35,22 @@ const ate = async (f, ms = 8000) => { const t = Date.now(); while (Date.now() - 
   ok(vistos.length === 4 && /FALHA o caso tal/.test(vistos.find((v) => v[0] === 'b')[2]) && /nao terminou em 2 s/.test(vistos.find((v) => v[0] === 'd')[2]), 'com a causa de cada um');
 
   console.log('=== o repositorio e so leitura ===');
-  const R = path.join(__dirname, '..'), alvo = path.join(R, 'contrato-empresas.json'), novoArq = path.join(R, '_escrita-de-teste.tmp'), antes = fs.readFileSync(alvo, 'utf8');
-  const j = JSON.stringify, tenta = { 'escreve': `fs.writeFileSync(${j(alvo)}, 'x')`, 'cria': `fs.appendFileSync(${j(novoArq)}, 'x')`, 'abre': `fs.openSync(${j(novoArq)}, 'w')`, 'copia-pra-dentro': `fs.copyFileSync(__filename, ${j(novoArq)})`, 'move-de-dentro': `fs.renameSync(${j(alvo)}, require('os').tmpdir() + '/x')`,
-    'promessa': `fs.promises.writeFile(${j(novoArq)}, 'x').catch((e) => { console.error(e); process.exit(1); })`, 'neto': `process.exit(require('child_process').spawnSync(process.execPath, ['-e', ${j(`require('fs').writeFileSync(${j(novoArq)}, 'x')`)}], { stdio: 'inherit' }).status)` };
-  const d3 = pasta('escrevem', Object.fromEntries([...Object.entries(tenta).map(([n, c]) => [n + '.test.js', 'const fs=require("fs");' + c]), ['livre.test.js', `const fs=require('fs'),t=require('os').tmpdir();fs.copyFileSync(${j(alvo)}, t+'/c');fs.writeFileSync(t+'/d','x');fs.closeSync(fs.openSync(${j(alvo)},'r'));`]]));
-  const causas = {}; b = await P.rodarBateria(d3, { cwd: base, n: 4, aoTerminar: (nome, r) => { causas[nome] = r.causa; } });
-  ok(b.vermelhos.join() === Object.keys(tenta).sort().join(), 'escrever no repositorio reprova, de qualquer jeito e em qualquer processo; ler e escrever na temporaria, nao: ' + b.vermelhos);
-  ok(Object.keys(tenta).every((n) => /escreve no repositorio \(\w+ (contrato-empresas\.json|_escrita-de-teste\.tmp)\)/.test(causas[n])), 'e a causa diz o arquivo');
-  ok(fs.readFileSync(alvo, 'utf8') === antes && !fs.existsSync(novoArq), 'nada foi escrito');
+  /* num repositorio de MENTIRA, com a bateria e a trava copiadas pra dentro (Codex, Mover #1987): com a trava desligada as tentativas
+     escrevem — e nao podem estragar arquivo de verdade. Cada tentativa tem o arquivo so dela. */
+  const mini = path.join(base, 'mini'), j = JSON.stringify, K = 'fs.constants.'; fs.mkdirSync(path.join(mini, 'test'), { recursive: true });
+  for (const f of fs.readdirSync(__dirname).filter((x) => /^_.*\.js$/.test(x))) fs.copyFileSync(path.join(__dirname, f), path.join(mini, 'test', f));   // a bateria e as pecas dela
+  const tenta = { escreve: (v) => `fs.writeFileSync(${v},'x')`, junta: (v) => `fs.appendFileSync(${v},'x')`, cria: (v, n) => `fs.writeFileSync(${n},'x')`, abre: (v) => `fs.closeSync(fs.openSync(${v},'r+'))`,
+    esvazia: (v) => `fs.closeSync(fs.openSync(${v},${K}O_RDONLY|${K}O_TRUNC))`, criaNumero: (v, n) => `fs.closeSync(fs.openSync(${n},${K}O_RDONLY|${K}O_CREAT))`, copia: (v, n) => `fs.copyFileSync(__filename,${n})`, moveDaqui: (v) => `fs.renameSync(${v},require('os').tmpdir()+'/x')`,
+    movePraCa: (v, n) => `fs.writeFileSync(require('os').tmpdir()+'/y','x');fs.renameSync(require('os').tmpdir()+'/y',${n})`, apaga: (v) => `fs.unlinkSync(${v})`, volta: (v) => `fs.writeFile(${v},'x',(e)=>{if(e)throw e;})`,
+    promessa: (v) => `fs.promises.writeFile(${v},'x').catch((e)=>{console.error(e);process.exit(1);})`, neto: (v) => `const r=require('child_process').spawnSync(process.execPath,['-e','require("fs").writeFileSync(process.argv[1],"x")',${v}],{encoding:'utf8'});console.error(r.stderr);process.exit(r.status)`,
+    livre: (v) => `const t=require('os').tmpdir();fs.copyFileSync(${v},t+'/c');fs.writeFileSync(t+'/d','x');fs.closeSync(fs.openSync(${v},'r'));fs.closeSync(fs.openSync(${v},${K}O_RDONLY));fs.createReadStream(${v}).resume()` };
+  const nomes = Object.keys(tenta), presos = nomes.filter((n) => n !== 'livre').sort(), alvo = (n) => path.join(mini, n + '.json'), novo = (n) => path.join(mini, n + '.novo');
+  for (const n of nomes) fs.writeFileSync(alvo(n), 'original');
+  const d3 = pasta('escrevem', Object.fromEntries(nomes.map((n) => [n + '.test.js', 'const fs=require("fs");' + tenta[n](j(alvo(n)), j(novo(n)))])));
+  const causas = {}; b = await require(path.join(mini, 'test', '_verifica-pecas.js')).rodarBateria(d3, { cwd: base, n: 4, aoTerminar: (nome, r) => { causas[nome] = r.causa; } });
+  ok(b.vermelhos.join() === presos.join(), 'escrever no repositorio reprova, de qualquer jeito e em qualquer processo; ler e escrever na temporaria, nao: ' + b.vermelhos);
+  ok(presos.every((n) => causas[n].includes('escreve no repositorio (') && causas[n].includes(' ' + n + '.')), 'e a causa diz o arquivo');
+  ok(nomes.every((n) => fs.existsSync(alvo(n)) && fs.readFileSync(alvo(n), 'utf8') === 'original' && !fs.existsSync(novo(n))), 'nada foi escrito');
 
   console.log('=== o comando do CI ===');
   const rodar = (d) => spawnSync(process.execPath, [path.join(__dirname, '_bateria.js')], { encoding: 'utf8', env: Object.assign({}, process.env, { BATERIA_PASTA: d, VERIFICA_PARALELO: '4' }) });
