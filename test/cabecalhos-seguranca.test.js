@@ -80,12 +80,12 @@ function pedir(porta, metodo, caminho, corpo, tipo) {
 
   // ── o server.js liga a peca antes das rotas e expoe no /health ──
   const SRV = fs.readFileSync(path.join(RAIZ, 'server.js'), 'utf8');
-  const iJson = SRV.indexOf("app.use(express.json({ limit: '12mb' }));");
+  const iJson = SRV.indexOf("app.use(require('./lib/corpo-limitado').criar(express));");   // 26/12/2026: era o express.json de 12 MB
   const iSeg = SRV.indexOf("const seguranca = require('./lib/cabecalhos-seguranca').criar();");
   const iUse = SRV.indexOf('app.use(seguranca.middleware);');
   const iRota = SRV.indexOf('app.post(seguranca.ROTA_RELATO, express.json({ type: [');
   const iStatic = SRV.indexOf("app.use(express.static(path.join(__dirname, 'public')");
-  ok(iJson >= 0 && iSeg > iJson && iUse > iSeg && iRota > iUse && iStatic > iUse, 'server.js: a peca entra logo depois do express.json e ANTES do static (vale pra HTML, JS e API das 3 empresas)');
+  ok(iJson >= 0 && iSeg > iJson && iUse > iSeg && iRota > iUse && iStatic > iUse, 'server.js: a peca entra logo depois do leitor do corpo e ANTES do static (vale pra HTML, JS e API das 3 empresas)');
   ok(/csp: seguranca\.diagnostico\(\),/.test(SRV), '  /health mostra `csp` (o que a politica completa bloquearia hoje)');
 
   console.log('');
