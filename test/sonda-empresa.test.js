@@ -336,7 +336,7 @@ async function testeTokenAceitoDeVerdade() {
   pendente(async () => {
     const r1 = await cp.fn('girassol');
     ok(r1.ok === true && /girassol-backup-offline\/buscar-produto: rota e chave conferidas/.test(r1.detalhe) && !r1.aviso, '  Mover-Pedidos responde "busca vazia" ao ping: ok, rota e chave provadas');
-    ok(/girassol-backup-offline\/buscar-produto\?$/.test(urls[urls.length - 1]) && chavesH[chavesH.length - 1] === 'k' && !/[?&]k=/.test(urls[urls.length - 1]), '  b674: pingou na pasta da FICHA SEM q e com a chave no cabecalho — nenhuma busca, zero cota do Bling');
+    ok(/girassol-backup-offline\/buscar-produto$/.test(urls[urls.length - 1]) && chavesH[chavesH.length - 1] === 'k' && !/[?&]k=/.test(urls[urls.length - 1]), '  b674: pingou na pasta da FICHA SEM q e com a chave no cabecalho — nenhuma busca, zero cota do Bling');
     modo = 'guard'; const r2 = await cp.fn('ambtotal');
     ok(r2.ok === true && /NAO respondeu/.test(r2.detalhe) && /404/.test(r2.aviso) && /nao resolve codigo de barras/.test(r2.aviso), '  404 do guard: AVISO com o efeito (nao bloqueia ativar)');
     modo = 'fora'; const r3 = await cp.fn('good');
