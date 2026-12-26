@@ -23,10 +23,12 @@ process.env.MOVER_PEDIDOS_KEY = 'chave-de-teste';
 const axios = require('axios');
 const adapterOrig = axios.defaults.adapter;
 const chamadas = [];
+const chavesHeader = [];
 let modo = 'acha';
 axios.defaults.adapter = async (config) => {
   const u = new URL(String(config.url));
   chamadas.push(u.pathname + '?' + u.searchParams.toString());
+  chavesHeader.push((config.headers && (config.headers['x-admin-key'] || config.headers['X-Admin-Key'])) || null);
   const resp = (data, status = 200) => ({ data, status, statusText: 'OK', headers: {}, config });
   if (modo === 'fora') { const e = new Error('ECONNREFUSED'); throw e; }
   if (modo === 'guard') return resp({ error: 'not found' }, 404);
@@ -49,8 +51,8 @@ const { produtoPorEanNoMoverPedidos, pastaDoCheckout } = require('../lib/produto
   const r1 = await produtoPorEanNoMoverPedidos('girassol', '7898680302865');
   ok(r1.ok === true && r1.via === 'mover-pedidos' && r1.produto.codigo === 'SKUMF801S' && r1.produto.gtin === '7898680302865' && r1.produto.id === 123,
      '⚠️ EAN conhecido la: produto { id, nome, codigo, gtin } via mover-pedidos');
-  ok(/^\/girassol-backup-offline\/buscar-produto\?q=7898680302865&so_indice=1&k=chave-de-teste$/.test(chamadas[chamadas.length - 1]),
-     '  chamou /<pasta>/buscar-produto?q=<ean>&so_indice=1&k=<MOVER_PEDIDOS_KEY> — so indice, sem varrer o Bling (' + chamadas[chamadas.length - 1] + ')');
+  ok(/^\/girassol-backup-offline\/buscar-produto\?q=7898680302865&so_indice=1$/.test(chamadas[chamadas.length - 1]) && chavesHeader[chavesHeader.length - 1] === 'chave-de-teste' && !/[?&]k=/.test(chamadas[chamadas.length - 1]),
+     '  chamou /<pasta>/buscar-produto?q=<ean>&so_indice=1 com a chave no CABECALHO (nunca no endereco) — so indice, sem varrer o Bling (' + chamadas[chamadas.length - 1] + ')');
   modo = 'nada';
   const r2 = await produtoPorEanNoMoverPedidos('ambtotal', '7898680302865');
   ok(r2.ok === false && /nada encontrado/.test(r2.motivo) && !r2.ponte_fora && r2.nao_encontrado === true, '  nada la: ok:false + nao_encontrado (o Mover-Pedidos olhou e NAO TEM — nao e "ponte fora")');
@@ -87,7 +89,7 @@ const { produtoPorEanNoMoverPedidos, pastaDoCheckout } = require('../lib/produto
   modo = 'vazia';
   const p1 = await pingPonte('girassol');
   ok(p1.ok === true && p1.pasta === 'girassol-backup-offline' && /busca vazia/.test(p1.detalhe), '⚠️ ping: 200 { ok:false, erro:"busca vazia" } = rota e chave conferidas');
-  ok(/^\/girassol-backup-offline\/buscar-produto\?k=chave-de-teste$/.test(chamadas[chamadas.length - 1]), '  o ping vai SEM q (nenhuma consulta no Mover-Pedidos, zero Bling)');
+  ok(/^\/girassol-backup-offline\/buscar-produto\?$/.test(chamadas[chamadas.length - 1]) && chavesHeader[chavesHeader.length - 1] === 'chave-de-teste', '  o ping vai SEM q e com a chave no cabecalho (nenhuma consulta no Mover-Pedidos, zero Bling)');
   modo = 'guard'; const p2 = await pingPonte('ambtotal');
   ok(p2.ok === false && p2.ponte_fora === true && /404/.test(p2.motivo) && p2.pasta === 'amb-checkout-offline', '  ping com 404 do guard: ponte_fora, pasta informada');
   modo = 'fora'; const p3 = await pingPonte('good');
