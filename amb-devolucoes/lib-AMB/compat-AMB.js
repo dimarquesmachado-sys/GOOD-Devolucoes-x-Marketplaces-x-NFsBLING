@@ -1415,6 +1415,14 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
   /** Veio produto DIFERENTE do que a NF diz. */
   router.post('/api/triagem/divergente', auth.requerLogin, exigirFotosValidas, recadoAntesDeTriar, async (req, res) => {
     const d = descricaoDivergente(corpo(req), req.usuario);
+    // 26/12/2026: as conferencias que a tela faz valem no servidor, como na GOOD — sem elas um envio vazio virava um card sem pedido, sem
+    // produto e sem foto (provado: corpo {} respondia ok e gravava)
+    const bruto = corpo(req), origemD = require('../../lib/triagem-tem-origem').conferirOrigem(bruto);
+    if (!origemD.ok) return res.status(origemD.status).json({ ok: false, sem_origem: true,
+      erro: 'Esta triagem nao tem pedido, rastreio nem NF. Bipe o RASTREIO da etiqueta de devolucao (o codigo grande da etiqueta do marketplace).' });
+    if (!String(bruto.produto_correto_sku || '').trim()) return res.status(400).json({ ok: false, erro: 'produto_correto_sku obrigatorio (SKU do que voltou)' });
+    const fotosD = Array.isArray(bruto.fotos) ? bruto.fotos : (Array.isArray(bruto.problema_fotos) ? bruto.problema_fotos : []);
+    if (fotosD.length < 3) return res.status(400).json({ ok: false, erro: 'Minimo 3 fotos obrigatorias (recebido: ' + fotosD.length + ')' });
     // b497 (Codex #411): a tela monta itens_devolvidos com os itens ESPERADOS da NF que foram bipados;
     // no divergente o que voltou e o produto_correto_*, entao a lista nao pode ser gravada (a GOOD tambem nao grava).
     delete d.itens_devolvidos;
@@ -1512,7 +1520,7 @@ let imagem = null;   // b200   // b196/v4.80 - motivo DESTE componente
     const sku = b.sku;
     const localizacao = b.localizacao;
     const descricao = b.descricao || b.defeito || null;
-    const quantidade = b.quantidade || b.qtd || 1;
+    const quantidade = Math.max(1, parseInt(b.quantidade || b.qtd, 10) || 1);   // 26/12: numero inteiro, no minimo 1 (como na GOOD)
     if (!sku || !localizacao) {
       return res.status(400).json({ ok: false, erro: 'informe ao menos sku e localizacao' });
     }

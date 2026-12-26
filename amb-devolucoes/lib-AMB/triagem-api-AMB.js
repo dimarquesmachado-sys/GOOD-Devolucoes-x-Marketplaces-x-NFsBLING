@@ -147,8 +147,9 @@ router.get('/api/triagem/identificar', auth.requerLogin, async (req, res) => {
   });
 });
 
-/** Grava a triagem. */
-router.post('/api/triagem/registrar', auth.requerLogin, async (req, res) => {
+/** Grava a triagem. 26/12/2026: a rota ANTIGA (nenhuma tela chama; o galpao usa aprovar/problema/divergente do compat-AMB) — ela nao confere
+ *  as fotos nem o caminho, entao fica so pro admin: com o login de estoquista dava pra gravar um "aprovado" sem foto nenhuma. */
+router.post('/api/triagem/registrar', auth.requerAdmin, async (req, res) => {
   const d = req.body || {};
   if (!d.order_id && !d.tracking && !d.nf_numero) {
     return res.status(400).json({ ok: false, erro: 'informe ao menos order_id, tracking ou nf_numero' });
