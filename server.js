@@ -3416,6 +3416,11 @@ function validarSessaoAssinada(token) {
     const criadoTok = d.c || (d.e ? d.e - 12 * 60 * 60 * 1000 : 0);
     if (criadoTok && sessaoMeiaNoite.venceu(criadoTok, 12 * 60 * 60 * 1000)) return null;
     if (sessoesRevogadasGOOD.revogado(token, { usuario: d.u, criado: criadoTok })) return null;   // b734 (P2-09)
+    // 26/12/2026: quem saiu da lista (USERS) perde o acesso na hora, e quem deixou de ser o admin perde o de admin - antes
+    // a sessao assinada valia ate a meia-noite
+    // (a lista vazia - a variavel sumiu - nao derruba quem esta trabalhando: a sessao dela cai na meia-noite)
+    if (Object.keys(USERS).length > 0 && !Object.prototype.hasOwnProperty.call(USERS, d.u)) return null;
+    if (d.t === 'admin' && ADMIN_USER && d.u !== ADMIN_USER) return null;
     return { usuario: d.u, tipo: d.t };
   } catch (e) { return null; }
 }
