@@ -8,6 +8,8 @@
 // de outro servico: "Jamais pode entregar a admin key ou outras senhas." Corpo e cabecalho de toda resposta e o log trocam
 // por asteriscos o valor das variaveis com nome de segredo (as chaves, os client secret e os tokens das tres empresas, que
 // aqui moram no ambiente); o log, tambem a senha de cada usuario das listas *_USERS. Emergencia: SEGREDOS_SAIDA=desligado.
+// 27/12/2026 - a senha da equipe num lugar so (EQUIPE_SENHAS): antes de qualquer login ler a lista dele, e da rede da saida.
+require('./lib/senhas-da-equipe').aplicar();
 const saidaSemSegredo = require('./lib/saida-sem-segredo');
 saidaSemSegredo.instalar();
 const express = require('express');
