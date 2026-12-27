@@ -20,7 +20,8 @@ const S = require('../lib/senhas-da-equipe');
   assert.deepStrictEqual([env.AMB_USERS, env.GIRASSOL_USERS, env.AMB_ADMIN_USER], ['Diego:nova,Lucas:v,Bia:v', 'Diego:', 'Diego']);
   assert.ok(!/nova|meia/.test(t.join()), 'nenhuma senha no log');
   const e2 = { EQUIPE_SENHAS: 'Diego:nova', USERS: 'Diego::admin', AMB_USERS: 'Diego: :x' }; S.aplicar(e2, { log() {}, warn() {} });   /* sem senha pro login: continua nao entrando */
-  assert.deepStrictEqual([e2.USERS, e2.AMB_USERS], ['Diego::admin', 'Diego: :x']); }
+  assert.deepStrictEqual([e2.USERS, e2.AMB_USERS], ['Diego::admin', 'Diego: :x']);
+  const e3 = { EQUIPE_SENHAS: 'Lucas:nova', USERS: 'Lucas:v1,lucas:v2' }; S.aplicar(e3, { log() {}, warn() {} }); assert.strictEqual(e3.USERS, 'Lucas:v1,lucas:v2', 'duas contas que so mudam na maiuscula: nenhuma muda (Codex #746)'); }
 
 (async () => {
   const pg = await subirPostgrest({ tabelas: {} }), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'senhas-equipe-'));
