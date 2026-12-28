@@ -3183,6 +3183,16 @@ const USERS_NORM = (() => {
   return mapa;
 })();
 
+// o cookie da sessao: o mesmo no login e no passe do login unico
+const opcoesDoCookieDaSessao = () => ({
+  httpOnly: true,
+  sameSite: 'lax',
+  // v4.25 - em producao (Render, HTTPS) o cookie so trafega criptografado.
+  // Em localhost fica desligado pra nao atrapalhar teste local.
+  secure: process.env.NODE_ENV === 'production' || !!process.env.RENDER,
+  maxAge: sessaoMeiaNoite.maxAgeCookie(12 * 60 * 60 * 1000), // 31/10: ate a meia-noite (SP) ou 12h, o que vier primeiro
+});
+
 app.post('/api/auth/login', (req, res) => {
   const { usuario, senha } = req.body || {};
   if (!usuario || !senha) {
@@ -3219,14 +3229,7 @@ app.post('/api/auth/login', (req, res) => {
   const tipo = (ADMIN_USER && contaReal === ADMIN_USER) ? 'admin' : 'estoquista';
 
   const token = novaSessao(contaReal, tipo);
-  res.cookie('sessao', token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    // v4.25 - em producao (Render, HTTPS) o cookie so trafega criptografado.
-    // Em localhost fica desligado pra nao atrapalhar teste local.
-    secure: process.env.NODE_ENV === 'production' || !!process.env.RENDER,
-    maxAge: sessaoMeiaNoite.maxAgeCookie(12 * 60 * 60 * 1000), // 31/10: ate a meia-noite (SP) ou 12h, o que vier primeiro
-  });
+  res.cookie('sessao', token, opcoesDoCookieDaSessao());
   console.log(`[LOGIN] ${contaReal} (${tipo})`);
   return res.json({ ok: true, usuario: contaReal, tipo });
 });
@@ -3241,6 +3244,29 @@ app.post('/api/auth/logout', (req, res) => {
   if (t && validarSessaoAssinada(t)) sessoesRevogadasGOOD.revogarToken(t, dadosDaSessaoAssinada(t)?.e);
   res.clearCookie('sessao');
   return res.json({ ok: true });
+});
+
+// 27/12/2026 - O LOGIN UNICO DO ADMIN (lib/passe-admin.js): /entrar-em da o passe a quem e admin AQUI; /passe recebe o de outro sistema e so
+// abre a sessao se a pessoa for o admin da lista DESTA empresa (USERS + ADMIN_USER). O funcionario segue no login de sempre.
+const passeAdmin = require('./lib/passe-admin');
+const PASSES_ADMIN = passeAdmin.criar();
+const adminDaGood = (nome) => {
+  const conta = passeAdmin.nomeNaLista(Object.keys(USERS), nome);
+  return conta && USERS[conta] && ADMIN_USER && conta === ADMIN_USER ? conta : null;
+};
+app.get('/entrar-em', (req, res) => {
+  const s = validarSessao(req.cookies?.sessao, 'admin');
+  PASSES_ADMIN.ida(res, { de: 'devolucoes-good', para: req.query.para, admin: s ? adminDaGood(s.usuario) : null });
+});
+app.post('/passe', async (req, res) => {
+  const r = PASSES_ADMIN.conferir(await passeAdmin.passeDoCorpo(req), 'devolucoes-good'), conta = r.ok ? adminDaGood(r.nome) : null;
+  if (!conta) {
+    console.warn('[PASSE] devolucoes-good: recusado - ' + (r.ok ? 'nao e admin aqui' : r.motivo));
+    return PASSES_ADMIN.chegou(res, r.ok ? r.ir : '/');
+  }
+  res.cookie('sessao', novaSessao(conta, 'admin'), opcoesDoCookieDaSessao());
+  console.log('[PASSE] ' + conta + ' entrou em devolucoes-good vindo de ' + r.de);
+  return PASSES_ADMIN.chegou(res, r.ir);
 });
 
 // Quem sou eu (frontend usa pra validar sessao + saber se admin)
