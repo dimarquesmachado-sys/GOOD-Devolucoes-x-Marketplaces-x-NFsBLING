@@ -327,6 +327,11 @@ function criar(cfg) {
         tipo: admins.includes(chave) ? 'admin' : 'estoquista',
       };
     },
+    // 27/12/2026 - o login unico (lib/passe-admin.js): o nome cadastrado, se e usuario COM senha e admin DESTA empresa; senao null
+    adminCadastrado: (nome) => {
+      const chave = String(nome || '').trim().toLowerCase();
+      return Object.prototype.hasOwnProperty.call(users, chave) && admins.includes(chave) ? users[chave].nome : null;
+    },
     novaSessao: (usuario, tipo) => {
       // 31/10: acaba na MEIA-NOITE de Sao Paulo ou nas 12 h, o que vier primeiro; `c` guarda a hora do login
       const agoraLogin = Date.now();

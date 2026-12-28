@@ -1049,6 +1049,7 @@ router.use(express.static(path.join(__dirname, 'public-AMB'), {
 const loginFreio = require('../lib/login-freio');
 const FREIO_LOGIN = loginFreio.criar({ registros: ACESSO.falhasLogin });
 const LOGIN_NOME_MAX = 100;   // seg1.4 - nome absurdo nem chega a ser processado
+const passeAdmin = require('../lib/passe-admin'), PASSES_ADMIN = passeAdmin.criar();   // 27/12: o login unico do admin
 const loginNome = (u) => String(u || '').trim().toLowerCase();
 /** a conta cadastrada com esse nome (null: nome inventado, que nao ocupa a lista do freio) */
 const contaCadastrada = (usuario) => (auth.diagnostico().nomes || []).find((n) => loginNome(n) === loginNome(usuario)) || null;
@@ -1081,6 +1082,27 @@ router.post('/api/auth/login', (req, res) => {
   console.log(`[${TAG_APP}/LOGIN] ${conta.nome} (${conta.tipo})`);
   res.json({ ok: true, usuario: conta.nome, tipo: conta.tipo });
 });
+
+// 27/12/2026 - O LOGIN UNICO DO ADMIN (lib/passe-admin.js), desta empresa: /entrar-em da o passe a quem e admin AQUI; /passe recebe o de outro
+// sistema e so abre a sessao se a pessoa for admin na lista DESTA empresa. O funcionario segue no login de sempre.
+const SISTEMA_PASSE = 'devolucoes-' + CFG_EMPRESA.CHAVE_REGISTRO;
+if (passeAdmin.sistema(SISTEMA_PASSE)) {
+  const inicioPasse = passeAdmin.sistema(SISTEMA_PASSE).inicio;
+  router.get('/entrar-em', (req, res) => {
+    const s = auth.validarSessao(auth.tokenDaRequisicao(req), 'admin');
+    PASSES_ADMIN.ida(res, { de: SISTEMA_PASSE, para: req.query.para, admin: s ? auth.adminCadastrado(s.usuario) : null });
+  });
+  router.post('/passe', async (req, res) => {
+    const r = PASSES_ADMIN.conferir(await passeAdmin.passeDoCorpo(req), SISTEMA_PASSE), nome = r.ok ? auth.adminCadastrado(r.nome) : null;
+    if (!nome) {
+      console.warn(`[${TAG_APP}/PASSE] recusado - ${r.ok ? 'nao e admin aqui' : r.motivo}`);
+      return PASSES_ADMIN.chegou(res, r.ok ? r.ir : inicioPasse);
+    }
+    res.cookie(auth.COOKIE, auth.novaSessao(nome, 'admin'), auth.opcoesCookie());
+    console.log(`[${TAG_APP}/PASSE] ${nome} entrou vindo de ${r.de}`);
+    return PASSES_ADMIN.chegou(res, r.ir);
+  });
+}
 
 router.post('/api/auth/logout', (req, res) => {
   const t = auth.tokenDaRequisicao(req);
