@@ -88,6 +88,18 @@ const ACHOU = [200, { ok: true, encontrado: true, devolucao: { order_sn: '250202
     r = await mod.acharDevolucao('BR123456789XY');
     ok(r.hit && r.hit.order_sn === '250101ABCDEFG1' && !r.degradado, nome + ': codigo que esta na lista → achou, as vias quebradas nao aparecem');
   }
+  /* ── 28/12/2026 (Codex A271): a lista que o servico nao leu inteira ── */
+  ok(R.faltouNaLista({ ok: true, devolucoes: [] }) === null && R.faltouNaLista({ incompleto: [] }) === null && R.faltouNaLista(null) === null && /nao veio inteira: teto \| x$/.test(R.faltouNaLista({ incompleto: ['teto', 'x'] })), 'a lista inteira (ou o servico antigo) nao tem falta; a cortada diz o motivo');
+  for (const [nome, mod] of [['GOOD', good], ['fabrica', amb]]) {
+    const L = (o) => [200, Object.assign({ ok: true, devolucoes: [{ order_sn: '250101ABCDEFG1', tracking_number: 'BR123456789XY', return_sn: '25010100ABCDEF' }] }, o)];
+    cen = { refresh: L({ incompleto: ['error_server / x'] }) };
+    let r = await mod.acharDevolucao(BR);
+    ok(r.hit === null && r.degradado === true && r.indisponivel === true && r.etapa === 'lista' && /nao veio inteira: error_server/.test(r.motivo), '⚠️ A271 ' + nome + ': nao achou numa lista CORTADA → indisponivel, bipe de novo (antes: "nao e Shopee") — ' + r.motivo);
+    r = await mod.acharDevolucao('BR123456789XY'); ok(r.hit && !r.degradado, '  ' + nome + ': achou no pedaco que veio → vale');
+    cen = { refresh: L({ incompleto: ['x'] }), tracking: ACHOU }; r = await mod.acharDevolucao(BR); ok(r.hit && !r.degradado, '  ' + nome + ': achou pelo indice → vale');
+    cen = { refresh: L({}) }; r = await mod.acharDevolucao(BR); ok(r.hit === null && !r.degradado, '  ' + nome + ': a releitura veio inteira → "nao achou" de verdade');
+  }
+  { cen = { refresh: [200, { ok: true, devolucoes: [], incompleto: ['x'] }] }; await good.acharDevolucao(BR); const r = await good.acharDevolucao('XPTO-77'); ok(r.hit === null && !r.degradado, '  GOOD: codigo sem cara de Shopee nao ganha o aviso'); }
   // so a fabrica engolia a falha do REFRESH ("fica com a cache"); na GOOD ela ja sobe como erro do bipe
   cen = { refresh: [502, { ok: false, erro: 'Shopee get_return_list: error_server' }] };
   let rf = await amb.acharDevolucao('BR999999999ZZ');

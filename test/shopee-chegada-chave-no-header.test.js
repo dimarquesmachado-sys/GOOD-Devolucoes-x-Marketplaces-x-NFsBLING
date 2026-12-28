@@ -36,6 +36,22 @@ global.fetch = async (url, opcoes) => {
     ok(p.headers['x-internal-key'] === CHAVE, prefixo + ' a chave vai no header x-internal-key');
     ok(r && r.chegou === true && r.quando === '2026-12-10' && r.http === 200, prefixo + ' a resposta continua sendo lida igual');
   }
+  /* 28/12/2026 (Codex A272): a venda com duas devolucoes — cada card pergunta pela dele, e guarda a resposta dele */
+  { const st = global.setTimeout; global.setTimeout = (fn, ms, ...a) => st(fn, ms === 500 ? 0 : ms, ...a);
+    const agora = Math.floor(Date.now() / 1000), dev = (return_sn, x) => Object.assign({ return_sn, order_sn: 'V1', status: 'ACCEPTED', logistics_status: '', tracking_number: 'BR' + return_sn, create_time: agora - 5 * 86400 }, x);
+    const lista = [dev('R1'), dev('R2'), dev(null, { order_sn: 'V9', tracking_number: 'BR9' })];
+    global.fetch = async (url) => { const u = new URL(String(url)); pedidos.push({ url: String(url) });
+      if (/interno\/devolucoes/.test(u.pathname)) return { ok: true, status: 200, json: async () => ({ ok: true, devolucoes: lista }) };
+      const rs = u.searchParams.get('return_sn');
+      if (u.searchParams.get('order_sn') === 'V1' && !rs) return { ok: false, status: 409, json: async () => ({ ok: false, ambigua: true, erro: 'a venda tem 2 devolucoes' }) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, chegou_no_estoque: rs === 'R2', chegou_em: rs === 'R2' ? '2026-12-20T12:00:00.000Z' : null }) }; };
+    pedidos.length = 0; const s = criar({ PREFIXO_ENV: 'AMB_' });
+    await s.resumoEspreita(); await new Promise((r) => st(r, 60));
+    const perg = pedidos.map((p) => new URL(p.url)).filter((u) => /\/devolucao$/.test(u.pathname)).map((u) => u.searchParams.get('order_sn') + '/' + u.searchParams.get('return_sn')).sort();
+    ok(JSON.stringify(perg) === '["V1/R1","V1/R2","V9/null"]', '⚠️ A272: uma pergunta por devolucao, com o numero dela: ' + perg);
+    const r = await s.resumoEspreita();
+    ok(r.entregues.map((c) => c.return_sn).join() === 'R2' && r.entregues[0].data_precisa === true && r.em_transito.map((c) => c.return_sn).join() === 'R1,', '⚠️ A272: so a R2 chegou; a R1 segue a caminho (antes, por venda, uma pela outra) — ' + JSON.stringify([r.entregues.length, r.em_transito.length]));
+    global.setTimeout = st; }
   global.fetch = fetchOriginal;
   console.log('');
   console.log(falhas === 0 ? '=== TODOS OS CASOS PASSARAM' : '=== ' + falhas + ' FALHA(S)');
