@@ -87,11 +87,11 @@ function linkSeguro(u) {
 }
 
 function setarDatasPadrao() {
-  // Default: ultimos 30 dias
+  // Default: ultimos 30 dias, contando hoje (29/12, R19: comecava 30 dias ANTES de hoje — 31 datas)
   // 13/12 (Norte 09 · 6.2): o "hoje" e o de Sao Paulo — o toISOString dava o dia de UTC (das 21h a meia-noite, amanha)
   const diaSP = (ms) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
   const hoje = diaSP(Date.now());
-  document.getElementById('dataInicio').value = new Date(Date.parse(hoje + 'T12:00:00Z') - 30 * 864e5).toISOString().slice(0, 10);
+  document.getElementById('dataInicio').value = new Date(Date.parse(hoje + 'T12:00:00Z') - 29 * 864e5).toISOString().slice(0, 10);
   document.getElementById('dataFim').value = hoje;
 }
 

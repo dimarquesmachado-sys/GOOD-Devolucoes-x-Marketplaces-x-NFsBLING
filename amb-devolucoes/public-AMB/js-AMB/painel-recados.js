@@ -86,8 +86,8 @@
     function quandoRecado(rc) {
       const d = rc && rc.criado_em ? new Date(rc.criado_em) : null;
       if (!d || isNaN(d)) return 'criado por ' + escapeHtml(rc.criado_por || '-');
-      const dia = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-      const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      const dia = d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
+      const hora = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
       return '🕐 ' + dia + ' ' + hora + ' · <b>' + escapeHtml(rc.criado_por || '-') + '</b>';
     }
 
