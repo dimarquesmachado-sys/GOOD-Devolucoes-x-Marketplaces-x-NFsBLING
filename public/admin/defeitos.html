@@ -83,7 +83,7 @@
           for (const it of g) {
             html += '<div class="item">'
               + '<div class="prod">' + esc(it.produto || '-') + (it.qtd ? ' <span class="qtd">×' + it.qtd + '</span>' : '') + '</div>'
-              + '<div class="meta">SKU <code>' + esc(it.sku || '-') + '</code>' + (it.nf ? ' · NF <code>' + esc(it.nf) + '</code>' : '') + ' · ' + (it.quando ? String(it.quando).slice(0, 10).split('-').reverse().join('/') : '-') + '</div>'
+              + '<div class="meta">SKU <code>' + esc(it.sku || '-') + '</code>' + (it.nf ? ' · NF <code>' + esc(it.nf) + '</code>' : '') + ' · ' + (it.quando ? new Date(it.quando).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '-') + '</div>'
               + (it.defeito ? '<div class="defeito">🔧 ' + esc(it.defeito) + '</div>' : '')
               + '</div>';
           }

@@ -22,7 +22,7 @@ function blocoEventosCheckout() {
   if (!data || !Array.isArray(data.eventos_checkout) || !data.eventos_checkout.length) return '';
   var evs = data.eventos_checkout.map(function (e) {
     var quando = '';
-    try { quando = e.criado_em ? new Date(e.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; } catch (x) {}
+    try { quando = e.criado_em ? new Date(e.criado_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; } catch (x) {}
     var tipoLegivel = e.tipo === 'nf_anexada' ? '🧾 NF anexada' : '📎 Etiqueta anexada';
     var ped = (e.extra && e.extra.pedido) ? ' · pedido <code>' + escapeHtml(String(e.extra.pedido)) + '</code>' : '';
     return '<div style="padding:2px 0;">' + tipoLegivel + ' · <code>' + escapeHtml(e.codigo || '') + '</code>' + ped
@@ -994,7 +994,7 @@ function renderizarTriagemDuplicata(reg) {
     : '<span style="background:#f57c00;color:white;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:700;">⏳ AGUARDANDO DIEGO</span>';
 
   const data = new Date(reg.created_at).toLocaleString('pt-BR', {
-    dateStyle: 'short', timeStyle: 'short',
+    timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short',
   });
 
   // b166.2 (Codex): o nome vem do CAMPO, nao mais so da descricao.
@@ -1085,7 +1085,7 @@ function renderizarEscolhaSerie(amb) {
   html += '</div>';
 
   opcoes.forEach((o) => {
-    const data = o.dataEmissao ? new Date(o.dataEmissao).toLocaleDateString('pt-BR') : '-';
+    const data = dataFmt(o.dataEmissao).slice(0, 10);   // a data da nota como esta escrita (so o dia)
     const valor = (o.valor != null) ? ('R$ ' + Number(o.valor).toFixed(2).replace('.', ',')) : '-';
     html += '<div class="item" style="margin-top:12px;border-left-color:#f57c00;">';
     html += '<div style="font-weight:700;font-size:15px;">NF ' + escapeHtml(String(o.numero)) + ' · <span style="color:#f57c00;">SERIE ' + escapeHtml(String(o.serie)) + '</span></div>';
@@ -1140,7 +1140,7 @@ function renderizarCandidatosNome(mensagem, candidatos) {
     // que tem fundo claro, fica escuro (que ai contrasta).
     // b514 - MARCA "JA TRIADA" (porte da GOOD, b282): o servidor desta empresa agora informa (identificar-AMB).
     const jaTri = !!c.ja_triada;
-    const quandoTri = c.triada_em ? new Date(c.triada_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const quandoTri = c.triada_em ? new Date(c.triada_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '';
     const avisoTriada = jaTri
       ? '<div style="margin-top:6px; padding:6px 8px; border-radius:6px; background:#fff3cd; color:#663c00; font-weight:700; font-size:13px;">'
         + '⚠️ JÁ TRIADA' + (c.triada_por ? ' por ' + escapeHtml(String(c.triada_por)) : '') + (quandoTri ? ' · ' + escapeHtml(quandoTri) : '')
@@ -1207,7 +1207,7 @@ function htmlDoRecado(rc) {
     + (lido ? '' : 'background:#fff;border:2px solid #f0b4ae;border-radius:9px;padding:11px 13px;')
     + '" id="recado-texto-' + rc.id + '">' + escapeHtml(rc.texto) + '</div>'
     + (lido
-        ? '<div style="font-size:12px;color:#666;">✅ ciente por ' + escapeHtml(rc.ciente_por || '-') + ' em ' + (rc.ciente_em ? String(rc.ciente_em).slice(0, 10).split('-').reverse().join('/') : '-') + '</div>'
+        ? '<div style="font-size:12px;color:#666;">✅ ciente por ' + escapeHtml(rc.ciente_por || '-') + ' em ' + (rc.ciente_em ? new Date(rc.ciente_em).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '-') + '</div>'
         : '<button onclick="recadoCiente(' + rc.id + ', this)" style="background:#2e7d32;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:800;cursor:pointer;">✓ OK, ciente</button>')
     + '</div>';
 }

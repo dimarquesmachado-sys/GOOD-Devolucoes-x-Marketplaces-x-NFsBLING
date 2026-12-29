@@ -201,7 +201,7 @@
           : '';
         let html = avisoMagalu + '<p style="font-size:13px;color:#666;margin:4px 0 10px;">' +
           (window._espBusca ? '🔍 <b>filtrando por "' + escapeHtml(window._espBusca) + '"</b> · ' : '') +
-          '<span style="color:#888;">🕐 atualizado ' + (window._espUltima ? window._espUltima.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '') + ' · atualiza sozinho a cada 4 min</span> · ' +
+          '<span style="color:#888;">🕐 atualizado ' + (window._espUltima ? window._espUltima.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : '') + ' · atualiza sozinho a cada 4 min</span> · ' +
           '🚚 <b>' + emT.length + '</b> em trânsito · ⏰ <b style="color:#c62828;">' + atras.length + '</b> atrasada(s) +30d' +
           (d.ml_aguardando_postagem ? ' · 🏷️ ' + d.ml_aguardando_postagem + ' ML aguardando o cliente postar' : '') +
           (d.magalu_chegadas_30d ? ' · 📥 ' + d.magalu_chegadas_30d + ' Magalu chegaram em 30d' : '') +

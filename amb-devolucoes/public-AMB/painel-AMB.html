@@ -463,7 +463,7 @@
       var faltas = (d && Array.isArray(d.filas_incompletas)) ? d.filas_incompletas : [];
       if (!faltas.length || !sec) return;
       var nomes = { aprovado: 'Aprovadas', problema: 'Problemas', divergente: 'Divergentes' };
-      var hora = function (iso) { try { return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+      var hora = function (iso) { try { return new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
       var linhas = faltas.map(function (f) {
         return '<b>' + escapeHtml(nomes[f.fila] || f.fila) + '</b>: ' + (f.desde ? 'mostrando a lista de ' + escapeHtml(hora(f.desde)) : 'SEM DADOS (a lista abaixo esta vazia por falha, nao por falta de devolucao)');
       }).join(' · ');
@@ -626,9 +626,6 @@
       const dataIni = document.getElementById('filtroDataIni').value;
       const dataFim = document.getElementById('filtroDataFim').value;
 
-      const dataIniMs = dataIni ? new Date(dataIni + 'T00:00:00').getTime() : null;
-      const dataFimMs = dataFim ? new Date(dataFim + 'T23:59:59').getTime() : null;
-
       function passa(d) {
         // Status
         // v3.62 - tres estados, sem ambiguidade
@@ -636,11 +633,8 @@
         if (mostrarConcluidos === 'pendentes' && ehConcluido) return false;
         if (mostrarConcluidos === 'concluidos' && !ehConcluido) return false;
         // Data (usa created_at)
-        if (dataIniMs || dataFimMs) {
-          const t = new Date((d.criado_em || d.created_at)).getTime();
-          if (dataIniMs && t < dataIniMs) return false;
-          if (dataFimMs && t > dataFimMs) return false;
-        }
+        const dia = (dataIni || dataFim) ? diaSP(d.criado_em || d.created_at) : '';
+        if (dia && ((dataIni && dia < dataIni) || (dataFim && dia > dataFim))) return false;
         // Busca
         if (busca) {
           const campos = [
@@ -692,7 +686,7 @@
       } else if (busca || dataIni || dataFim) {
         info.textContent = `${totalFiltrado} de ${totalGeral} registros`;
       } else {
-        info.textContent = `${totalGeral} registros (ultimos 30 dias)`;
+        info.textContent = `${totalGeral} registros`;   // sem filtro a lista e a fila inteira, nao "ultimos 30 dias"
       }
 
       // b335 r3 - a fila fica ao alcance do casamento cliente+SKU: e com ela
@@ -926,7 +920,7 @@
     }
     function dataFmt(iso) {
       if (!iso) return '-';
-      try { return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); }
+      try { return new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }); }
       catch { return iso; }
     }
 
@@ -1373,13 +1367,20 @@
       toastTimeout = setTimeout(() => t.classList.remove('show'), 3000);
     }
 
+    // 29/12/2026 (R19 da revisao de 14/12) - o DIA do painel e o de Sao Paulo, em qualquer aparelho: o "hoje" saia do dia de
+    // UTC (das 21h a meia-noite, amanha) e o filtro cortava na meia-noite do relogio de quem abria. '' = data que nao se le.
+    const DIA_SP = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });   // AAAA-MM-DD
+    function diaSP(quando) {
+      const d = new Date(quando);
+      return isNaN(d) ? '' : DIA_SP.format(d);
+    }
+
     // Pre-setar datas: 4 meses atras ate hoje (sempre baseado no dia atual)
     function setarDatasPadrao(forcar) {
-      const hoje = new Date();
-      const dataFim = hoje.toISOString().slice(0, 10);
+      const dataFim = diaSP(Date.now());
 
-      const inicio = new Date();
-      inicio.setMonth(inicio.getMonth() - 4);
+      const inicio = new Date(dataFim + 'T12:00:00Z');
+      inicio.setUTCMonth(inicio.getUTCMonth() - 4);
       const dataIni = inicio.toISOString().slice(0, 10);
 
       const inputIni = document.getElementById('filtroDataIni');

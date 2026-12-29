@@ -82,7 +82,7 @@ function sobe(extra) {
     const DateFalso = class extends Date { static now() { return Date.parse('2026-12-13T01:30:00Z'); } };
     new Function('document', 'Date', js.slice(i0, i1) + '\nsetarDatasPadrao();')({ getElementById: (id) => els[id] }, DateFalso);
     ok(els.dataFim.value === '2026-12-12', 'a tela: o "hoje" das 22h30 de Brasilia e o dia 12 → ' + els.dataFim.value);
-    ok(els.dataInicio.value === '2026-11-12', 'a tela: os ultimos 30 dias contam do dia de Sao Paulo → ' + els.dataInicio.value);
+    ok(els.dataInicio.value === '2026-11-13', 'a tela: os ultimos 30 dias (30 datas, com hoje) contam do dia de Sao Paulo → ' + els.dataInicio.value);
   }
 
   console.log(falhas ? '\n' + falhas + ' falha(s)' : '\nok — relatorio de devolucoes: o periodo e o dia de Sao Paulo (GOOD e AMB/Girassol); data invalida recusada; a tela preenche o dia de Sao Paulo');

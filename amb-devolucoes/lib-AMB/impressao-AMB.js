@@ -31,6 +31,7 @@ const _PREFIXO = String((cfgEmpresa && cfgEmpresa.PREFIXO_ENV) || PREFIXO_SEM_EM
 'use strict';
 
 const crypto = require('crypto');
+const { diaBR } = require('../../lib/dia-sao-paulo');   // 29/12 (R19) - a data impressa e a de Sao Paulo
 
 const QZ_CERT = process.env.GOODBKP_QZ_CERT || process.env.QZ_CERT || '';
 const QZ_PRIVKEY = process.env.GOODBKP_QZ_PRIVKEY || process.env.QZ_PRIVKEY || '';
@@ -80,7 +81,7 @@ const limpo = (s, max) => String(s == null ? '' : s)
  * Fonte grande em cima (SKU), barras 128 no meio, detalhes embaixo.
  */
 function zplDefeito({ sku, defeito, localizacao, quem, quando, nf, id }) {
-  const data = quando || new Date().toLocaleDateString('pt-BR');
+  const data = quando || diaBR(Date.now());
   // Codex (P2, PR #327) - a etiqueta cravava "AMBTotal": a peca da Girassol
   // saia rotulada (e podia ser guardada/roteada) como se fosse da AMB.
   const nomeEmpresa = limpo((cfgEmpresa && cfgEmpresa.NOME_EMPRESA) || 'AMBTotal', 20);

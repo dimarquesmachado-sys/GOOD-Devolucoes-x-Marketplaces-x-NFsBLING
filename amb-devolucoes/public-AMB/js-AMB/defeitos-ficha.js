@@ -135,7 +135,7 @@
   }
   function dataBr(v) {
     if (!v) return '-';
-    try { return new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); }
+    try { return new Date(v).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }); }
     catch (e) { return String(v); }
   }
   // b161 - relanca a entrada de estoque de um pedido (botao da ficha)
@@ -478,7 +478,7 @@
           : '')
       + linha('Situação', esc(it.situacao || 'com defeito'))
       + linha('Quantidade', esc(it.quantidade || 1) + ' peça(s)')
-      + (it.criado_em ? linha('Registrado em', esc(String(it.criado_em).slice(0, 10).split('-').reverse().join('/'))) : '')
+      + (it.criado_em ? linha('Registrado em', esc(new Date(it.criado_em).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }))) : '')
       // b290 (review do Codex) - o servidor manda `item.quem` (defeitos-ciclo-AMB);
       // `funcionario` nunca existiu, entao a linha jamais aparecia
       + (it.quem ? linha('Por', esc(it.quem)) : '')
@@ -1460,7 +1460,7 @@
             // ler. Cada uma ja tem numero proprio (o id): mostro ele na
             // frente, com o local, a data e o defeito - que e o que
             // distingue duas luminarias iguais na prateleira.
-            var quando = x.criado_em ? new Date(x.criado_em).toLocaleDateString('pt-BR') : '';
+            var quando = x.criado_em ? new Date(x.criado_em).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '';
             var laudoCurto = String(x.laudo || '').slice(0, 34);
             return '<option value="' + esc(x.id) + '">PEÇA #' + esc(x.id)
               + ' · 📍 ' + esc(x.localizacao || '-')

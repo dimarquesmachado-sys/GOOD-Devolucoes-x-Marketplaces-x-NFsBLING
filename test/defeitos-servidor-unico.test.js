@@ -487,6 +487,22 @@ async function main() {
       assert.equal(volta.statusCode, 200); assert.equal(original.tipo, 'problema');
       assert.equal(original.estado_atual, null);
     });
+    /* 29/12/2026 (R19 da revisao de 14/12): a data que fica GRAVADA na ficha e a de Sao Paulo, nao a do relogio do servidor */
+    await caso(chave + ': a exclusão e a decisão das 22h30 de 12/12 ficam gravadas com 12/12/2026', async () => {
+      const agora = Date.now; Date.now = () => Date.parse('2026-12-13T01:30:00Z');
+      try {
+        const e = criarEmpresa(chave); const fora = e.item(1), volta = e.item(2), lixo = e.item(3);
+        await e.pedir('POST', '/api/defeitos/:id/excluir', { params: { id: '1' }, papel: 'admin', body: { motivo: 'cadastro duplicado' } });
+        assert.match(fora.estado_atual, /REGISTRO EXCLUIDO por .* em 12\/12\/2026 /);
+        for (const [id, tipo] of [[2, 'recuperado'], [3, 'descarte']]) {
+          e.banco.tabelas[e.n.ped].push({ id: id * 10, defeito_id: id, tipo, status: 'pendente', quantidade: 2 });
+          const r = await e.pedir('POST', '/api/defeitos/pedido/:id/decidir', { params: { id: String(id * 10) }, papel: 'admin', body: { acao: 'autorizar' } });
+          assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+        }
+        assert.match(volta.estado_atual, /^RECUPERADA .* em 12\/12\/2026/);
+        assert.match(lixo.estado_atual, /^DESCARTE AUTORIZADO .* em 12\/12\/2026/);
+      } finally { Date.now = agora; }
+    });
     await caso(chave + ': restauração histórica mantém tipo original e fallback próprio', async () => {
       const e = criarEmpresa(chave);
       const antiga = e.item(1, { tipo: 'defeito_excluido', tipo_anterior: 'problema', status: 'concluido' });

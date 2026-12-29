@@ -19,11 +19,15 @@ function moeda(v) {
   return 'R$ ' + Number(v).toFixed(2).replace('.', ',');
 }
 
+// 29/12/2026 (R19 da revisao de 14/12) - a hora e a de SAO PAULO em qualquer aparelho (era a do relogio de quem abria). A data
+// da NOTA vem do Bling sem fuso ("2026-12-12" ou "2026-12-12 10:30:00"): sai como esta escrita — lida como instante, a que vem
+// so com o dia recuava pra vespera. A mesma regra do relatorio (admin/relatorios.js, Codex A316).
 function dataFmt(iso) {
   if (!iso) return '-';
-  try {
-    return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-  } catch { return iso; }
+  const escrita = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?)?$/.exec(String(iso).trim());
+  if (escrita) return escrita[3] + '/' + escrita[2] + '/' + escrita[1] + (escrita[4] ? ', ' + escrita[4] : '');
+  const quando = new Date(iso);
+  return isNaN(quando) ? '-' : quando.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
 }
 
 function escapeHtml(s) {
