@@ -114,7 +114,7 @@ async function buscarDevolucoesProxy(forcar, prazo) {
   if (!d || !d.ok) {
     throw new Error(`proxy shopee (loja ${LOJA}): ` + (d && d.erro ? d.erro : 'HTTP ' + r.status));
   }
-  SHP.cache = { ts: Date.now(), dados: d.devolucoes || [] };
+  SHP.cache = { ts: Date.now(), dados: d.devolucoes || [], faltou: indisp.faltouNaLista(d) };
   return SHP.cache.dados;
 }
 
@@ -135,10 +135,14 @@ async function buscarDevolucoesProxy(forcar, prazo) {
 // (SHP.chegadaRodando -> SHP.chegadaRodando — b349)
 // (SHP.chegadaErro -> SHP.chegadaErro — b349)
 
-async function consultarChegada(orderSn) {
+/* 28/12/2026 (Codex A272, o outro lado do Shopee #53): a venda pode ter DUAS devolucoes, e o servico passou a recusar a pergunta que nao diz qual
+   (409 "ambigua"). O card sabe o numero da devolucao dele: vai junto, e a resposta fica guardada por DEVOLUCAO — por venda, a chegada de uma
+   aparecia no card da outra. */
+const chaveDaChegada = (returnSn, orderSn) => String(returnSn || orderSn || '');
+async function consultarChegada(orderSn, returnSn) {
   // 17/12/2026: a chave ia TAMBEM na URL (`&k=`), alem do header. URL vai pra mensagem de erro de rede, log de proxy e
   // historico; o servico aceita o header nesta rota (x-internal-key). Fica so o header.
-  const url = `${URL_PROXY}/${LOJA}/devolucao?order_sn=${encodeURIComponent(orderSn)}`;
+  const url = `${URL_PROXY}/${LOJA}/devolucao?order_sn=${encodeURIComponent(orderSn)}` + (returnSn ? `&return_sn=${encodeURIComponent(returnSn)}` : '');
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 30000);          // a rota varre 15d por vez
   try {
@@ -160,9 +164,11 @@ async function consultarChegada(orderSn) {
 /** Dispara em background a consulta da chegada real dos cards Shopee. */
 function dispararChegadas(cards) {
   if (!cfg.ativo || SHP.chegadaRodando) return;
-  const fila = [...new Set((cards || []).map(c => c && c.pedido).filter(Boolean))]
-    .filter(sn => {
-      const e = SHP.chegada.get(sn);
+  const porChave = new Map();
+  for (const c of cards || []) if (c && c.pedido) { const k = chaveDaChegada(c.return_sn, c.pedido); if (!porChave.has(k)) porChave.set(k, c); }
+  const fila = [...porChave.keys()]
+    .filter(k => {
+      const e = SHP.chegada.get(k);
       if (!e) return true;
       if (e.v) return false;                                  // ja tem data real: permanente
       if (e.chegou === false) return (Date.now() - (e.ts || 0)) > 30 * 60000;  // reconfere depois
@@ -172,11 +178,11 @@ function dispararChegadas(cards) {
   if (!fila.length) return;
   SHP.chegadaRodando = true;
   (async () => {
-    for (const sn of fila) {
-      const antes = SHP.chegada.get(sn) || { tent: 0 };
+    for (const k of fila) {
+      const antes = SHP.chegada.get(k) || { tent: 0 }, card = porChave.get(k);
       try {
-        const r = await consultarChegada(sn);
-        SHP.chegada.set(sn, {
+        const r = await consultarChegada(card.pedido, card.return_sn);
+        SHP.chegada.set(k, {
           v: r.chegou ? r.quando : null,
           chegou: r.chegou,
           tent: (antes.tent || 0) + 1,
@@ -186,7 +192,7 @@ function dispararChegadas(cards) {
         else if (r.http >= 400) SHP.chegadaErro = `HTTP ${r.http}`;
         else SHP.chegadaErro = null;
       } catch (e) {
-        SHP.chegada.set(sn, { v: null, chegou: null, tent: (antes.tent || 0) + 1,
+        SHP.chegada.set(k, { v: null, chegou: null, tent: (antes.tent || 0) + 1,
           http: 'exc', ts: Date.now() });
         SHP.chegadaErro = 'excecao: ' + String(e.message || e).slice(0, 60);
       }
@@ -311,6 +317,7 @@ async function _acharDevolucao(codigo, prazo) {
   // e `is_refund_amount_adjusted` (reembolso menor que o maximo). Enquanto a
   // Shopee nao os enviar, ficam `undefined` e o card nao mostra nada — nao
   // inventamos aviso a partir de dado ausente.
+  if (!hit && SHP.cache.faltou) anot.falhou('lista', SHP.cache.faltou);   // (28/12, A271) nao achei, mas nao li tudo
   return anot.aplicar({ hit, qtd: (lista || []).length, usouRefresh }, prazo.decorrido());
 }
 
@@ -374,7 +381,7 @@ async function resumoEspreita() {
     // antigo (DELIVERY_DONE = entregue, data estimada da abertura).
     // Nunca REBAIXA um card por chegou:false — a janela de busca da
     // API e limitada e um falso negativo esconderia trabalho real.
-    const _ch = SHP.chegada.get(String(d.order_sn || ''));
+    const _ch = SHP.chegada.get(chaveDaChegada(d.return_sn, d.order_sn));
     const _chegouReal = !!(_ch && _ch.chegou === true && _ch.v);
     if (_chegouReal) {
       entregues.push({ ...card, dias_desde: dias(_ch.v),
