@@ -14,6 +14,9 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const vazio = async (url) => (url.startsWith('/nfe')
   ? { ok: true, status: 200, data: { data: [] } } : { ok: false, status: 400 });
 
+// As fatias de data do indice (30/12/2026) tem 20 dias: com a janela de 20 dias a montagem e UMA fatia so, e este teste
+// (que e sobre outra coisa, com um Bling de mentira que nao olha a data) segue valendo como estava.
+process.env[configAMB.PREFIXO_ENV + 'NF_JANELA_DIAS'] = '20';
 (async () => {
   process.env.NF_NOMES_TETO_CONSTRUCAO_MS = '300';
   process.env.NF_NOMES_TETO_BUSCA_MS = '100';

@@ -19,10 +19,14 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
   // ── os DOIS indices (GOOD e AMB) exportam acharPorNumero e marcam colisao ──
   // exercito a funcao DE PRODUCAO: construo o indice com um Bling simulado que
   // devolve 3 NFs: 126421/1, 126421/2 (colide) e 127796/1.
+  // data relativa a hoje (a fixa sairia da janela do indice) e janela de 20 dias = UMA fatia de data so: o Bling de
+  // mentira daqui nao olha a data, e o teste e sobre o indice por numero.
+  process.env.TESTE_NF_JANELA_DIAS = '20';
+  const HA_5_DIAS = new Date(Date.now() - 5 * 864e5).toISOString().slice(0, 10);
   const nfs = [
-    { id: 11, numero: '126421', serie: '1', contato: { nome: 'Celma Ribeiro Albeche' }, dataEmissao: '2026-09-30 10:00:00', valorNota: 195.97, chaveAcesso: '3526092754845600014755001' + '0001264211' + '46709322' + '5' },
-    { id: 12, numero: '126421', serie: '', contato: { nome: 'Fulano Full' }, dataEmissao: '2026-09-30 10:00:00', valorNota: 10, chaveAcesso: '3526092754845600014755002' + '0001264211' + '46709322' + '5' },
-    { id: 13, numero: '127796', serie: '', contato: { nome: 'Jacson Froes Yn' }, dataEmissao: '2026-09-30 11:00:00', valorNota: 27.9, chaveAcesso: '3526092754845600014755001' + '0001277961' + '46709322' + '5' },
+    { id: 11, numero: '126421', serie: '1', contato: { nome: 'Celma Ribeiro Albeche' }, dataEmissao: HA_5_DIAS + ' 10:00:00', valorNota: 195.97, chaveAcesso: '3526092754845600014755001' + '0001264211' + '46709322' + '5' },
+    { id: 12, numero: '126421', serie: '', contato: { nome: 'Fulano Full' }, dataEmissao: HA_5_DIAS + ' 10:00:00', valorNota: 10, chaveAcesso: '3526092754845600014755002' + '0001264211' + '46709322' + '5' },
+    { id: 13, numero: '127796', serie: '', contato: { nome: 'Jacson Froes Yn' }, dataEmissao: HA_5_DIAS + ' 11:00:00', valorNota: 27.9, chaveAcesso: '3526092754845600014755001' + '0001277961' + '46709322' + '5' },
   ];
   let pagina = 0;
   const chamarBling = async () => (++pagina === 1 ? { ok: true, status: 200, data: { data: nfs } } : { ok: true, status: 200, data: { data: [] } });

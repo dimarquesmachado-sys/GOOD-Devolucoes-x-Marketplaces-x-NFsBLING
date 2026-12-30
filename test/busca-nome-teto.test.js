@@ -219,8 +219,8 @@ const codigo = lerCodigo('amb-devolucoes/lib-AMB/nf-nomes-AMB.js');   // b565: a
 {
   ok(/parouPorTeto/.test(codigo),   // b565: nomes da copia unica (mesmo comportamento: b562)
      'GOOD: o build rastreia quando foi o TETO de paginas que parou, nao a data/fim dos dados');
-  ok(/paginasLidas = pg; ultimaCheia = lista\.length >= 100;/.test(codigo) && /const parouPorTeto = !parouPorData && ultimaCheia && paginasLidas >= maxPaginas && !fimNoTeto;/.test(codigo),
-     '  ⚠️ so quando a ultima pagina lida ainda estava CHEIA');
+  ok(/paginasLidas = pg; ultimaCheia = lista\.length >= 100 \|\| !ultimaFatia\(\);/.test(codigo) && /const parouPorTeto = !parouPorData && ultimaCheia && paginasLidas >= maxPaginas && !fimNoTeto;/.test(codigo),
+     '  ⚠️ so quando ainda havia o que ler (pagina CHEIA, ou fatia de data mais antiga por ler)');
 
   const iCompleto = codigo.indexOf('const parouPorTeto = ');
   const blocoCompleto = codigo.slice(iCompleto, iCompleto + 1200);

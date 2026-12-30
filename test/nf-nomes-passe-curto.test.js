@@ -5,6 +5,9 @@ const path = require('path');
 let falhas = 0;
 const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o); };
 const nf = (id, dias) => ({ id, numero: String(1000 + id), serie: '1', dataEmissao: new Date(Date.now() - dias * 864e5).toISOString().replace('T', ' ').slice(0, 19), chaveAcesso: '3526090000000000000055001' + String(id).padStart(19, '0'), contato: { nome: 'Cliente Numero ' + id + ' Silva' } });
+// As fatias de data do indice (30/12/2026) tem 20 dias: com a janela de 20 dias a montagem e UMA fatia so, e este teste
+// (que e sobre outra coisa, com um Bling de mentira que nao olha a data) segue valendo como estava.
+process.env.T_NF_JANELA_DIAS = '20';
 (async () => {
   const pagina = (pg) => Array.from({ length: 100 }, (_, i) => nf(pg * 1000 + i, pg));   // 100 NFs por pagina, 1 dia por pagina
   const bling = { chamarBling: async (u) => { const pg = Number((/pagina=(\d+)/.exec(u) || [])[1]); return { ok: true, status: 200, data: { data: pg <= 15 ? pagina(pg) : [] } }; } };

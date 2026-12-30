@@ -381,9 +381,27 @@ async function construirIndiceInterno(opts = {}) {
     let ultimaCheia = false, paginasLidas = 0;   // b562 - pra saber se foi o TETO de paginas que parou
 
     // A listagem do Bling vem naturalmente da mais nova pra mais
-    // velha. Nao usamos filtro de data de proposito: o Bling anexa a
-    // hora atual na data e o filtro de mesmo dia sempre volta zero.
-    // Paginamos e cortamos pela data no nosso lado.
+    // velha. Paginamos e cortamos pela data no nosso lado.
+    //
+    // 30/12/2026 - dono: "tem q resolver, tem q achar as NFs, os clientes". A busca por nome nao achava venda de
+    // novembro. O raio-x do indice (GOOD) mostrou a causa: montagem "completa", parou por "fim", e a nota mais antiga
+    // tinha 30 dias — a janela e de 120. A lista de notas pedida SEM data so devolve o ultimo mes; pedida COM data,
+    // o Bling entrega as mais antigas (a sonda por dia achou as notas de novembro).
+    // Entao a montagem pede em FATIAS de data, da mais nova pra mais velha, ate o corte (o mesmo desenho de
+    // `lib/bling-buscas.js`, b197.4). Cuidados:
+    //  - o Bling anexa a HORA DE AGORA a data do filtro (v3.55): a 1a fatia termina AMANHA, e cada fatia repete um dia
+    //    da vizinha — a nota que cair nas duas so entra uma vez (`vistas`);
+    //  - fatia vazia ou curta NAO e o fim: passa pra fatia anterior. O fim e a fatia que alcanca o corte;
+    //  - `pg` segue contando TODAS as chamadas (o teto de paginas e os checkpoints nao mudam); `pgFatia` e a pagina
+    //    dentro da fatia.
+    const DIAS_FATIA = 20;
+    const diaDe = (t) => new Date(t).toISOString().slice(0, 10);
+    let fatiaFim = corte + (dias + 1) * 864e5, pgFatia = 1;   // amanha, contado do MESMO instante do corte
+    const fatiaIni = () => fatiaFim - (DIAS_FATIA + 1) * 864e5;
+    const ultimaFatia = () => fatiaIni() <= corte;
+    const filtroDe = () => `&dataEmissaoInicial=${diaDe(fatiaIni())}&dataEmissaoFinal=${diaDe(fatiaFim)}`;
+    let filtroFatia = filtroDe();
+    const vistas = new Set();
     for (let pg = 1; pg <= maxPaginas; pg++) {
       if (minhaGeracao !== geracaoConstrucao) { cancelado = true; break; }   // b558 - abandonada pelo teto: para de chamar o Bling
       // b263 - o SEGUNDO laco deste arquivo tambem. ⚠️ Achei porque conferi a
@@ -410,7 +428,7 @@ async function construirIndiceInterno(opts = {}) {
       // o `chamarBling` desta MESMA varredura continuava mandando `fundo:
       // deFundo` (travado no valor do INICIO), entao a fila do ritmo seguia
       // tratando como interativo mesmo depois que ninguem mais esperava.
-      let r = await bling.chamarBling(`/nfe?limite=100&pagina=${pg}&tipo=1`, { fundo: deFundo || IDX.viroufundo });   // b443
+      let r = await bling.chamarBling(`/nfe?limite=100&pagina=${pgFatia}&tipo=1${filtroFatia}`, { fundo: deFundo || IDX.viroufundo });   // b443
       if (minhaGeracao !== geracaoConstrucao) { cancelado = true; break; }   // b559 - abandonada com a chamada pendente: nao tenta de novo nem publica parcial
       // ⚠️ b352 (Codex, P1) - O PORTAO TAMBEM PRECISA ACEITAR 401.
       //
@@ -448,7 +466,7 @@ async function construirIndiceInterno(opts = {}) {
           if (minhaGeracao !== geracaoConstrucao) { cancelado = true; break; }   // b559
           // Codex #481 (4): a busca fria pode virar fundo DURANTE a espera (o booleano foi passado por valor) — reconfere
           if ((deFundo || IDX.viroufundo) && drenagem.estaDrenando()) { cancelado = true; break; }
-          r = await bling.chamarBling(`/nfe?limite=100&pagina=${pg}&tipo=1`, { fundo: deFundo || IDX.viroufundo, semRetentativa: true });
+          r = await bling.chamarBling(`/nfe?limite=100&pagina=${pgFatia}&tipo=1${filtroFatia}`, { fundo: deFundo || IDX.viroufundo, semRetentativa: true });
           if (minhaGeracao !== geracaoConstrucao) { cancelado = true; break; }   // b559
         }
         if (cancelado) break;
@@ -457,11 +475,11 @@ async function construirIndiceInterno(opts = {}) {
 
       marcarProgresso();   // Codex #482: pagina vazia tambem e resposta (antes de decidir parar)
       const lista = (r.data && r.data.data) || [];
-      if (lista.length === 0) break;
 
       for (const nf of lista) {
         const quando = Date.parse(String(nf.dataEmissao || '').replace(' ', 'T'));
         if (quando && quando < corte) { parouPorData = true; break; }
+        if (nf.id != null) { if (vistas.has(String(nf.id))) continue; vistas.add(String(nf.id)); }   // o dia repetido entre duas fatias
         // b560/b561 - a NF mais antiga do indice (cobertura); so conta NF que ENTROU (depois do corte)
         if (nf.dataEmissao && (!IDX._maisAntigaAcum || String(nf.dataEmissao) < IDX._maisAntigaAcum)) IDX._maisAntigaAcum = String(nf.dataEmissao);
 
@@ -486,9 +504,13 @@ async function construirIndiceInterno(opts = {}) {
         console.log(`[${TAG_EMP}/NF-NOMES] parcial publicado: ${pg} paginas, ${totalNFs} NFs`);
       }
 
-      paginasLidas = pg; ultimaCheia = lista.length >= 100;   // b562
+      // `ultimaCheia` = ainda ha o que ler depois desta pagina (mais paginas da fatia, ou fatias mais antigas)
+      paginasLidas = pg; ultimaCheia = lista.length >= 100 || !ultimaFatia();   // b562
       marcarProgresso();   // b603
-      if (parouPorData || lista.length < 100) break;
+      if (parouPorData) break;
+      if (lista.length >= 100) pgFatia++;
+      else if (ultimaFatia()) break;
+      else { fatiaFim -= DIAS_FATIA * 864e5; pgFatia = 1; filtroFatia = filtroDe(); }
       await sleep(cfg.bling.pausaMs / 2);   // respeita o rate limit do Bling
     }
 
@@ -496,12 +518,14 @@ async function construirIndiceInterno(opts = {}) {
     // NFs, a pagina seguinte vem vazia (ou ja alem do corte) e o indice esta completo. Uma pagina-sentinela decide;
     // se ela falhar, continua valendo "parou no teto" (conservador: a completa sera refeita).
     let fimNoTeto = false;
-    if (!parouPorData && !erroBusca && !cancelado && ultimaCheia && paginasLidas >= maxPaginas && minhaGeracao === geracaoConstrucao
+    // Com as fatias de data, a sentinela so decide na ULTIMA fatia (`pgFatia` ja aponta a pagina seguinte dela): sobrando
+    // fatia mais antiga, uma pagina vazia nao prova nada e continua valendo "parou no teto".
+    if (!parouPorData && !erroBusca && !cancelado && ultimaCheia && ultimaFatia() && paginasLidas >= maxPaginas && minhaGeracao === geracaoConstrucao
       && !(drenagem.estaDrenando() && (deFundo || IDX.viroufundo))) {
       await drenagem.pausar(400, deFundo || IDX.viroufundo, 'indice-nomes');
       if (minhaGeracao !== geracaoConstrucao) cancelado = true;
       else {
-        const rs = await bling.chamarBling(`/nfe?limite=100&pagina=${maxPaginas + 1}&tipo=1`, { fundo: deFundo || IDX.viroufundo, semRetentativa: true });
+        const rs = await bling.chamarBling(`/nfe?limite=100&pagina=${pgFatia}&tipo=1${filtroFatia}`, { fundo: deFundo || IDX.viroufundo, semRetentativa: true });
         if (minhaGeracao !== geracaoConstrucao) cancelado = true;
         else if (rs && rs.ok) {
           marcarProgresso();   // Codex #482: a sentinela respondeu; a passada de vendas parte com o relogio zerado
