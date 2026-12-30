@@ -73,6 +73,20 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
     ok(Array.isArray(r) && r.length === 1 && Number(r[0].numero) === alvo, '  o dia mais recente com 1 nota de verdade e 1 solta nao derruba o teto da serie');
   }
 
+  // ── 6) (Codex, #752) a nota PROCURADA e a de numeracao fora de ordem: se ela apareceu num dia sondado, e achada
+  {
+    const m = mundo([{ numero: '012345', dataEmissao: dia(35) + ' 11:00:00' }]);
+    const solta = m.notas.find((n) => n.numero === '012345');
+    const r = await m.nfp.buscarNFsPorNumero('12345', null, { mesesAtras: 4 });
+    ok(Array.isArray(r) && r.length === 1 && r[0].id === String(solta.id) && r[0].serie === '1', '⚠️ a nota procurada e a solta, num dia que a busca sondou: achada (' + JSON.stringify(r) + ')');
+    const r2 = await m.nfp.buscarNFsPorNumero('12345', '2', { mesesAtras: 4 });
+    ok(Array.isArray(r2) && r2.length === 0, '  pedida com OUTRA serie: nao devolve a da serie 1');
+    // a solta num dia da ANCORA (hoje): sai uma vez so, sem bissecao
+    const m3 = mundo([{ numero: '012345', dataEmissao: dia(0) + ' 11:00:00' }]);
+    const r3 = await m3.nfp.buscarNFsPorNumero('12345', null, { mesesAtras: 4 });
+    ok(Array.isArray(r3) && r3.length === 1 && Number(r3[0].numero) === 12345, '  a solta num dia da ancora: achada uma vez so (' + r3.length + ')');
+  }
+
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTUDO OK');
   process.exit(falhas ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
