@@ -404,6 +404,27 @@ function renderizar(data, ok) {
         + '🔗 Faz parte de uma sequência de solicitações do mesmo pedido</div>';
     }
 
+    // ── RECORRER A NOTA DA LOJA (SPS) — SO O ADMIN (v4.xx) ──────────────
+    // O admin pode contestar no TikTok quando a devolucao/avaliacao ruim NAO
+    // foi culpa da loja (erro da transportadora, review que nao bate com o
+    // produto), pra nao perder nota (SPS). NAO HA API pra isso: o recurso e na
+    // mao, no Seller Center (Central de recursos), e o TikTok nao deixa linkar
+    // o recurso DAQUELE pedido. Entao o botao abre a Central de recursos; a
+    // seta "Abrir pedido na TikTok" (abaixo) abre o pedido pra ver o caso. A
+    // janela do recurso e curta e so o painel do TikTok sabe se esta aberta,
+    // por isso NAO ha contagem — so a data e o aviso de recorrer logo.
+    if (window.__ehAdmin) {
+      let dataDev = '';
+      try { dataDev = tk.criado_em ? new Date(tk.criado_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Sao_Paulo' }) : ''; } catch (e) {}
+      html += '<div style="margin-top:10px;padding:10px;border-radius:8px;background:#fff3e0;border:1px solid #ef6c00">'
+        + '<div style="font-weight:700;color:#e65100;margin-bottom:4px">⚖️ Recurso da nota da loja (SPS)</div>'
+        + '<div style="font-size:13px;color:#7a4a10;margin-bottom:8px">'
+        + (dataDev ? 'Devolução de <b>' + escapeHtml(dataDev) + '</b>. ' : '')
+        + 'Se não foi culpa da loja, recorra logo — a janela é curta.</div>'
+        + '<a class="selo-mkt" href="https://seller-br.tiktok.com/health-center/experience-score/appeal-center" target="_blank" rel="noopener">⚖️ Recorrer no TikTok (Central de recursos)</a>'
+        + '</div>';
+    }
+
     html += '</div>';
   }
 
@@ -413,6 +434,12 @@ function renderizar(data, ok) {
   // monta pelo canal identificado — assim vale pro ML e pro Magalu.
   (function () {
     let alvo = data.link_marketplace || null;
+    // TikTok (v4.xx): cai DENTRO do pedido no Seller Center. O numero do
+    // pedido vem na coleta do TikTok (data.tiktok.pedido), nem sempre em
+    // order.id — por isso fora do if de baixo. O render passa por linkSeguro.
+    if (!alvo && data.tiktok && data.tiktok.pedido) {
+      alvo = { nome: 'TikTok', url: 'https://seller-br.tiktok.com/order/detail?order_no=' + encodeURIComponent(String(data.tiktok.pedido)) + '&shop_region=BR' };
+    }
     if (!alvo && order && order.id) {
       const m = String(data.metodo || '').toLowerCase();
       if (data.magalu || m.includes('magalu')) {
