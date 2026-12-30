@@ -7,6 +7,9 @@ const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o
 const nf = (id, dias) => ({ id, numero: String(1000 + id), serie: '1', dataEmissao: new Date(Date.now() - dias * 864e5).toISOString().replace('T', ' ').slice(0, 19), chaveAcesso: '3526090000000000000055001' + String(id).padStart(19, '0'), contato: { nome: 'Cliente Numero ' + id + ' Silva' } });
 // b603 — caso real (09/10, Girassol): leu as 114 paginas (11.317 NFs) e foi abandonada pelo teto de TEMPO total.
 // O teto agora e de INATIVIDADE: montagem andando devagar segue; montagem parada e abandonada.
+// As fatias de data do indice (30/12/2026) tem 20 dias: com a janela de 20 dias a montagem e UMA fatia so, e este teste
+// (que e sobre outra coisa, com um Bling de mentira que nao olha a data) segue valendo como estava.
+process.env.T_NF_JANELA_DIAS = '20';
 (async () => {
   process.env.NF_NOMES_TETO_CONSTRUCAO_MS = '600';   // montagem leva ~2x o teto (abaixo do teto ABSOLUTO de 3x)
   const pagina = (pg) => Array.from({ length: 100 }, (_, i) => nf(pg * 1000 + i, pg));
