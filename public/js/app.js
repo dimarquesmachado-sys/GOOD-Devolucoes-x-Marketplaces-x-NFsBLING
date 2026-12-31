@@ -23,8 +23,11 @@ inputCodigo.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); buscar(); }
 });
 
-// Ao carregar a pagina, checa se ja tem sessao
-window.addEventListener('load', checarSessao);
+// Ao carregar a pagina, checa se ja tem sessao.
+// 31/12/2026 - assim que a PAGINA esta montada, sem esperar o `load`: o `load` so vem depois de tudo que e de fora (as
+// bibliotecas do jsDelivr) terminar de chegar — site de fora lento nao pode segurar o login do galpao.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', checarSessao);
+else checarSessao();
 
 // ================ MODAIS: TECLADO E FOCO (b767, V-08) ================
 // Nenhum modal tratava Esc, o foco ficava atras do modal e o Tab saia dele. Uma peca so, pra TODOS os
