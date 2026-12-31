@@ -88,7 +88,7 @@ const varrer = () => {
       }
       // B) o dia a dia: apostrofo no titulo, no SKU e na nota
       const REAL = { produto_titulo: "Caixa d'água 5\\8 \"premium\" & <nova>", produto_sku: "CX-D'AGUA", nf_numero: '6158', nf_id_bling: '987654' };
-      filas.forEach(([tipo, status], i) => D.push(linha(900 + i, (c) => c, Object.assign({ tipo, status, buyer_nome: "Maria D'Ávila", order_id: '20000' + i, nf_link_danfe: 'https://exemplo.invalid/danfe?a=1&b=2' }, REAL))));
+      filas.forEach(([tipo, status], i) => D.push(linha(900 + i, (c) => c, Object.assign({ tipo, status, buyer_nome: "Maria D'Ávila", order_id: '20000' + i, nf_link_danfe: 'https://exemplo.invalid/danfe?a=1&b=2', nf_itens: [{ sku: "NOTA-D'AGUA", titulo: 'Da nota', quantidade: 1 }] }, REAL))));
       pg.tabela('tags' + e.sufixo).push({ id: 5, nome: FORMATOS.js('tag'), cor: '#fff' }, { id: 6, nome: FORMATOS.html('tag2'), cor: '#fff' });
       pg.tabela('sku_depara' + e.sufixo).push({ sku_antigo: FORMATOS.js('antigo'), sku_atual: FORMATOS.html('novo') });
 
@@ -115,7 +115,7 @@ const varrer = () => {
       // B) os botoes entregam o texto original
       for (let i = 0; i < 3; i++) {
         const a = await p.evaluate((n) => { let v = null; const o = window.abrirModalGerarDevolucao; window.abrirModalGerarDevolucao = function () { v = [].slice.call(arguments); }; const b = document.querySelector('#card-' + n + ' button[onclick^="abrirModalGerarDevolucao"]'); if (b) b.click(); window.abrirModalGerarDevolucao = o; return v; }, 900 + i);
-        ok(a && a[1] === REAL.nf_id_bling && a[2] === REAL.nf_numero && a[3] === REAL.produto_titulo && a[5] === "Maria D'Ávila" && a[6] === REAL.produto_sku, '⚠️ ' + e.nome + ' › ' + filas[i].join('/') + ': o Gerar NF abre com o titulo com apostrofo, inteiro' + (a ? '' : ' — o botao nao rodou') + (a && a[3] !== REAL.produto_titulo ? ' — veio ' + a[3] : ''));
+        ok(a && a[1] === REAL.nf_id_bling && a[2] === REAL.nf_numero && a[3] === REAL.produto_titulo && a[5] === "Maria D'Ávila" && a[6] === (filas[i].includes('divergente') ? "NOTA-D'AGUA" : REAL.produto_sku) /* 31/12: no divergente, o produto que sai na nota */, '⚠️ ' + e.nome + ' › ' + filas[i].join('/') + ': o Gerar NF abre com o titulo com apostrofo, inteiro' + (a ? '' : ' — o botao nao rodou') + (a && a[3] !== REAL.produto_titulo ? ' — veio ' + a[3] : ''));
       }
       ok(await p.evaluate(() => (document.querySelector('#card-900 a[href^="https://exemplo.invalid"]') || {}).href) === 'https://exemplo.invalid/danfe?a=1&b=2', '  ' + e.nome + ': o link normal da DANFE continua, inteiro');
       for (formato of Object.keys(FORMATOS)) {
