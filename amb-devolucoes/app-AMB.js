@@ -2311,7 +2311,9 @@ async function montarIndiceNFDevolucaoAMB(maxPaginas) {
       const ids = L.ids.filter((n) => nfeViva(n));   // b335 r3 - cancelada/denegada nem detalha
       // b335 r3 - queda na listagem: mantem o indice anterior e NAO marca cache
       // valido, pra proxima chamada tentar de novo em vez de servir vazio por 15min.
-      if (falhaLista && !ids.length) return;
+      // (Codex #758) e TAMBEM agenda a nova tentativa: quem chamou pode ter sido a retomada automatica, e sem isto uma
+      // unica falha passageira da lista parava a recuperacao ate alguem abrir o painel
+      if (falhaLista && !ids.length) { retomarIndiceNFDevolucaoAMB(); return; }
       // 2) detalha cada nota pra pegar o numeroPedidoLoja (em lotes, com pausa)
       for (const it of ids) {
         try {
@@ -2368,7 +2370,7 @@ async function montarIndiceNFDevolucaoAMB(maxPaginas) {
       // 31/12/2026 - guarda o que foi lido e, se ficou parcial, REFAZ SOZINHO ate acabar (so le o que faltou)
       await leituraNfDev.fechar(!parcial);
       if (parcial) retomarIndiceNFDevolucaoAMB(); else retomadasSeguidasNfDev = 0;
-    } catch (e) { /* mantem o indice anterior */ }
+    } catch (e) { retomarIndiceNFDevolucaoAMB(); /* mantem o indice anterior, e tenta de novo (com o limite de tentativas) */ }
     finally { NF_DEV.carregando = null; }
   })();
   return NF_DEV.carregando;

@@ -6030,7 +6030,9 @@ async function montarIndiceNFDevolucao(maxPaginas) {
       const ids = L.ids.filter((n) => !DESCARTAVEL.has(Number(n.situacao)));
       // queda logo na listagem: mantem o indice anterior e nao marca cache bom,
       // pra proxima chamada tentar de novo em vez de servir vazio por 15 min.
-      if (falhaLista && !ids.length) return;
+      // (Codex #758) e TAMBEM agenda a nova tentativa: quem chamou pode ter sido a retomada automatica, e sem isto uma
+      // unica falha passageira da lista parava a recuperacao ate alguem abrir o painel
+      if (falhaLista && !ids.length) { retomarIndiceNFDevolucao(); return; }
 
       // 2) detalha cada nota pra pegar o numeroPedidoLoja (em lotes, com pausa)
       for (const it of ids) {
@@ -6082,7 +6084,7 @@ async function montarIndiceNFDevolucao(maxPaginas) {
       // 31/12/2026 - guarda o que foi lido e, se ficou parcial, REFAZ SOZINHO ate acabar (so le o que faltou)
       await leituraNfDevGood.fechar(!parcial);
       if (parcial) retomarIndiceNFDevolucao(); else NF_DEV_RETOMADAS_SEGUIDAS = 0;
-    } catch (e) { /* mantem o indice anterior */ }
+    } catch (e) { retomarIndiceNFDevolucao(); /* mantem o indice anterior, e tenta de novo (com o limite de tentativas) */ }
     finally { NF_DEV_CARREGANDO = null; }
   })();
   return NF_DEV_CARREGANDO;

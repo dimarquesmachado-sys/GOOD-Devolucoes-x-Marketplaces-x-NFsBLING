@@ -146,6 +146,7 @@ async function montar(peca) { const L = await peca.listar(); let lidas = 0, falh
     ok(new RegExp('await ' + peca + '\\.listar\\(\\)').test(fn) && new RegExp('await ' + peca + '\\.detalhe\\(it\\)').test(fn) && !/chamarBling\(/.test(fn), '⚠️ ' + nome + ': a lista e o detalhe passam pela leitura guardada (nenhuma chamada direta ao Bling na montagem)');
     ok(/if \(L\.falhou \|\| L\.truncada\) falhaLista = true;/.test(fn), '⚠️ ' + nome + ': lista que falhou ou foi cortada deixa a montagem PARCIAL');
     ok(new RegExp('await ' + peca + '\\.fechar\\(!parcial\\);\\s*\\n\\s*if \\(parcial\\) retomar').test(fn), '⚠️ ' + nome + ': no fim guarda, e se ficou parcial REFAZ sozinho');
+    ok(/if \(falhaLista && !ids\.length\) \{ retomar\w+\(\); return; \}/.test(fn) && /\} catch \(e\) \{ retomar\w+\(\);/.test(fn) && !/if \(falhaLista && !ids\.length\) return;/.test(fn), '⚠️ (Codex #758) ' + nome + ': a lista que falhou logo de cara (e a montagem que estourou) TAMBEM agendam a nova tentativa');
     ok(new RegExp(peca + '\\.pendente\\(\\)').test(src), '⚠️ ' + nome + ': no boot, montagem pendente e retomada');
     ok(/RETOMADAS_MAX/.test(src), '  ' + nome + ': as tentativas automaticas tem limite (nao viram laco eterno no Bling)');
     const rota = src.slice(j, j + 1500);
