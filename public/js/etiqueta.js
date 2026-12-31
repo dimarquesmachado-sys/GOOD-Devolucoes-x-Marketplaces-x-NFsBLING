@@ -133,7 +133,9 @@ async function conectarQZComTimeout(ms) {
 
 async function temQZLocal() {
   if (_qzLocalStatus !== null) return _qzLocalStatus;
-  if (!qzDisponivel()) { _qzLocalStatus = false; return false; }
+  // 31/12/2026 (Codex #755) - a biblioteca do QZ agora chega solta (async): "ainda nao chegou" NAO e "esta maquina nao tem
+  // QZ". Sem guardar a resposta, a proxima impressao (ou a estacao, no load) testa de novo quando ela ja estiver aqui.
+  if (!qzDisponivel()) return false;
   if (qz.websocket.isActive()) { _qzLocalStatus = true; return true; }
   _qzLocalStatus = await conectarQZComTimeout(3500);
   return _qzLocalStatus;

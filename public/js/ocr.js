@@ -72,6 +72,8 @@ function fecharOcrRemetente() {
 async function garantirWorkerOcr(statusEl) {
   if (ocrWorker) return ocrWorker;
   if (ocrCarregando) { statusEl.textContent = '⏳ Leitor ja carregando...'; return null; }
+  // 31/12/2026 - a biblioteca do leitor chega solta (async): se ainda nao chegou, diz isso (e nao "Tesseract is not defined")
+  if (typeof Tesseract === 'undefined') { statusEl.textContent = '⏳ O leitor de texto ainda não terminou de carregar (internet lenta?). Espere alguns segundos e toque de novo.'; return null; }
   ocrCarregando = true;
   statusEl.textContent = '⬇️ Baixando o leitor (1a vez ~15MB, depois fica salvo)...';
   try {

@@ -74,6 +74,13 @@ ok(!/addEventListener\('load', checarSessao\)/.test(app) && /addEventListener\('
         try { await Promise.all([page.waitForResponse((r) => /\/api\/devolucao\/identificar\//.test(r.url()), { timeout: 8000 }), page.press('#codigo', 'Enter')]); await page.waitForSelector('#resultado .secao-triagem', { state: 'visible', timeout: 8000 }); achou = true; } catch (x) { achou = false; }
       }
       ok(achou, '⚠️ a busca funciona e a triagem aparece');
+      // (Codex #755) a biblioteca do QZ que ainda nao chegou nao vira "esta maquina nao tem QZ" pra sempre
+      if (entrou) {
+        const qz1 = await page.evaluate(async () => ({ antes: await temQZLocal(), guardado: _qzLocalStatus }));
+        const qz2 = await page.evaluate(async () => { window.qz = { websocket: { isActive: () => true } }; return temQZLocal(); });
+        ok(qz1.antes === false && qz1.guardado === null && qz2 === true, '⚠️ impressao: sem a biblioteca do QZ responde "ainda nao" SEM guardar; quando ela chega, a estacao e achada (' + JSON.stringify(qz1) + ' → ' + qz2 + ')');
+        await page.evaluate(() => { delete window.qz; });
+      }
       ok(pendurados >= 3, '  (as 3 bibliotecas de fora foram pedidas e ficaram sem resposta: ' + pendurados + ')');
       ok(errosJs.length === 0, '  sem erro de JavaScript na tela' + (errosJs.length ? ': ' + errosJs.join(' | ') : ''));
       await ctx.close();
