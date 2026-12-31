@@ -14,6 +14,17 @@ if (typeof window !== 'undefined') window.versaoCurta = versaoCurta;
 
 let usuarioLogado = null;
 
+// 31/12/2026 - A BARRA DOS SISTEMAS (a mesma do Checkout, do Dashboard, do WMS e do DRE): o nav.js do Mover-Pedidos.
+// (Codex #754) Pedido SO depois de a sessao ser de admin, e solto (async): a tela de bipe nao espera o outro servico
+// pra nada - se ele estiver lento ou fora do ar, o bipe segue igual e so a barra nao aparece.
+function mostrarBarraDosSistemas() {
+  if (document.getElementById('navPaineisSrc') || document.getElementById('nav-paineis')) return;
+  const s = document.createElement('script');
+  s.id = 'navPaineisSrc'; s.async = true;
+  s.src = 'https://mover-pedidos-aguardando-x-atendido.onrender.com/comum/nav.js';
+  document.head.appendChild(s);
+}
+
 async function checarSessao() {
   try {
     const r = await fetch((window.APP_BASE || '') + '/api/auth/me');
@@ -24,8 +35,8 @@ async function checarSessao() {
       usuarioLogado = d.usuario;
       // b778 - a tela de triagem mostra o "Sem fotos" do reportar problema SO pro admin (o servidor confere de novo)
       window.__ehAdmin = (d.tipo === 'admin');
-      // 31/12/2026 - a barra dos sistemas (nav.js do Mover, carregada com data-so-admin): so o admin ve
-      if (window.__ehAdmin && typeof window.navPaineisMostrar === 'function') window.navPaineisMostrar();
+      // 31/12/2026 - a barra dos sistemas: so o admin ve, e so aqui (sessao ja conferida) o arquivo e pedido
+      if (window.__ehAdmin) mostrarBarraDosSistemas();
       document.getElementById('userNome').textContent = d.usuario;
 
       // Mostra botao Admin se for admin

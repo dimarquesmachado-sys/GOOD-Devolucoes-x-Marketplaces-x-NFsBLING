@@ -149,15 +149,18 @@
     }
     carregar();
   </script>
-  <!-- 31/12/2026 - A BARRA DOS SISTEMAS (a mesma do Checkout, do Dashboard, do WMS e do DRE), so pro ADMIN: esta tela nao
-       carrega o auth.js, entao pergunta ao servidor quem esta logado antes de mostrar. Estoquista nao ve. -->
-  <script defer data-so-admin src="https://mover-pedidos-aguardando-x-atendido.onrender.com/comum/nav.js"></script>
+  <!-- 31/12/2026 - A BARRA DOS SISTEMAS (a mesma do Checkout, do Dashboard, do WMS e do DRE), so pro ADMIN. Esta tela nao
+       carrega o auth.js: depois de a tela inteira carregar (nada daqui espera o outro servico - Codex #754), pergunta ao
+       servidor quem esta logado e so entao busca a barra. Estoquista nao ve nem pede o arquivo. -->
   <script>
-    document.addEventListener('DOMContentLoaded', function () {
-      if (!window.navPaineisMostrar) return;
+    window.addEventListener('load', function () {
       fetch((window.APP_BASE || '') + '/api/auth/me').then(function (r) { return r.json(); })
-        .then(function (eu) { if (eu && eu.ok && eu.tipo === 'admin') window.navPaineisMostrar(); })
-        .catch(function () {});
+        .then(function (eu) {
+          if (!(eu && eu.ok && eu.tipo === 'admin') || document.getElementById('navPaineisSrc')) return;
+          var s = document.createElement('script'); s.id = 'navPaineisSrc'; s.async = true;
+          s.src = 'https://mover-pedidos-aguardando-x-atendido.onrender.com/comum/nav.js';
+          document.head.appendChild(s);
+        }).catch(function () {});
     });
   </script>
 </body>

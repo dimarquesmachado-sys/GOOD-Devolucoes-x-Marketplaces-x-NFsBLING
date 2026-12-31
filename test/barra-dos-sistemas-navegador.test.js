@@ -27,15 +27,17 @@ const EMPRESAS = [{ nome: 'GOOD', rota: '', bipe: 'public/index.html', defeitos:
   { nome: 'AMB', rota: '/amb', prefixo: 'AMB_', bipe: 'amb-devolucoes/public-AMB/index-AMB.html', defeitos: 'amb-devolucoes/public-AMB/defeitos-AMB.html', auth: 'amb-devolucoes/public-AMB/js-AMB/auth.js', prefixoMover: '/amb-checkout-offline' },
   { nome: 'Girassol', rota: '/girassol', prefixo: 'GIRASSOL_', prefixoMover: '/girassol-backup-offline' }];
 
-// 1) o fonte: as telas carregam a barra so pro admin, e quem manda mostrar e o login
+// 1) o fonte: nenhuma tela que o estoquista abre tem a TAG da barra (uma tag esperando o outro servico atrasaria o `load`,
+//    que e quando a tela confere a sessao — Codex #754); quem pede o arquivo e o login de admin
 for (const e of EMPRESAS.filter((x) => x.bipe)) {
   for (const arq of [e.bipe, e.defeitos]) {
     const html = fs.readFileSync(path.join(RAIZ, arq), 'utf8');
-    const tag = (html.match(/<script[^>]*comum\/nav\.js[^>]*>/) || [''])[0];
-    ok(tag.includes(NAV_URL) && /\sdata-so-admin[\s>]/.test(tag) && /\sdefer[\s>]/.test(tag), '⚠️ ' + arq + ': carrega a barra dos sistemas com data-so-admin (so o admin ve) e defer');
+    ok(!/<script[^>]*comum\/nav\.js/.test(html), '⚠️ ' + arq + ': sem <script src> da barra (nada na tela espera o Mover-Pedidos pra carregar)');
   }
   const auth = fs.readFileSync(path.join(RAIZ, e.auth), 'utf8');
-  ok(/window\.__ehAdmin = \(d\.tipo === 'admin'\);[\s\S]{0,220}if \(window\.__ehAdmin && typeof window\.navPaineisMostrar === 'function'\) window\.navPaineisMostrar\(\);/.test(auth), '⚠️ ' + e.auth + ': o login de admin manda mostrar a barra');
+  ok(/window\.__ehAdmin = \(d\.tipo === 'admin'\);[\s\S]{0,220}if \(window\.__ehAdmin\) mostrarBarraDosSistemas\(\);/.test(auth) && auth.includes("s.src = '" + NAV_URL + "'") && /s\.async = true/.test(auth), '⚠️ ' + e.auth + ': so o login de admin pede a barra, e solta (async)');
+  const def = fs.readFileSync(path.join(RAIZ, e.defeitos), 'utf8');
+  ok(/window\.addEventListener\('load'[\s\S]{0,400}eu\.tipo === 'admin'[\s\S]{0,300}comum\/nav\.js/.test(def), '⚠️ ' + e.defeitos + ': so depois do load, e so pro admin, pede a barra');
 }
 
 (async () => {
@@ -56,12 +58,14 @@ for (const e of EMPRESAS.filter((x) => x.bipe)) {
     ok(s.subiu, '⚠️ o server.js subiu' + (!s.subiu ? ' — ' + s.motivo + '\n' + s.fimDoLog() : ''));
     if (!s.subiu) throw new Error('nao subiu');
     navegador = await chromium.launch();
-    const abrir = async (largura, celular) => {
+    const abrir = async (largura, celular, travarBarra) => {
+      const pedidosNav = [];
       const ctx = await navegador.newContext({ viewport: { width: largura, height: 900 }, isMobile: !!celular, hasTouch: !!celular });
       // o endereco publico do Devolucoes, servido pelo servidor local; o nav.js, do repositorio do Mover; o resto de fora, nada
       await ctx.route('**/*', async (route) => {
         const u = route.request().url();
-        if (u === NAV_URL) return route.fulfill({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(navJs, 'utf8') });
+        if (u === NAV_URL) { pedidosNav.push(u); if (travarBarra) return new Promise(() => {});   /* o Mover-Pedidos que nao responde */
+          return route.fulfill({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(navJs, 'utf8') }); }
         if (u.startsWith(HOST + '/')) {
           try { const resp = await route.fetch({ url: 'http://127.0.0.1:' + s.porta + u.slice(HOST.length), maxRedirects: 0 }); return route.fulfill({ response: resp }); } catch (e) { return route.abort(); }
         }
@@ -69,7 +73,7 @@ for (const e of EMPRESAS.filter((x) => x.bipe)) {
       });
       const page = await ctx.newPage();
       const errosJs = []; page.on('pageerror', (err) => errosJs.push(String((err && err.message) || err)));
-      return { ctx, page, errosJs };
+      return { ctx, page, errosJs, pedidosNav };
     };
     const entrar = async (page, e, usuario, senha) => {
       await page.goto(HOST + e.rota + '/', { waitUntil: 'load' });
@@ -111,10 +115,19 @@ for (const e of EMPRESAS.filter((x) => x.bipe)) {
         await entrar(t.page, e, 'esto', 's1');
         await t.page.waitForTimeout(600);
         const m = await medida(t.page);
-        ok(!m.tem, '⚠️ estoquista: a barra dos sistemas NAO aparece na tela de bipe');
+        ok(!m.tem && t.pedidosNav.length === 0, '⚠️ estoquista: a barra dos sistemas NAO aparece na tela de bipe, e o arquivo dela nem e pedido (' + t.pedidosNav.length + ')');
         await t.page.goto(HOST + e.rota + (e.rota ? '/defeitos-AMB.html' : '/defeitos.html'), { waitUntil: 'load' }).catch(() => {});
         await t.page.waitForTimeout(600);
-        ok(!(await medida(t.page)).tem, '⚠️ estoquista: nem na tela de Defeitos');
+        ok(!(await medida(t.page)).tem && t.pedidosNav.length === 0, '⚠️ estoquista: nem na tela de Defeitos');
+        await t.ctx.close();
+      }
+      // (Codex #754) O MOVER-PEDIDOS NAO RESPONDE: a tela de bipe abre, o admin entra e bipa; so a barra nao vem
+      {
+        const t = await abrir(412, true, true);
+        let entrou = true;
+        try { await entrar(t.page, e, 'dono', 's2'); } catch (x) { entrou = false; }
+        ok(entrou && await t.page.isVisible('#codigo'), '⚠️ com o Mover-Pedidos sem responder: o login e a tela de bipe funcionam (ninguem fica esperando a barra)');
+        ok(t.pedidosNav.length === 1 && !(await medida(t.page)).tem, '  a barra foi pedida (admin) e so ela nao veio');
         await t.ctx.close();
       }
     }

@@ -1545,13 +1545,9 @@ function fecharColaBipe() {
 }
 </script>
   <!-- 31/12/2026 - A BARRA DOS SISTEMAS, a mesma do Checkout, do Dashboard, do WMS e do DRE (o dono: "o Devolucoes nao ta no
-       padrao de menu, pra ir pros outros servicos ... tanto celular, qto desktop ... todas empresas"). So pro ADMIN
-       (data-so-admin: a barra nao nasce sozinha) - o estoquista nao ve os atalhos. Quem manda mostrar e o auth.js, quando a
-       sessao e de admin; o script logo abaixo cobre o caso de o login responder ANTES de a barra chegar. Servico fora do ar = a tela segue igual. -->
-  <script defer data-so-admin src="https://mover-pedidos-aguardando-x-atendido.onrender.com/comum/nav.js"></script>
-  <script>
-    // a barra chega (ou nao) antes do DOMContentLoaded; se o login de admin ja respondeu antes dela, mostra aqui
-    document.addEventListener('DOMContentLoaded', function () { if (window.__ehAdmin && window.navPaineisMostrar) window.navPaineisMostrar(); });
-  </script>
+       padrao de menu, pra ir pros outros servicos ... tanto celular, qto desktop ... todas empresas"). So pro ADMIN, e
+       SEM tag aqui de proposito (Codex #754): uma tag esperando o outro servico atrasaria o `load`, e e no `load` que a
+       tela confere a sessao - Mover-Pedidos lento pararia o bipe de todo mundo. Quem busca a barra e o auth.js
+       (mostrarBarraDosSistemas), DEPOIS de saber que a sessao e de admin: o estoquista nem pede o arquivo. -->
 </body>
 </html>
