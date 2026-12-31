@@ -42,6 +42,7 @@ function blingDa(cfg) {
 
 function criar(cfgEmpresa) {
   const { PREFIXO_SEM_EMPRESA } = require('../../lib/empresas');   // b662 - nunca ler as envs da AMB por fallback
+  const { fatiasDeData } = require('../../lib/nfe-fatias-de-data');
   // ⚠️ b400 - a etiqueta do log diz QUAL EMPRESA.
   //
   // Era `[AMB/...]` fixo: o Render junta o log das duas no MESMO lugar,
@@ -183,14 +184,21 @@ async function construirIndice() {
     const natDev = new Set(naturezasDevolucao());
     let total = 0, erro = null, parou = false;
 
+    // 31/12/2026 - a lista de notas pedida SEM data so devolve o ultimo mes (visto no indice de devolucao da GOOD: 15
+    // paginas pedidas, a nota mais antiga com 30 dias). A janela daqui e de 180 dias: a devolucao cuja nota saiu ha mais de
+    // um mes aparecia como "sem nota". Agora pede em FATIAS de data ate o corte (lib/nfe-fatias-de-data.js). O teto de 40
+    // chamadas e o mesmo; `pg` conta as chamadas, a pagina dentro da fatia e a da peca.
+    const fatias = fatiasDeData({ dias, agora: corte + dias * 864e5 });
+    const vistas = new Set();   // o dia repetido entre duas fatias vizinhas
     for (let pg = 1; pg <= 40; pg++) {
-      const r = await bling.chamarBling(`/nfe?limite=100&pagina=${pg}&tipo=${TIPO()}`, { fundo: true });
+      const filtro = fatias.filtro(), pagina = fatias.pagina();
+      const r = await bling.chamarBling(`/nfe?limite=100&pagina=${pagina}&tipo=${TIPO()}${filtro}`, { fundo: true });
       if (!r.ok) { erro = `nfe entrada pagina ${pg} HTTP ${r.status}`; break; }
       const lista = (r.data && r.data.data) || [];
-      if (!lista.length) break;
       for (const n of lista) {
         const quando = Date.parse(String(n.dataEmissao || '').replace(' ', 'T'));
         if (quando && quando < corte) { parou = true; break; }
+        if (n.id != null) { if (vistas.has(String(n.id))) continue; vistas.add(String(n.id)); }
         const reg = {
           id: String(n.id), numero: String(n.numero || ''),
           dataEmissao: n.dataEmissao || null,
@@ -208,7 +216,7 @@ async function construirIndice() {
         if (ch.length >= 5) (porNome[ch] = porNome[ch] || []).push(reg);
         total++;
       }
-      if (parou || lista.length < 100) break;
+      if (parou || !fatias.avancar(lista.length)) break;   // pagina curta ou vazia nao e o fim: passa pra fatia anterior
       await new Promise(s => setTimeout(s, 320));
     }
 
