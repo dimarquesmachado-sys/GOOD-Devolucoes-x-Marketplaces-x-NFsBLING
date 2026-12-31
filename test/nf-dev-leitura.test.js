@@ -133,10 +133,34 @@ async function montar(peca) { const L = await peca.listar(); let lidas = 0, falh
     const p5 = novaPeca(mundo(NOTAS.slice(0, 3)), arm5);
     await montar(p5); const g = await p5.fechar(true);
     ok(g.ok === false && tinha > 80 && Object.keys(arm5.disco['nf-dev-detalhes'].notas).length === tinha && arm5.gravacoes() === 0, '⚠️ armazem que nao deixou LER: a peca nao grava por cima (nao apaga o que estava guardado)');
-    // o teto de chamadas de lista: avisa que cortou e nao esquece nada
-    const p6 = novaPeca(mundo(NOTAS), armazemDeMentira(), { tetoChamadasLista: 3 });
+    // (Codex #758) o teto de chamadas de lista: avisa que cortou, nao esquece nada, e a tentativa seguinte CONTINUA de onde
+    // parou (recomecar da pagina 1 pararia sempre no mesmo lugar e as notas antigas nunca entrariam)
+    const arm6 = armazemDeMentira(); const m6 = mundo(NOTAS); const p6 = novaPeca(m6, arm6, { tetoChamadasLista: 3 });
     const L6 = await p6.listar();
-    ok(L6.truncada === true && L6.chamadas === 3 && L6.ids.length < NOTAS.length, '  teto de chamadas de lista: avisa `truncada` (a montagem fica parcial)');
+    ok(L6.truncada === true && L6.chamadas === 3 && L6.ids.length < NOTAS.length && L6.continuou === false, '  teto de chamadas de lista: avisa `truncada` (a montagem fica parcial)');
+    ok(arm6.disco['nf-dev-detalhes'] && arm6.disco['nf-dev-detalhes'].completo === false, '⚠️ lista que nao fechou: o "ficou pela metade" ja vai pro armazem (um deploy agora nao apaga a pendencia)');
+    const vistos = [L6.ids.length]; let Lf = L6, voltas = 1;
+    while (Lf.truncada && voltas < 10) { Lf = await p6.listar(); vistos.push(Lf.ids.length); voltas++; }
+    ok(!Lf.truncada && !Lf.falhou && Lf.continuou === true && Lf.ids.length === NOTAS.length && new Set(Lf.ids.map((x) => x.id)).size === NOTAS.length && vistos.every((n, i) => i === 0 || n > vistos[i - 1]),
+      '⚠️ cada tentativa AVANCA a lista (' + vistos.join(' → ') + ' notas) ate fechar os 180 dias, sem repetir nota');
+    ok(m6.pedidos.lista <= 3 * voltas && m6.pedidos.lista >= 9, '  sem pedir de novo as paginas ja lidas (' + m6.pedidos.lista + ' chamadas de lista no total)');
+    const L7 = await p6.listar();
+    ok(L7.continuou === false && L7.truncada === true && L7.ids.length === L6.ids.length, '  depois de fechada, a lista seguinte comeca do zero');
+    // a lista que FALHA numa pagina tambem continua dali
+    const m8 = mundo(NOTAS); const p8 = novaPeca(m8, armazemDeMentira());
+    const origChamar = m8.chamar; let n = 0;
+    const p9 = novaPeca({ chamar: async (c, o) => { if (/^\/nfe\?/.test(c) && ++n === 4) return { ok: false, status: 429 }; return origChamar(c, o); } }, armazemDeMentira());
+    void p8;
+    const La = await p9.listar(); const Lb = await p9.listar();
+    ok(La.falhou === true && La.ids.length > 0 && Lb.falhou === false && Lb.continuou === true && Lb.ids.length === NOTAS.length, '⚠️ lista que o Bling recusou na 4a pagina: a seguinte continua dali e fecha (' + La.ids.length + ' → ' + Lb.ids.length + ')');
+    // lista que falha LOGO DE CARA: a pendencia fica gravada, e um servidor novo retoma no boot
+    const arm10 = armazemDeMentira(); const m10 = mundo(NOTAS); m10.falharLista(true);
+    const p10 = novaPeca(m10, arm10); const L10 = await p10.listar();
+    const rel10 = relogio(); let retomou10 = 0;
+    const p11 = novaPeca(mundo(NOTAS), arm10, { agendar: rel10.agendar }); p11.ligar(async () => { retomou10++; });
+    const b11 = await p11.noBoot(); await rel10.rodar();
+    ok(L10.falhou && L10.ids.length === 0 && arm10.disco['nf-dev-detalhes'] && arm10.disco['nf-dev-detalhes'].completo === false && b11 === true && retomou10 === 1,
+      '⚠️ (Codex #758) lista que falhou logo de cara, sem nota nenhuma: a pendencia ja esta no armazem e o boot de um servidor novo retoma');
   }
 
   // ── 4b) (Codex #758) OS RELOGIOS: refazer a montagem, o boot com o armazem fora do ar, e a gravacao que falhou
