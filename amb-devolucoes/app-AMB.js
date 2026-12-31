@@ -2236,6 +2236,29 @@ const NF_DEV_TTL_AMB = 15 * 60 * 1000;
 // instancia desta empresa.
 const NF_DEV = GAVETAS.nfDev;   // b353
 
+// 31/12/2026 - A LEITURA GUARDADA das notas de devolucao desta empresa (lista por fatias de data + detalhe que nao e
+// relido) e a RETOMADA: montagem que ficou parcial (Bling fora, deploy, queda) e refeita sozinha, de 2 em 2 minutos, ate
+// fechar. Uma por empresa (a fabrica roda uma vez pra cada): o Bling, a gaveta do armazem e o relogio sao os dela.
+const leituraNfDev = require('../lib/nf-dev-leitura').criar({
+  armazem: CFG_EMPRESA.armazemNfNomes,
+  chamar: (caminho, opcoes) => bling.chamarBling(caminho, opcoes),
+  tipo: () => String(FICHA_AMB.fiscal.nfEntradaTipo() || '0'),
+  dias: () => Number(envAmb('NF_DEV_INDICE_DIAS') || 180),
+  rotulo: `${CHAVE_DADOS}/NF-DEV`,
+});
+let retomadaNfDev = null, retomadasSeguidasNfDev = 0;
+const RETOMADAS_MAX_NF_DEV = 15;   // ~30 min tentando sozinho; passou disso, espera o painel pedir de novo (nao fica em laco eterno no Bling)
+function retomarIndiceNFDevolucaoAMB(emMs) {
+  if (retomadaNfDev || retomadasSeguidasNfDev >= RETOMADAS_MAX_NF_DEV) return;
+  retomadasSeguidasNfDev++;
+  retomadaNfDev = setTimeout(() => { retomadaNfDev = null; montarIndiceNFDevolucaoAMB().catch(() => {}); }, emMs || 2 * 60 * 1000);
+  if (retomadaNfDev.unref) retomadaNfDev.unref();
+}
+// no boot: se a ultima montagem ficou pela metade (deploy ou queda no meio), continua de onde parou
+setTimeout(() => {
+  leituraNfDev.carregar().then((ok) => { if (ok && leituraNfDev.pendente()) retomarIndiceNFDevolucaoAMB(1000); }).catch(() => {});
+}, 95 * 1000).unref();
+
 async function montarIndiceNFDevolucaoAMB(maxPaginas) {
   // b335 r2 (Codex #78): o guard usava NF_DEV.indice.size — se as entradas
   // recentes fossem TODAS do Full (sem pedido), o mapa ficava vazio e CADA
@@ -2277,34 +2300,28 @@ async function montarIndiceNFDevolucaoAMB(maxPaginas) {
       let falhaLista = false;
       let falhasDetalhe = 0;
       // 1) lista as notas de entrada (so id + numero, rapido)
-      const ids = [];
-      for (let p = 1; p <= paginas; p++) {
-        const r = await bling.chamarBling(`/nfe?tipo=${tipoEntrada}&pagina=${p}&limite=100`);
-        // b335 r3 (Codex #78): o chamarBling NAO joga excecao — devolve
-        // {ok:false}. Sem esta checagem uma queda do Bling virava "lista vazia"
-        // e o build seguia como se tivesse dado certo.
-        if (!r.ok) { falhaLista = true; break; }
-        const lista = r.data?.data || [];
-        if (!lista.length) break;
-        for (const n of lista) {
-          if (!nfeViva(n)) continue;   // b335 r3 - cancelada/denegada nem detalha
-          ids.push({ id: n.id, numero: n.numero, serie: n.serie != null ? n.serie : null, dataEmissao: n.dataEmissao, contato: n.contato?.nome || null, situacao: n.situacao });
-        }
-        if (lista.length < 100) break;
-      }
+      // 31/12/2026 - a lista SEM data so trazia o ultimo mes. Agora vem por fatias de data ate 180 dias, e o detalhe de
+      // cada nota fica GUARDADO (lib/nf-dev-leitura.js): nota ja lida nao e lida de novo (eram ~600 detalhes a cada
+      // montagem), e o que foi lido sobrevive a deploy e queda (o dono: "se entrar deploy cair etc, refaz ... pra refazer
+      // ate acabar"). `paginas` segue aceito na rota, mas quem limita agora e a janela de dias.
+      void paginas; void tipoEntrada;
+      const L = await leituraNfDev.listar();
+      // queda do Bling na lista (ou lista cortada no teto) nao vira "lista vazia": a montagem fica PARCIAL e e refeita
+      if (L.falhou || L.truncada) falhaLista = true;
+      const ids = L.ids.filter((n) => nfeViva(n));   // b335 r3 - cancelada/denegada nem detalha
       // b335 r3 - queda na listagem: mantem o indice anterior e NAO marca cache
       // valido, pra proxima chamada tentar de novo em vez de servir vazio por 15min.
       if (falhaLista && !ids.length) return;
       // 2) detalha cada nota pra pegar o numeroPedidoLoja (em lotes, com pausa)
       for (const it of ids) {
         try {
-          const rD = await bling.chamarBling(`/nfe/${it.id}`);
+          const rD = await leituraNfDev.detalhe(it);   // do guardado, ou do Bling (a pausa entre chamadas e da peca)
           // b335 r3 (Codex #78): detalhe que falhou nao pode virar nota "sem
           // pedido" — sem o numeroPedidoLoja ela cairia no casamento por
           // cliente+SKU sem nunca ter sido lida. Pula e conta a falha.
-          if (!rD.ok) { falhasDetalhe++; await new Promise(r => setTimeout(r, 120)); continue; }
+          if (!rD.ok) { falhasDetalhe++; continue; }
           const d = rD.data?.data || {};
-          if (!nfeViva({ situacao: d.situacao != null ? d.situacao : it.situacao })) { await new Promise(r => setTimeout(r, 120)); continue; }
+          if (!nfeViva({ situacao: d.situacao != null ? d.situacao : it.situacao })) continue;
           const pedido = String(d.numeroPedidoLoja || '').replace(/\s/g, '');
           // b335 - a base carrega TUDO que o aviso precisa: id (link pro Bling),
           // serie, os SKUs de todos os itens e a natureza — de graca, o detalhe
@@ -2337,7 +2354,6 @@ async function montarIndiceNFDevolucaoAMB(maxPaginas) {
             semPedido.push(base);
           }
         } catch (e) { /* pula essa nota */ }
-        await new Promise(r => setTimeout(r, 120));
       }
       NF_DEV.indice.clear();
       for (const [k, v] of novo) NF_DEV.indice.set(k, v);
@@ -2349,6 +2365,9 @@ async function montarIndiceNFDevolucaoAMB(maxPaginas) {
       // por 15 minutos, nem remonta 600 notas a cada request.
       const parcial = falhaLista || falhasDetalhe > 0;
       NF_DEV.ts = parcial ? (Date.now() - NF_DEV_TTL_AMB + 2 * 60 * 1000) : Date.now();
+      // 31/12/2026 - guarda o que foi lido e, se ficou parcial, REFAZ SOZINHO ate acabar (so le o que faltou)
+      await leituraNfDev.fechar(!parcial);
+      if (parcial) retomarIndiceNFDevolucaoAMB(); else retomadasSeguidasNfDev = 0;
     } catch (e) { /* mantem o indice anterior */ }
     finally { NF_DEV.carregando = null; }
   })();
@@ -2507,10 +2526,14 @@ require('./lib-AMB/sem-retorno-AMB')(router, { CHAVE_DADOS, auth, erroCodigo, co
 
 router.get('/api/admin/indice-nf-devolucao', auth.requerAdmin, async (req, res) => {
   try {
-    await montarIndiceNFDevolucaoAMB(Number(req.query.paginas || 5));
+    // 31/12/2026 - a 1a montagem dos 180 dias le centenas de notas e passa de um minuto: a rota espera ate 25 s e
+    // responde com o que ha, dizendo que ainda esta montando (a montagem segue sozinha por tras)
+    retomadasSeguidasNfDev = 0;   // o admin pediu: as tentativas automaticas voltam a valer
+    await Promise.race([montarIndiceNFDevolucaoAMB(Number(req.query.paginas || 5)), new Promise((r) => setTimeout(r, 25000))]);
     const mapa = {};
     for (const [ped, info] of NF_DEV.indice) mapa[ped] = info;
     return res.json({ ok: true, total: NF_DEV.indice.size, atualizado_em: NF_DEV.ts,
+      montando: !!NF_DEV.carregando, leitura: leituraNfDev.estado(),
       tipo_usado: String(FICHA_AMB.fiscal.nfEntradaTipo() || '0'),   // b335
       pedidos: mapa,
       sem_pedido: NF_DEV.semPedido,   // b335 - notas sem vinculo (Full): o painel casa por cliente+SKU

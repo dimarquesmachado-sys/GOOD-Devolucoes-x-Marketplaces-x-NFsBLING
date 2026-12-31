@@ -1,0 +1,157 @@
+'use strict';
+// 31/12/2026 — o dono, sobre estender o indice de NF de devolucao (o que casa pelo numero do pedido) pra 180 dias:
+// "se quiser, ok, mas cria aquele esqueminha de se entrar deploy cair etc, refaz... senao vai cair e ficar parado. pra
+// refazer ate acabar entao".
+// A peca `lib/nf-dev-leitura.js` (das tres empresas): lista por fatias de data, detalhe GUARDADO (nao rele), guarda a cada
+// N e no fim, e diz se a montagem ficou pendente. Aqui ela roda de verdade, com um Bling de mentira (sem data = so 30
+// dias, como o de verdade) e um armazem de mentira que guarda o que foi salvo — e "reinicia" o servidor no meio.
+// No fim, a ligacao nas duas rotas (server.js da GOOD e a fabrica da AMB/Girassol).
+// Roda com: node test/nf-dev-leitura.test.js
+const fs = require('fs');
+const path = require('path');
+let falhas = 0;
+const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o); };
+const DIA = 864e5;
+const { criar } = require('../lib/nf-dev-leitura');
+
+function mundo(notas) {
+  const pedidos = { lista: 0, detalhe: [], semData: 0 };
+  let falharDetalhe = new Set(), falharLista = false;
+  const chamar = async (c, o) => {
+    if (/^\/nfe\?/.test(c)) {
+      pedidos.lista++;
+      if (falharLista) return { ok: false, status: 429 };
+      const pg = Number((/pagina=(\d+)/.exec(c) || [])[1]);
+      const ini = (/dataEmissaoInicial=([\d-]+)/.exec(c) || [])[1], fim = (/dataEmissaoFinal=([\d-]+)/.exec(c) || [])[1];
+      if (!ini) pedidos.semData++;
+      const hora = Date.now() % DIA;
+      const de = ini ? Date.parse(ini + 'T00:00:00Z') + hora : Date.now() - 30 * DIA, ate = fim ? Date.parse(fim + 'T00:00:00Z') + hora : Date.now() + DIA;
+      const cabem = notas.filter((n) => { const t = Date.parse(n.dataEmissao.replace(' ', 'T') + 'Z'); return t >= de && t <= ate; });
+      return { ok: true, status: 200, data: { data: cabem.slice((pg - 1) * 100, pg * 100) } };
+    }
+    const m = /^\/nfe\/(\w+)$/.exec(c);
+    if (m) {
+      pedidos.detalhe.push(m[1]);
+      if (falharDetalhe.has(m[1])) return { ok: false, status: 429 };
+      const n = notas.find((x) => String(x.id) === m[1]);
+      return { ok: true, status: 200, data: { data: { id: n.id, situacao: n.situacao, numeroPedidoLoja: 'PED-' + n.id, serie: 1, chaveAcesso: 'CH' + n.id,
+        naturezaOperacao: { id: 777, descricao: 'Devolucao' }, itens: [{ codigo: 'SKU-' + n.id, descricao: 'nao vai pro guardado' }], contato: { nome: 'Nome Que Nao Vai Pro Guardado', numeroDocumento: '000' } } } };
+    }
+    return { ok: false, status: 404 };
+  };
+  return { chamar, pedidos, falharDetalhe, falharLista: (v) => { falharLista = v; } };
+}
+function armazemDeMentira() {
+  const disco = {}; let gravacoes = 0, leituraFalha = false;
+  return { disco, gravacoes: () => gravacoes, quebrarLeitura: (v) => { leituraFalha = v; },
+    salvar: async (nome, obj) => { gravacoes++; disco[nome] = JSON.parse(JSON.stringify(obj)); return { ok: true }; },
+    carregarComEstado: async (nome) => (leituraFalha ? { ok: false, erro: 'fora do ar' } : { ok: true, obj: disco[nome] ? JSON.parse(JSON.stringify(disco[nome])) : null }) };
+}
+const agora = Date.now();
+const quando = (dias) => new Date(agora - dias * DIA - 3600e3).toISOString().replace('T', ' ').slice(0, 19);
+// 1 nota de entrada a cada 2 dias, de hoje ate 170 dias atras = 86 notas (so ~15 cabem nos ultimos 30 dias)
+const NOTAS = []; for (let d = 0; d <= 170; d += 2) NOTAS.push({ id: 1000 + d, numero: String(5000 + d), serie: 1, dataEmissao: quando(d), situacao: 5, contato: { nome: 'Cliente ' + d } });
+NOTAS.sort((a, b) => (a.dataEmissao < b.dataEmissao ? 1 : -1));
+const novaPeca = (m, arm, extra) => criar(Object.assign({ armazem: arm, chamar: m.chamar, tipo: () => '0', dias: () => 180, pausaMs: 0, salvarACada: 10 }, extra || {}));
+async function montar(peca) { const L = await peca.listar(); let lidas = 0, falhou = 0; for (const it of L.ids) { const r = await peca.detalhe(it); if (r.ok) lidas++; else falhou++; } return { L, lidas, falhou }; }
+
+(async () => {
+  // ── 1) a janela inteira, por fatias, e o detalhe guardado
+  const arm = armazemDeMentira();
+  {
+    const m = mundo(NOTAS); const p = novaPeca(m, arm);
+    const r = await montar(p);
+    ok(r.L.ids.length === NOTAS.length && !r.L.falhou && !r.L.truncada, '⚠️ a lista cobre os 180 dias: ' + r.L.ids.length + ' de ' + NOTAS.length + ' notas (sem data seriam so as do ultimo mes), sem repetir');
+    ok(m.pedidos.semData === 0, '⚠️ nenhuma lista e pedida ao Bling sem data');
+    ok(m.pedidos.detalhe.length === NOTAS.length && r.lidas === NOTAS.length, '  1a montagem: le o detalhe de cada nota (' + m.pedidos.detalhe.length + ')');
+    ok(p.pendente() === true, '⚠️ enquanto a montagem nao e fechada, ela esta PENDENTE');
+    await p.fechar(true);
+    ok(p.pendente() === false && arm.disco['nf-dev-detalhes'].completo === true && Object.keys(arm.disco['nf-dev-detalhes'].notas).length === NOTAS.length, '⚠️ fechada: guardada inteira no armazem, e nao esta mais pendente');
+    const txt = JSON.stringify(arm.disco['nf-dev-detalhes']);
+    ok(!/Nome Que Nao Vai|numeroDocumento|nao vai pro guardado/.test(txt) && /PED-1000/.test(txt) && /SKU-1000/.test(txt), '⚠️ o guardado leva so o que o indice usa (pedido, SKU, chave, natureza) — nada de nome ou documento do cliente');
+    // 2a montagem, no MESMO processo: nenhuma nota e relida
+    const antes = m.pedidos.detalhe.length;
+    const r2 = await montar(p);
+    ok(m.pedidos.detalhe.length === antes && r2.lidas === NOTAS.length && p.estado().vindas_do_guardado === NOTAS.length, '⚠️ 2a montagem: NENHUM detalhe e pedido de novo ao Bling (todos vem do guardado)');
+    const gravou = arm.gravacoes(); await p.fechar(true);
+    ok(arm.gravacoes() === gravou, '  montagem sem nada de novo: o arquivo do armazem NAO e regravado');
+    ok((await p.detalhe(r2.L.ids[0])).data.data.numeroPedidoLoja === 'PED-' + r2.L.ids[0].id, '  o detalhe guardado tem o mesmo formato do Bling ({ ok, data: { data } })');
+  }
+  // ── 2) "reiniciou o servidor": peca nova, mesmo armazem → le so a nota nova e a que mudou de situacao
+  {
+    const notas2 = NOTAS.map((n) => Object.assign({}, n));
+    notas2.find((n) => n.id === 1040).situacao = 2;   // foi cancelada depois
+    notas2.unshift({ id: 9999, numero: '9999', serie: 1, dataEmissao: quando(0.2), situacao: 5, contato: { nome: 'Nova' } });
+    const m = mundo(notas2); const p = novaPeca(m, arm);
+    const r = await montar(p);
+    ok(m.pedidos.detalhe.slice().sort().join(',') === '1040,9999' && r.lidas === notas2.length, '⚠️ depois de reiniciar: so a nota NOVA e a que MUDOU de situacao sao lidas no Bling (' + m.pedidos.detalhe.join(',') + ')');
+    await p.fechar(true);
+  }
+  // ── 3) CAIU NO MEIO (deploy/queda): o que ja foi lido esta guardado, o boot sabe que ficou pendente e a retomada le so o resto
+  {
+    const arm3 = armazemDeMentira();
+    const m = mundo(NOTAS); const p = novaPeca(m, arm3);
+    // a montagem para no meio, sem fechar: e o que um deploy ou uma queda fazem com o processo
+    const Lq = await p.listar();
+    for (const it of Lq.ids.slice(0, 37)) await p.detalhe(it);
+    const caiu = m.pedidos.detalhe.length === 37;
+    const guardadas = Object.keys((arm3.disco['nf-dev-detalhes'] || { notas: {} }).notas).length;
+    ok(caiu && guardadas >= 30 && guardadas <= 37 && arm3.disco['nf-dev-detalhes'].completo === false, '⚠️ caiu depois de 37 notas: ' + guardadas + ' ja estavam guardadas, marcadas como montagem em andamento');
+    // o servidor sobe de novo
+    const m2 = mundo(NOTAS); const p2 = novaPeca(m2, arm3);
+    ok((await p2.carregar()) === true && p2.pendente() === true, '⚠️ no boot: a peca carrega o guardado e diz que ha montagem PENDENTE (e o que faz o sistema retomar sozinho)');
+    const r = await montar(p2);
+    ok(m2.pedidos.detalhe.length === NOTAS.length - guardadas && r.lidas === NOTAS.length, '⚠️ a retomada le so o que faltava: ' + m2.pedidos.detalhe.length + ' de ' + NOTAS.length + ' (as outras ' + guardadas + ' vieram do guardado)');
+    await p2.fechar(true);
+    const p3 = novaPeca(mundo(NOTAS), arm3);
+    ok((await p3.carregar()) === true && p3.pendente() === false, '  terminou: no boot seguinte nao ha nada pendente');
+  }
+  // ── 4) "nao sei" nao e "nao existe"
+  {
+    const arm4 = armazemDeMentira();
+    const m = mundo(NOTAS); const p = novaPeca(m, arm4);
+    m.falharDetalhe.add('1002'); m.falharDetalhe.add('1004');
+    const r = await montar(p);
+    ok(r.falhou === 2 && r.lidas === NOTAS.length - 2, '⚠️ detalhe que o Bling recusou volta { ok:false } (quem usa conta a montagem como parcial)');
+    await p.fechar(false);
+    ok(arm4.disco['nf-dev-detalhes'].completo === false && !arm4.disco['nf-dev-detalhes'].notas['1002'], '⚠️ e NAO e guardado: a nota que falhou sera lida de novo');
+    m.falharDetalhe.clear();
+    const antes = m.pedidos.detalhe.length;
+    await montar(p);
+    ok(m.pedidos.detalhe.slice(antes).sort().join(',') === '1002,1004', '⚠️ a montagem seguinte le so as duas que tinham falhado');
+    // a LISTA falhou: nada do guardado e esquecido
+    m.falharLista(true);
+    const L = await p.listar();
+    ok(L.falhou === true && L.ids.length === 0 && p.estado().notas_guardadas === NOTAS.length, '⚠️ lista que o Bling recusou: avisa `falhou` e NAO esquece as notas guardadas');
+    m.falharLista(false);
+    // o armazem fora do ar na leitura: nao grava por cima do que nao conseguiu ler
+    const arm5 = armazemDeMentira(); arm5.disco['nf-dev-detalhes'] = JSON.parse(JSON.stringify(arm4.disco['nf-dev-detalhes'])); arm5.quebrarLeitura(true);
+    const tinha = Object.keys(arm5.disco['nf-dev-detalhes'].notas).length;
+    const p5 = novaPeca(mundo(NOTAS.slice(0, 3)), arm5);
+    await montar(p5); const g = await p5.fechar(true);
+    ok(g.ok === false && tinha > 80 && Object.keys(arm5.disco['nf-dev-detalhes'].notas).length === tinha && arm5.gravacoes() === 0, '⚠️ armazem que nao deixou LER: a peca nao grava por cima (nao apaga o que estava guardado)');
+    // o teto de chamadas de lista: avisa que cortou e nao esquece nada
+    const p6 = novaPeca(mundo(NOTAS), armazemDeMentira(), { tetoChamadasLista: 3 });
+    const L6 = await p6.listar();
+    ok(L6.truncada === true && L6.chamadas === 3 && L6.ids.length < NOTAS.length, '  teto de chamadas de lista: avisa `truncada` (a montagem fica parcial)');
+  }
+
+  // ── 5) a ligacao nas duas rotas
+  for (const [nome, arq, peca, montarNome] of [['GOOD (server.js)', 'server.js', 'leituraNfDevGood', 'montarIndiceNFDevolucao'], ['AMB/Girassol (app-AMB.js)', path.join('amb-devolucoes', 'app-AMB.js'), 'leituraNfDev', 'montarIndiceNFDevolucaoAMB']]) {
+    const src = fs.readFileSync(path.join(__dirname, '..', arq), 'utf8');
+    const i = src.indexOf('async function ' + montarNome + '('), j = src.indexOf("/api/admin/indice-nf-devolucao'", i);
+    const fn = i >= 0 && j > i ? src.slice(i, j) : '';
+    ok(fn.length > 500, nome + ': achei a montagem do indice');
+    ok(new RegExp('await ' + peca + '\\.listar\\(\\)').test(fn) && new RegExp('await ' + peca + '\\.detalhe\\(it\\)').test(fn) && !/chamarBling\(/.test(fn), '⚠️ ' + nome + ': a lista e o detalhe passam pela leitura guardada (nenhuma chamada direta ao Bling na montagem)');
+    ok(/if \(L\.falhou \|\| L\.truncada\) falhaLista = true;/.test(fn), '⚠️ ' + nome + ': lista que falhou ou foi cortada deixa a montagem PARCIAL');
+    ok(new RegExp('await ' + peca + '\\.fechar\\(!parcial\\);\\s*\\n\\s*if \\(parcial\\) retomar').test(fn), '⚠️ ' + nome + ': no fim guarda, e se ficou parcial REFAZ sozinho');
+    ok(new RegExp(peca + '\\.pendente\\(\\)').test(src), '⚠️ ' + nome + ': no boot, montagem pendente e retomada');
+    ok(/RETOMADAS_MAX/.test(src), '  ' + nome + ': as tentativas automaticas tem limite (nao viram laco eterno no Bling)');
+    const rota = src.slice(j, j + 1500);
+    ok(/Promise\.race\(\[montarIndiceNFDevolucao/.test(rota) && /montando: !!/.test(rota) && new RegExp('leitura: ' + peca + '\\.estado\\(\\)').test(rota), '⚠️ ' + nome + ': a rota nao fica presa na 1a montagem e diz que ainda esta montando');
+  }
+
+  console.log('');
+  console.log(falhas === 0 ? '=== TODOS OS CASOS PASSARAM' : '=== ' + falhas + ' FALHA(S)');
+  process.exit(falhas ? 1 : 0);
+})().catch((e) => { console.log('FALHA (excecao):', e && e.stack); process.exit(1); });
