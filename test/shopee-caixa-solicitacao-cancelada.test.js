@@ -45,6 +45,17 @@ ok(m.P3B === 1, '  parada ha mais de 24 h: sai da conta (1)');
 m = esperadoDeCapturadas([comRastreio('P4', '261201000000DD1', 'BR261400000000D', dia(5)), comRastreio('P4', '261210000000DD2', 'BR261400000000E', dia(25))]);
 ok(m.P4 === 2, '⚠️ duas devolucoes com rastreio, uma delas parada ha 20 dias = 2 caixas — veio ' + m.P4);
 
+// Codex #759: sem rastreio, mas a Shopee ja informou transporte iniciado — a caixa viajou, conta mesmo parada
+m = esperadoDeCapturadas([
+  { ...emAnalise('P4C', '261201000000DD3', dia(5)), status: 'ACCEPTED / LOGISTICS_PICKUP_DONE' },
+  comRastreio('P4C', '261210000000DD4', 'BR261400000000F', dia(25)),
+]);
+ok(m.P4C === 2, '⚠️ Codex: sem rastreio mas com transporte iniciado, parada ha 20 dias = conta (2 caixas) — veio ' + m.P4C);
+m = esperadoDeCapturadas([
+  { ...emAnalise('P4D', '261201000000DD5', dia(5)), status: 'ACCEPTED / LOGISTICS_NOT_STARTED' },
+  comRastreio('P4D', '261210000000DD6', 'BR261400000000G', dia(25)),
+]);
+ok(m.P4D === 1, '  transporte "nao iniciado" nao e prova de caixa: parada, sai da conta (1) — veio ' + m.P4D);
 // 5) linha sem a data (antiga): nada muda
 m = esperadoDeCapturadas([
   { pedido: 'P5', marketplace: 'shopee', rastreio: '261201000000EE1', return_sn: '261201000000EE1', status: 'REQUESTED' },
