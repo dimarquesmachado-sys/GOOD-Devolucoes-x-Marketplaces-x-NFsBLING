@@ -5,8 +5,8 @@
 // nenhuma) e `criado_em` (que a GOOD nao tem: la e `created_at`, e a da venda, `nf_data_emissao`). Na GOOD ela nunca rodava.
 //
 // No Chromium, com o painel que o server.js entrega, nas 3 empresas, com o card no formato da tabela de cada uma:
-//   1. aprovado e problema: a busca vai com data; na GOOD, a da venda (sem ela, vai sem data e o servidor
-//      diz que nao sabe — a da triagem deixaria de fora a nota emitida antes); na AMB e na Girassol, a de sempre;
+//   1. aprovado e problema: a busca vai com a data da venda. Sem ela, vai sem data e o servidor diz que nao sabe: a da
+//      triagem deixaria de fora a nota emitida antes (na AMB e na Girassol era ela que ia, com a da venda ali do lado);
 //   2. o card com a data de origem marcada segue com a dela.
 // Roda com: node test/modal-data-da-venda-navegador.test.js
 const { subir } = require('./_boot-real');
@@ -14,10 +14,11 @@ let falhas = 0;
 const ok = (c, o) => { if (!c) falhas++; console.log((c ? 'ok  ' : 'FALHA ') + o); };
 let chromium;
 try { ({ chromium } = require('playwright')); } catch (e) { console.log('FALHA Playwright nao instalado: ' + e.message); process.exit(1); }
+const QUER = { 901: '2026-12-14', 902: '2026-12-14', 903: null };   /* a data da venda; sem ela, nenhuma — nunca a da triagem (30/12) */
 const EMPRESAS = [
-  { nome: 'GOOD', rota: '', painel: '/painel-devolucoes.html', criado: 'created_at', quer: { 901: '2026-12-14', 902: '2026-12-14', 903: null } },
-  { nome: 'AMB', rota: '/amb', painel: '/amb/painel', prefixo: 'AMB_', criado: 'criado_em', quer: { 901: '2026-12-30', 902: '2026-12-30', 903: '2026-12-30' } },
-  { nome: 'Girassol', rota: '/girassol', painel: '/girassol/painel', prefixo: 'GIRASSOL_', criado: 'criado_em', quer: { 901: '2026-12-30', 902: '2026-12-30', 903: '2026-12-30' } },
+  { nome: 'GOOD', rota: '', painel: '/painel-devolucoes.html', criado: 'created_at', quer: QUER },
+  { nome: 'AMB', rota: '/amb', painel: '/amb/painel', prefixo: 'AMB_', criado: 'criado_em', quer: QUER },
+  { nome: 'Girassol', rota: '/girassol', painel: '/girassol/painel', prefixo: 'GIRASSOL_', criado: 'criado_em', quer: QUER },
 ];
 const card = (id, e, extra) => Object.assign({ id, tipo: 'aprovado', status: 'aprovado', [e.criado]: '2026-12-30T18:39:00Z', nf_data_emissao: '2026-12-14', produto_titulo: 'Luminaria ' + id, produto_sku: 'LUM1', produto_qtd: 1,
   marketplace: 'ml', order_id: '20000444444' + id, nf_numero: '000' + id, nf_id_bling: '9' + id, nf_serie: '1', nf_chave: '3526082754845600014755001' + String(id).padStart(9, '0') + '1158076413', buyer_nome: 'Cliente De Teste', shipment_id: 'BR' + id, problema_fotos: [] }, extra);
