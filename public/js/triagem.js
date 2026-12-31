@@ -585,15 +585,23 @@ async function prepararDivisao() {
   estado.ativa = true;
   estado.itens = itens.map((x) => ({ sku: x.sku || null, titulo: x.titulo || null, qtd: Number(x.qtd) || 0, valor_unit: x.valor_unit === undefined ? null : x.valor_unit }));
   let h = '<div style="border:1px solid #c5e1a5;background:#f1f8e9;border-radius:8px;padding:6px 8px;">'
-    + '<div style="font-size:12px;font-weight:700;color:#33691e;">✂️ Alguma voltou BOA? A boa vai pro estoque, sem fotos.</div>';
+    // 31/12 (o dono: "Lâmpadas em especial, quando tem devoluções com luminárias, o funcionário tá lançando ela como problema …
+    // perguntar e exigir o funcionário dizer se ela está boa ou não"): o campo vinha com 0 pronto — quem nao respondia mandava a
+    // peca BOA pro deposito de defeito junto com a quebrada. Agora NADA vem respondido: cada produto tem que ser respondido (0 vale,
+    // mas tem que ser dito), e o envio para enquanto faltar um. Os dois botoes sao o atalho do celular.
+    + '<div style="font-size:12px;font-weight:700;color:#33691e;">✂️ Responda de <u>cada produto</u>: quantas voltaram BOAS? A boa vai pro estoque, sem fotos.</div>';
   estado.itens.forEach((it, i) => {
     h += '<div style="border-top:1px solid #dcedc8;margin-top:4px;padding-top:4px;font-size:12px;">'
       + '<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>' + escapeHtml(it.sku || '(sem SKU)') + '</b>'
       + (it.titulo ? ' · ' + escapeHtml(it.titulo) : '') + '</div>'
       + '<div style="display:flex;align-items:center;gap:6px;">'
       + '<span style="flex:1;">Das <b>' + it.qtd + '</b> que voltaram, quantas estão <b>BOAS</b>?</span>'
-      + '<input type="number" id="divBoas' + i + '" class="div-boas" value="0" min="0" max="' + it.qtd + '" inputmode="numeric" oninput="atualizarDivisao()"'
-      + ' style="width:56px;box-sizing:border-box;padding:4px 6px;border:1px solid #aed581;border-radius:6px;font-size:16px;text-align:center;">'
+      + '<input type="number" id="divBoas' + i + '" class="div-boas" value="" placeholder="?" min="0" max="' + it.qtd + '" inputmode="numeric" oninput="atualizarDivisao()"'
+      + ' style="width:56px;box-sizing:border-box;padding:4px 6px;border:2px solid #e65100;border-radius:6px;font-size:16px;text-align:center;">'
+      + '</div>'
+      + '<div style="display:flex;gap:6px;margin-top:3px;">'
+      + '<button type="button" class="div-atalho" data-i="' + i + '" data-todas="0" onclick="responderDivisao(this)" style="flex:1;padding:5px 4px;border:1px solid #ef9a9a;background:#ffebee;color:#b71c1c;border-radius:6px;font-size:12px;font-weight:700;">⚠️ ' + (it.qtd === 1 ? 'Com defeito' : 'Nenhuma boa') + '</button>'
+      + '<button type="button" class="div-atalho" data-i="' + i + '" data-todas="1" onclick="responderDivisao(this)" style="flex:1;padding:5px 4px;border:1px solid #a5d6a7;background:#e8f5e9;color:#1b5e20;border-radius:6px;font-size:12px;font-weight:700;">✅ ' + (it.qtd === 1 ? 'Está boa' : 'Todas boas') + '</button>'
       + '</div></div>';
   });
   h += '<div id="divResumo" style="font-size:12px;color:#33691e;margin-top:4px;"></div></div>';
@@ -612,8 +620,10 @@ function divisaoEscolhida() {
   for (let i = 0; i < est.itens.length; i++) {
     const it = est.itens[i];
     const el = document.getElementById('divBoas' + i);
-    const txt = el ? String(el.value).trim() : '0';
-    const b = txt === '' ? 0 : Number(txt);
+    const txt = el ? String(el.value).trim() : '';
+    // 31/12: sem resposta NAO e zero — o envio para e diz de qual produto falta dizer
+    if (txt === '') return { falta: true, erro: 'Falta responder: ' + (it.sku || 'item ' + (i + 1)) + ' — quantas voltaram BOAS? (0 se nenhuma)' };
+    const b = Number(txt);
     if (!Number.isInteger(b) || b < 0 || b > it.qtd) return { erro: (it.sku || 'item ' + (i + 1)) + ': as boas tem que ser de 0 a ' + it.qtd };
     itens.push(Object.assign({}, it, { boas: b }));
     boas += b; defeito += it.qtd - b;
@@ -621,11 +631,30 @@ function divisaoEscolhida() {
   if (defeito === 0) return { erro: 'Se todas estão boas, não é problema: use ✅ INCLUIR ESTOQUE' };
   return { boas, defeito, itens };
 }
+// 31/12: os botoes de atalho de cada produto (nenhuma boa / todas boas) — escrevem a resposta no campo dele
+// (o botao so diz QUAL produto e se sao todas ou nenhuma: a quantidade vem do estado, nunca de texto dentro do onclick)
+function responderDivisao(botao) {
+  const i = Number(botao && botao.dataset ? botao.dataset.i : NaN);
+  const est = window._divisao, it = est && est.itens ? est.itens[i] : null;
+  const el = document.getElementById('divBoas' + i);
+  if (!it || !el) return;
+  const n = botao.dataset.todas === '1' ? it.qtd : 0;
+  el.value = String(n);
+  atualizarDivisao();
+}
 function atualizarDivisao() {
   const esc = divisaoEscolhida();
   const resumo = document.getElementById('divResumo');
   const qtd = document.getElementById('problemaQtd');
   if (!esc) return;
+  // 31/12: o campo respondido perde a borda de "falta". Sem todas as respostas, o "Qtd c/ defeito" fica no total que voltou
+  // (como era com o 0 pronto): o "Consegui consertar" nao passa pela divisao e le esse numero
+  const est = window._divisao;
+  ((est && est.itens) || []).forEach((it, i) => {
+    const el = document.getElementById('divBoas' + i);
+    if (el) el.style.border = String(el.value).trim() === '' ? '2px solid #e65100' : '1px solid #aed581';
+  });
+  if (esc.falta && qtd) qtd.value = String(((est && est.itens) || []).reduce((t, it) => t + (Number(it.qtd) || 0), 0));
   if (esc.erro) { if (resumo) { resumo.style.color = '#c62828'; resumo.textContent = '⚠️ ' + esc.erro; } return; }
   if (qtd) qtd.value = String(esc.defeito);
   if (resumo) {
