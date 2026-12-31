@@ -54,6 +54,7 @@ const renovarTokenBling = blingClient.renovarTokenBling;
 const buscarPedidoBlingPorNumeroLoja = blingClient.buscarPedidoBlingPorNumeroLoja;
 const buscarPedidoBlingPorId = blingClient.buscarPedidoBlingPorId;
 const buscarNFePorId = blingClient.buscarNFePorId;
+const { vendaPelaNota } = require('./lib/venda-pela-nota');
 const buscarNFnoBlingPorNumero = blingClient.buscarNFnoBlingPorNumero;
 // b221.1 (Codex): QUARTA funcao fantasma deste repo. A GOOD reexporta uma a
 // uma, e eu chamei `buscarNFPelaChave` sem esta linha — ReferenceError
@@ -2349,6 +2350,20 @@ app.get('/api/devolucao/identificar/:codigo', requerLogin, async (req, res) => {
     }
   }
 
+  // 30/12/2026 - o envio veio e a nota veio, mas o pedido nao (o dono: "pq acha a nota fiscal do ref id, e ja nao pesquisa
+  // automaticamente e mostra ja a venda?"): segue pela CHAVE da nota, como quem bipa a DANFE (lib/venda-pela-nota.js).
+  if (!order && nfData && nfData.chaveAcesso) {
+    const pelaNota = await vendaPelaNota(nfData, { resolverIdNFPorChave, buscarNFePorId });
+    resultado.tentativas.push({ tipo: 'venda_pela_nota', codigo: String(nfData.numero || ''), ok: !!(pelaNota && pelaNota.order), status: pelaNota ? 200 : 404 });
+    if (pelaNota) {
+      nfData = Object.assign({}, nfData, pelaNota.nf);
+      if (pelaNota.order) {
+        order = pelaNota.order;
+        resultado.avisos.push({ tipo: 'nf_via_envio', mensagem: `Venda localizada pela NF ${pelaNota.nf.numero} (serie ${pelaNota.nf.serie}) deste envio` });
+      }
+    }
+  }
+
   if (!order) {
     resultado.avisos.push({
       tipo: 'sem_order',
@@ -2363,7 +2378,9 @@ app.get('/api/devolucao/identificar/:codigo', requerLogin, async (req, res) => {
   resultado.order = order;
   // v4.13 - POR QUE voltou + o resumo do caso (o ML explica em portugues)
   try {
-    const mot = classificarMotivoDevolucao(order, shipment);
+    // (Codex #753) pedido montado so pela nota nao tem os campos de reclamacao do marketplace: sem classificar (nao sei != nao houve)
+    let mot = null;
+    if (!(order && order.so_da_nota)) mot = classificarMotivoDevolucao(order, shipment);
     if (mot) {
       if (mot.reclamacao_id) {
         const ctx = await contextoDaReclamacao(mot.reclamacao_id);
