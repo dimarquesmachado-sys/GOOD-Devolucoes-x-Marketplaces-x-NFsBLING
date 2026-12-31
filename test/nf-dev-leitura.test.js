@@ -192,6 +192,56 @@ async function montar(peca) { const L = await peca.listar(); let lidas = 0, falh
     const d4 = arm4.disco['nf-dev-detalhes'].notas;
     ok(d4['1000'] && d4['1000'].d.numeroPedidoLoja === 'PED-1000' && d4['7777'] && d4['7777'].d.numeroPedidoLoja === 'SO-NO-ARQUIVO', '⚠️ guardado lido depois da montagem: a nota lida agora vale (nao volta a velha) e a que so estava no arquivo nao se perde');
 
+    // (Codex #758) a nota que entra ENQUANTO um arquivo esta subindo nao pode ser dada por guardada. O caso: a 1a gravacao
+    // falha, a regravacao agendada sobe a foto com 1 nota, e a montagem le a 2a nota com esse arquivo ainda no ar.
+    {
+      const disco = {}; let falhar = true; const noAr = [];
+      const armLento = { carregarComEstado: async () => ({ ok: true, obj: null }),
+        salvar: (nome, obj) => { if (falhar) return Promise.resolve({ ok: false, erro: 'fora do ar' });
+          const foto = JSON.parse(JSON.stringify(obj)); return new Promise((r) => { noAr.push(() => { disco[nome] = foto; r({ ok: true }); }); }); } };
+      const rel = relogio(); const m = mundo(NOTAS.slice(0, 2));
+      const p = novaPeca(m, armLento, { salvarACada: 99, agendar: rel.agendar });
+      const L = await p.listar();
+      await p.detalhe(L.ids[0]);                              // le a 1a nota; a gravacao falha e a regravacao fica agendada
+      falhar = false;
+      const regravando = rel.rodar();                         // a regravacao comeca: a foto (1 nota) fica subindo
+      for (let i = 0; i < 50 && !noAr.length; i++) await new Promise((r) => setImmediate(r));
+      const fotoNoAr = noAr.length === 1;
+      await p.detalhe(L.ids[1]);                              // a 2a nota entra na memoria com o arquivo ainda no ar
+      noAr.shift()(); await regravando;                       // o arquivo termina de subir: tem so a 1a
+      const soUma = Object.keys(disco['nf-dev-detalhes'].notas).length === 1;
+      const f = p.fechar(false);
+      for (let i = 0; i < 50 && !noAr.length; i++) await new Promise((r) => setImmediate(r));
+      const gravouDeNovo = noAr.length === 1; if (gravouDeNovo) noAr.shift()();
+      const rf = await f;
+      ok(fotoNoAr && soUma && gravouDeNovo && rf.ok === true && !rf.sem_mudanca && Object.keys(disco['nf-dev-detalhes'].notas).length === 2,
+        '⚠️ nota que entrou com um arquivo SUBINDO: o fechamento grava de novo (nao responde "sem mudanca") e as 2 ficam no armazem');
+      // uma gravacao pedida com outra ainda no ar: espera a vez (nunca duas subindo juntas), e vale o ultimo estado
+      const g1 = p.fechar(true);
+      for (let i = 0; i < 50 && !noAr.length; i++) await new Promise((r) => setImmediate(r));
+      const g2 = p.fechar(false);
+      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+      const soUmaNoAr = noAr.length === 1;
+      noAr.shift()(); await g1;
+      for (let i = 0; i < 50 && !noAr.length; i++) await new Promise((r) => setImmediate(r));
+      const veioASegunda = noAr.length === 1; if (veioASegunda) noAr.shift()();
+      await g2;
+      ok(soUmaNoAr && veioASegunda && disco['nf-dev-detalhes'].completo === false, '  gravacao pedida com outra no ar: espera a vez (nunca duas subindo juntas) e vale o ultimo estado');
+    }
+    // (Codex #758) montagem que nao conseguiu ler NENHUM detalhe ficou pela metade do mesmo jeito: o boot retoma
+    {
+      const arm = armazemDeMentira(); const m = mundo(NOTAS.slice(0, 4));
+      for (const n of NOTAS.slice(0, 4)) m.falharDetalhe.add(String(n.id));
+      const p = novaPeca(m, arm); await montar(p); await p.fechar(false);
+      ok(arm.disco['nf-dev-detalhes'] && arm.disco['nf-dev-detalhes'].completo === false && Object.keys(arm.disco['nf-dev-detalhes'].notas).length === 0, '  o Bling recusou todos os detalhes: fica guardado "montagem pela metade", sem nota nenhuma');
+      const rel = relogio(); let retomou = 0;
+      const p2 = novaPeca(mundo(NOTAS.slice(0, 4)), arm, { agendar: rel.agendar }); p2.ligar(async () => { retomou++; });
+      const r = await p2.noBoot(); await rel.rodar();
+      ok(r === true && retomou === 1, '⚠️ no boot, essa montagem (sem nenhuma nota guardada) TAMBEM e retomada');
+      const p3 = novaPeca(mundo(NOTAS), armazemDeMentira(), { agendar: rel.agendar }); p3.ligar(async () => { retomou++; });
+      ok((await p3.noBoot()) === false && rel.fila.length === 0, '  empresa que nunca montou (sem arquivo): o boot nao dispara nada');
+    }
+
     // o relogio de verdade e o da DRENAGEM: quem esta saindo num deploy nao comeca montagem
     const fonte = fs.readFileSync(path.join(__dirname, '..', 'lib', 'nf-dev-leitura.js'), 'utf8');
     ok(/agendar = drenagem\.daquiA/.test(fonte) && !/setTimeout\(\s*(async\s*)?\(\)\s*=>\s*\{\s*(regravarAgendado|montagemAgendada)/.test(fonte), '⚠️ o relogio padrao e o da drenagem (drenagem.daquiA): para no SIGTERM do deploy');
