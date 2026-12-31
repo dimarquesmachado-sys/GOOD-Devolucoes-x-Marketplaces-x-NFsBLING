@@ -32,8 +32,12 @@ const FICHAS = 50, POR_FICHA = 6;
       await page.route((u) => !u.href.startsWith(base), (r) => r.abort());
       await page.route(/\/api\/admin\/foto\//, (r) => { pedidas.add(new URL(r.request().url()).pathname); return r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }); });
       for (const rota of ['/api/auth/login', '/api/admin/auth/login']) await page.request.post(base + e.rota + rota, { data: { usuario: 'dono', senha: 's2' } });
+      // 31/12/2026 - o painel pede o indice de NF de devolucao ao abrir e REDESENHA a fila quando ele chega: o teste espera
+      // essa resposta antes de mexer na tela (senao a foto que ele ia rolar e trocada por outra no meio do caminho)
+      const indice = page.waitForResponse((r) => /\/api\/admin\/indice-nf-devolucao/.test(r.url()), { timeout: 12000 }).catch(() => null);
       await page.goto(base + e.rota + e.painel, { waitUntil: 'load' });
       await page.waitForFunction((n) => document.querySelectorAll('.fotos-mini img').length >= n, FICHAS * POR_FICHA, { timeout: 15000 });
+      await indice;
       await page.waitForTimeout(1500);
       const abriu = pedidas.size, total = await page.evaluate(() => document.querySelectorAll('.fotos-mini img').length);
       ok(total >= FICHAS * POR_FICHA && abriu < total / 3, '⚠️ ' + e.nome + ': abrir o painel baixa so as fotos perto da tela (' + abriu + ' de ' + total + ')');

@@ -7,6 +7,7 @@
 // dias, como o de verdade) e um armazem de mentira que guarda o que foi salvo — e "reinicia" o servidor no meio.
 // No fim, a ligacao nas duas rotas (server.js da GOOD e a fabrica da AMB/Girassol).
 // Roda com: node test/nf-dev-leitura.test.js
+require('./_fonte-fabrica');   // docs/MODULARIZACAO.md: le a fabrica (app-AMB.js) com os blocos de lib-AMB de volta no lugar
 const fs = require('fs');
 const path = require('path');
 let falhas = 0;

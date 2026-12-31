@@ -5979,7 +5979,7 @@ const leituraNfDevGood = require('./lib/nf-dev-leitura').criar({
   armazem: require('./lib/armazem-indices').criarArmazem({ obterSupabase: () => supabase, chave: 'good' }),
   chamar: (caminho, opcoes) => chamarBling('https://api.bling.com.br/Api/v3' + caminho, opcoes),
   tipo: () => String(FICHA_GOOD.fiscal.nfEntradaTipo() || '0'),
-  dias: () => Number(process.env.GOOD_NF_DEV_INDICE_DIAS || 180),
+  dias: () => 180,
   rotulo: 'GOOD/NF-DEV',
 });
 let NF_DEV_RETOMADA = null, NF_DEV_RETOMADAS_SEGUIDAS = 0;

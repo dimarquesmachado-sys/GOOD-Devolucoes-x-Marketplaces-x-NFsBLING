@@ -2243,7 +2243,7 @@ const leituraNfDev = require('../lib/nf-dev-leitura').criar({
   armazem: CFG_EMPRESA.armazemNfNomes,
   chamar: (caminho, opcoes) => bling.chamarBling(caminho, opcoes),
   tipo: () => String(FICHA_AMB.fiscal.nfEntradaTipo() || '0'),
-  dias: () => Number(envAmb('NF_DEV_INDICE_DIAS') || 180),
+  dias: () => 180,
   rotulo: `${CHAVE_DADOS}/NF-DEV`,
 });
 let retomadaNfDev = null, retomadasSeguidasNfDev = 0;
