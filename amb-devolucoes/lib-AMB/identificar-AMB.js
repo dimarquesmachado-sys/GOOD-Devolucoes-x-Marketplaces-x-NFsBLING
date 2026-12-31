@@ -13,6 +13,7 @@
 // ════════════════════════════════════════════════════════════════════════
 'use strict';
 const { SEM_EMPRESA } = require('../../lib/empresas');   // b661 - nunca cair na AMB
+const { vendaPelaNota } = require('../../lib/venda-pela-nota');
 
 // 30/10 - ⚠️ NF GUARDADA SO VIRA TOQUE SE O INDICE CONFIRMAR QUE E DAQUELE PEDIDO.
 // De 04/10 (b518) ate o #507 (29/10), a espreita desta fabrica gravava na captura o PALPITE da NF pelo nome do
@@ -1598,6 +1599,20 @@ app.get('/api/devolucao/identificar/:codigo', requerLogin, async (req, res) => {
         tipo: 'sem_nf_ml',
         mensagem: 'NF-e nao localizada via ML. Use o botao "Buscar links Bling" pra tentar via Bling.',
       });
+    }
+  }
+
+  // 30/12/2026 - o envio veio e a nota veio, mas o pedido nao (o dono: "pq acha a nota fiscal do ref id, e ja nao pesquisa
+  // automaticamente e mostra ja a venda?"): segue pela CHAVE da nota, como quem bipa a DANFE (lib/venda-pela-nota.js).
+  if (!order && nfData && nfData.chaveAcesso) {
+    const pelaNota = await vendaPelaNota(nfData, { resolverIdNFPorChave, buscarNFePorId });
+    resultado.tentativas.push({ tipo: 'venda_pela_nota', codigo: String(nfData.numero || ''), ok: !!(pelaNota && pelaNota.order), status: pelaNota ? 200 : 404 });
+    if (pelaNota) {
+      nfData = Object.assign({}, nfData, pelaNota.nf);
+      if (pelaNota.order) {
+        order = pelaNota.order;
+        resultado.avisos.push({ tipo: 'nf_via_envio', mensagem: `Venda localizada pela NF ${pelaNota.nf.numero} (serie ${pelaNota.nf.serie}) deste envio` });
+      }
     }
   }
 

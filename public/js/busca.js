@@ -490,6 +490,10 @@ function renderizar(data, ok) {
     if (itensRender.length > 1) {
       html += `<div class="multi-aviso">⚠️ Devolucao com ${itensRender.length} produtos diferentes - confira cada um abaixo</div>`;
     }
+  }
+  // 30/12/2026 - o estilo abaixo tambem desenha o cartao da NOTA FISCAL e a TRIAGEM. Ele so saia quando havia produto
+  // pra mostrar: sem produto, a nota vinha com tudo colado numa linha so e passando da tela (o dono: "olha o escrito
+  // tudo colado e passando da tela"). Agora sai sempre.
   html += `<style>
     .dvi{display:grid;grid-template-columns:150px minmax(0,1fr);grid-template-areas:"f q" "f t" "f c";gap:7px 16px;align-items:center;}
     .dvi-f{grid-area:f;width:150px;height:150px;border-radius:10px;object-fit:contain;background:#fff;border:1px solid #e4dcf1;display:flex;align-items:center;justify-content:center;font-size:34px;}
@@ -541,6 +545,7 @@ function renderizar(data, ok) {
       .nfc-v{flex:1 1 100%;white-space:normal;word-break:break-all;font-size:12px;line-height:1.45;border:none;background:none;padding:0;overflow:visible;}
     }
   </style>`;
+  if (itensRender.length > 0) {
     html += '<div class="itens-lista">';
     // b78 - FOTO DO PRODUTO no card do item. Fica a ESQUERDA, do lado do
     // 2x/titulo/SKU/EAN, pra o estoquista bater o olho e conferir com a
