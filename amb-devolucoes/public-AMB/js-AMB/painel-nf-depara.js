@@ -25,6 +25,15 @@
         var r = await fetch((window.APP_BASE || '') + '/api/admin/indice-nf-devolucao?paginas=6');   // b328 - rota DA AMB (antes chamava a da GOOD)
         var d = await r.json();
         if (!d.ok) { msg.innerHTML = '<span style="color:#c62828;">' + escapeHtml(d.erro || 'erro') + '</span>'; return; }
+        // 31/12/2026 - a 1a leitura dos 180 dias demora: o servidor responde em ate 25 s dizendo que ainda esta lendo.
+        // Sem indice pronto, dizer isso (e nao "0 pedidos com NF").
+        if (d.montando && d.cache_ok !== true) {
+          var le = d.leitura || {};
+          var lidas = (Number(le.lidas_do_bling_agora) || 0) + (Number(le.vindas_do_guardado) || 0);
+          msg.innerHTML = '⏳ Ainda lendo as notas de devolução no Bling: <b>' + lidas + '</b> de <b>' + (Number(le.total_na_lista) || 0) + '</b> notas dos últimos 180 dias. '
+            + 'A leitura continua sozinha, mesmo se o sistema reiniciar, e o que já foi lido fica guardado. Toque de novo neste botão daqui a 1 minuto.';
+          return;
+        }
         window._indiceNFDev = d.pedidos || {};
         window._indiceNFDevSemPedido = d.sem_pedido || [];   // b335 - notas do Full (sem pedido)
         // b335 r4 (Codex #78): so vale como retrato se o servidor confirmar

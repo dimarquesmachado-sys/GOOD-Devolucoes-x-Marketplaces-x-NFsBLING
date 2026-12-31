@@ -5973,6 +5973,20 @@ let NF_DEV_CACHE_OK = false;     // o build terminou (vazio de verdade tambem va
  *  `naturezas_ignoradas`, que a rota expoe — e por ali que se descobre uma
  *  natureza legitima faltando na env.
  */
+// 31/12/2026 - A LEITURA GUARDADA das notas de devolucao (lista por fatias de data + detalhe que nao e relido) e a
+// RETOMADA: montagem que ficou parcial (Bling fora, deploy, queda) e refeita sozinha, de 2 em 2 minutos, ate fechar.
+const leituraNfDevGood = require('./lib/nf-dev-leitura').criar({
+  armazem: require('./lib/armazem-indices').criarArmazem({ obterSupabase: () => supabase, chave: 'good' }),
+  chamar: (caminho, opcoes) => chamarBling('https://api.bling.com.br/Api/v3' + caminho, opcoes),
+  tipo: () => String(FICHA_GOOD.fiscal.nfEntradaTipo() || '0'),
+  dias: () => 180,
+  rotulo: 'GOOD/NF-DEV',
+});
+// (Codex #758) os relogios sao da peca (um so pras tres empresas): param na drenagem do deploy, tem limite de tentativas
+// (15 seguidas, ~30 min; depois espera o painel pedir), tentam de novo o armazem que estava fora e regravam sozinhos.
+leituraNfDevGood.ligar(() => montarIndiceNFDevolucao());
+function retomarIndiceNFDevolucao(emMs) { leituraNfDevGood.retomar(emMs); }
+
 async function montarIndiceNFDevolucao(maxPaginas) {
   // b339 - o guard usava NF_DEV_INDICE.size: se as notas recentes fossem todas
   // sem pedido, o mapa ficava vazio e CADA request remontava tudo, ignorando o
@@ -5997,36 +6011,28 @@ async function montarIndiceNFDevolucao(maxPaginas) {
       let falhaLista = false, falhasDetalhe = 0;
 
       // 1) lista as notas de entrada (so id + numero, rapido)
-      const ids = [];
-      for (let p = 1; p <= paginas; p++) {
-        const r = await chamarBling(`https://api.bling.com.br/Api/v3/nfe?tipo=${tipoEntrada}&pagina=${p}&limite=100`);
-        // chamarBling devolve {ok:false} em vez de lancar: sem esta checagem uma
-        // queda do Bling virava "lista vazia" e o build seguia como se tivesse
-        // dado certo, apagando o indice bom por 15 minutos.
-        if (!r.ok) { falhaLista = true; break; }
-        const lista = r.data?.data || [];
-        if (!lista.length) break;
-        for (const n of lista) {
-          if (DESCARTAVEL.has(Number(n.situacao))) continue;
-          ids.push({ id: n.id, numero: n.numero, serie: n.serie != null ? n.serie : null,
-            dataEmissao: n.dataEmissao, contato: n.contato?.nome || null,
-            situacao: n.situacao, natureza: n.naturezaOperacao || null });
-        }
-        if (lista.length < 100) break;
-      }
+      // 31/12/2026 - a lista SEM data so trazia o ultimo mes. Agora vem por fatias de data ate 180 dias, e o detalhe de
+      // cada nota fica GUARDADO (lib/nf-dev-leitura.js): nota ja lida nao e lida de novo, e o que foi lido sobrevive a
+      // deploy e queda (o dono: "se entrar deploy cair etc, refaz ... pra refazer ate acabar"). `paginas` segue aceito
+      // na rota, mas quem limita agora e a janela de dias.
+      void paginas; void tipoEntrada;
+      const L = await leituraNfDevGood.listar();
+      // queda do Bling na lista (ou lista cortada no teto) nao vira "lista vazia": a montagem fica PARCIAL e e refeita
+      if (L.falhou || L.truncada) falhaLista = true;
+      const ids = L.ids.filter((n) => !DESCARTAVEL.has(Number(n.situacao)));
       // queda logo na listagem: mantem o indice anterior e nao marca cache bom,
       // pra proxima chamada tentar de novo em vez de servir vazio por 15 min.
-      if (falhaLista && !ids.length) return;
+      // (Codex #758) e TAMBEM agenda a nova tentativa: quem chamou pode ter sido a retomada automatica, e sem isto uma
+      // unica falha passageira da lista parava a recuperacao ate alguem abrir o painel
+      if (falhaLista && !ids.length) { retomarIndiceNFDevolucao(); return; }
 
       // 2) detalha cada nota pra pegar o numeroPedidoLoja (em lotes, com pausa)
       for (const it of ids) {
         try {
-          const rD = await chamarBling(`https://api.bling.com.br/Api/v3/nfe/${it.id}`);
-          if (!rD.ok) { falhasDetalhe++; await new Promise(r => setTimeout(r, 120)); continue; }
+          const rD = await leituraNfDevGood.detalhe(it);   // do guardado, ou do Bling (a pausa entre chamadas e da peca)
+          if (!rD.ok) { falhasDetalhe++; continue; }
           const d = rD.data?.data || {};
-          if (DESCARTAVEL.has(Number(d.situacao != null ? d.situacao : it.situacao))) {
-            await new Promise(r => setTimeout(r, 120)); continue;
-          }
+          if (DESCARTAVEL.has(Number(d.situacao != null ? d.situacao : it.situacao))) continue;
           // b339 r2 (Codex #82): o Bling as vezes manda naturezaOperacao como
           // TEXTO em vez de objeto — a rota /api/admin/nfs-devolucao logo abaixo
           // ja trata esse formato. Sem normalizar, id e descricao vinham
@@ -6057,7 +6063,6 @@ async function montarIndiceNFDevolucao(maxPaginas) {
             else semPedido.push(base);   // fica pronto pro casamento da fatia 2b
           }
         } catch (e) { falhasDetalhe++; }
-        await new Promise(r => setTimeout(r, 120));
       }
       NF_DEV_INDICE.clear();
       for (const [k, v] of novo) NF_DEV_INDICE.set(k, v);
@@ -6068,7 +6073,10 @@ async function montarIndiceNFDevolucao(maxPaginas) {
       // furado por 15 min, nem remonta centenas de notas a cada request.
       const parcial = falhaLista || falhasDetalhe > 0;
       NF_DEV_INDICE_TS = parcial ? (Date.now() - NF_DEV_TTL + 2 * 60 * 1000) : Date.now();
-    } catch (e) { /* mantem o indice anterior */ }
+      // 31/12/2026 - guarda o que foi lido e, se ficou parcial, REFAZ SOZINHO ate acabar (so le o que faltou)
+      await leituraNfDevGood.fechar(!parcial);
+      if (parcial) retomarIndiceNFDevolucao(); else leituraNfDevGood.zerarTentativas();
+    } catch (e) { retomarIndiceNFDevolucao(); /* mantem o indice anterior, e tenta de novo (com o limite de tentativas) */ }
     finally { NF_DEV_CARREGANDO = null; }
   })();
   return NF_DEV_CARREGANDO;
@@ -6147,10 +6155,14 @@ app.get('/api/admin/migrar-envs', requerAdmin, async (req, res) => {
 
 app.get('/api/admin/indice-nf-devolucao', requerAdmin, async (req, res) => {
   try {
-    await montarIndiceNFDevolucao(Number(req.query.paginas || 5));
+    // 31/12/2026 - a 1a montagem dos 180 dias le centenas de notas e passa de um minuto: a rota espera ate 25 s e
+    // responde com o que ha, dizendo que ainda esta montando (a montagem segue sozinha por tras)
+    leituraNfDevGood.zerarTentativas();   // o admin pediu: as tentativas automaticas voltam a valer
+    await Promise.race([montarIndiceNFDevolucao(Number(req.query.paginas || 5)), new Promise((r) => setTimeout(r, 25000))]);
     const mapa = {};
     for (const [ped, info] of NF_DEV_INDICE) mapa[ped] = info;
     return res.json({ ok: true, total: NF_DEV_INDICE.size, atualizado_em: NF_DEV_INDICE_TS,
+      montando: !!NF_DEV_CARREGANDO, leitura: leituraNfDevGood.estado(),
       tipo_usado: String(FICHA_GOOD.fiscal.nfEntradaTipo() || '0'),   // b339
       pedidos: mapa,
       sem_pedido: NF_DEV_SEM_PEDIDO,                 // b339 - o painel usa na fatia 2b
@@ -9265,6 +9277,7 @@ const ESPACO = Number(process.env.BOOT_ESPACO_MS || 120000);   // 2 min
 // servico (o teste freio-da-hospedeira acusa qualquer kick fora disto).
 const agendaGood = GOOD_DESLIGADA ? { daquiA() {}, intervalo() {} } : drenagem;
 agendaGood.daquiA(() => magalu.preAquecer(), 20 * 1000);
+agendaGood.daquiA(() => { leituraNfDevGood.noBoot(); }, 90 * 1000);   // 31/12/2026 - montagem do indice de NF de devolucao que ficou pela metade
 // ⚠️ RESOLUCAO DO CONFLITO (b273) — os dois lados estavam certos sobre
 // coisas DIFERENTES, entao junto em vez de escolher:
 //
