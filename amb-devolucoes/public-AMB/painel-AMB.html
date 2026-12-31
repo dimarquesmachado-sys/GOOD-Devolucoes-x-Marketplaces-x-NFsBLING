@@ -1061,7 +1061,7 @@
               ${fullComNfDoMarketplace(d) && !d.nf_devolucao_id_bling
                 ? `${linkEmissorFull(d)}<button class="btn" style="background:#00838f;" onclick="fullVincular('${d.id}', this)" title="${tituloAcharFull(d)}">🔗 Achar devolu\u00e7\u00e3o no Bling</button>`
                 : !d.nf_devolucao_id_bling && (d.nf_id_bling || d.nf_numero)
-                ? `<button class="btn" style="background:#1565c0;" onclick="abrirModalGerarDevolucao('${d.id}', '${jsArg(d.nf_id_bling || '')}', '${jsArg(d.nf_numero || '')}', '${jsArg(d.produto_titulo || '')}', '${String(d.nf_chave || '').replace(/[^0-9]/g, '')}', '${jsArg(d.buyer_nome || d.cliente || d.cliente_ml || '')}', '${jsArg(d.produto_sku || '')}', '${jsArg(String(d.data_origem || d.nf_data || d.criado_em || '').slice(0,10))}', '${jsArg((d.dep_sugerido || d.status || d.tipo) || '')}', '${jsArg(serieDoRegistro(d))}', ${!!d.so_rascunho})" title="Abre as op\u00e7\u00f5es: criar RASCUNHO (salvar sem emitir, pra editar no Bling) ou gerar + emitir direto">🧾 Gerar NF (rascunho ou emitir)</button>`
+                ? `<button class="btn" style="background:#1565c0;" onclick="abrirModalGerarDevolucao('${d.id}', '${jsArg(d.nf_id_bling || '')}', '${jsArg(d.nf_numero || '')}', '${jsArg(d.produto_titulo || '')}', '${String(d.nf_chave || '').replace(/[^0-9]/g, '')}', '${jsArg(d.buyer_nome || d.cliente || d.cliente_ml || '')}', '${jsArg(d.produto_sku || '')}', '${jsArg(String(d.data_origem || d.nf_data_emissao || '').slice(0,10))}', '${jsArg((d.dep_sugerido || d.status || d.tipo) || '')}', '${jsArg(serieDoRegistro(d))}', ${!!d.so_rascunho})" title="Abre as op\u00e7\u00f5es: criar RASCUNHO (salvar sem emitir, pra editar no Bling) ou gerar + emitir direto">🧾 Gerar NF (rascunho ou emitir)</button>`
                 : d.nf_devolucao_id_bling
                   ? `<a class="btn btn-verde" href="https://www.bling.com.br/notas.entrada.php#edit/${encodeURIComponent(d.nf_devolucao_id_bling)}" target="_blank" title="NF de devolu\u00e7\u00e3o j\u00e1 gerada">📝 Devolu\u00e7\u00e3o: ${escapeHtml(d.nf_devolucao_numero || 'ver')}</a>${fullComNfDoMarketplace(d) ? botaoFullEstoque(d, false) : ''}`
                   : ''
@@ -1114,7 +1114,7 @@
               ${fullComNfDoMarketplace(d) && !d.nf_devolucao_id_bling
                 ? `${linkEmissorFull(d)}<button class="btn" style="background:#00838f;" onclick="fullVincular('${d.id}', this)" title="${tituloAcharFull(d)}">🔗 Achar devolu\u00e7\u00e3o no Bling</button>`
                 : !d.nf_devolucao_id_bling && (d.nf_id_bling || d.nf_numero)
-                ? `<button class="btn" style="background:#1565c0;" onclick="abrirModalGerarDevolucao('${d.id}', '${jsArg(d.nf_id_bling || '')}', '${jsArg(d.nf_numero || '')}', '${jsArg(d.produto_titulo || '')}', '${String(d.nf_chave || '').replace(/[^0-9]/g, '')}', '${jsArg(d.buyer_nome || d.cliente || d.cliente_ml || '')}', '${jsArg(d.produto_sku || '')}', '${jsArg(String(d.data_origem || d.nf_data || d.criado_em || '').slice(0,10))}', 'problema', '${jsArg(serieDoRegistro(d))}', ${!!d.so_rascunho})" title="Abre as op\u00e7\u00f5es: criar RASCUNHO (salvar sem emitir, pra editar no Bling) ou gerar + emitir direto">🧾 Gerar NF (rascunho ou emitir)</button>`
+                ? `<button class="btn" style="background:#1565c0;" onclick="abrirModalGerarDevolucao('${d.id}', '${jsArg(d.nf_id_bling || '')}', '${jsArg(d.nf_numero || '')}', '${jsArg(d.produto_titulo || '')}', '${String(d.nf_chave || '').replace(/[^0-9]/g, '')}', '${jsArg(d.buyer_nome || d.cliente || d.cliente_ml || '')}', '${jsArg(d.produto_sku || '')}', '${jsArg(String(d.data_origem || d.nf_data_emissao || '').slice(0,10))}', 'problema', '${jsArg(serieDoRegistro(d))}', ${!!d.so_rascunho})" title="Abre as op\u00e7\u00f5es: criar RASCUNHO (salvar sem emitir, pra editar no Bling) ou gerar + emitir direto">🧾 Gerar NF (rascunho ou emitir)</button>`
                 : d.nf_devolucao_id_bling
                   ? `<a class="btn btn-verde" href="https://www.bling.com.br/notas.entrada.php#edit/${encodeURIComponent(d.nf_devolucao_id_bling)}" target="_blank" title="NF de devolu\u00e7\u00e3o j\u00e1 gerada. Produto com problema: a do FULL (emitida pelo marketplace) n\u00e3o lan\u00e7a estoque sozinha \u2014 use o bot\u00e3o 📦 (abre no DEFEITOS); NF emitida aqui j\u00e1 lan\u00e7ou estoque.">📝 Devolu\u00e7\u00e3o: ${escapeHtml(d.nf_devolucao_numero || 'ver')}</a>${fullComNfDoMarketplace(d) ? botaoFullEstoque(d, true) : ''}`
                   : ''
@@ -1457,6 +1457,9 @@
     // se ja existe uma. Vale pros dois casos: a devolucao Full do ML emite a
     // nota sozinha, e outro admin pode ter lancado a entrada. Emitir de novo
     // seria a SEGUNDA nota da mesma volta.
+    // 31/12/2026: na GOOD a data chegava sempre vazia (o botao lia `nf_data` e `criado_em`; a tabela dela tem `nf_data_emissao`),
+    // e todo Gerar NF abria com "Nao consegui confirmar se ja existe NF de entrada — sem data da venda". Na AMB
+    // e na Girassol ia a data da TRIAGEM, que deixa de fora a nota emitida antes dela. Agora vai a da venda; sem ela, diz que nao sabe.
     async function checarNfDevolucaoJaEmitida(cliente, sku, desde, serieNFOriginal) {
       // b304 (regra dele, 19/08) - SERIE 1 NUNCA E FULL: "série 1 é direto
       // faturado da matriz. sempre." A NF de devolucao que o Full do ML gera
