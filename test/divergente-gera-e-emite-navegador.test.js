@@ -14,6 +14,7 @@
 //      a busca de "ja tem nota" vai com o SKU da nota e com a data da venda;
 //   2. voltaram MENOS pecas do que a nota tem: so rascunho, dizendo o que tirar (nota de uma linha; de varias, com a linha que o
 //      estoquista apontou; de varias sem saber qual: manda conferir);
+//      nota com MAIS DE UM produto nunca sai direto, nem com a quantidade batendo: do outro produto o card nao diz nada (Codex #760);
 //   3. sem a lista da nota no card (ou com linha sem quantidade): o emitir espera a confirmacao; o rascunho fica liberado;
 //   4. card marcado "so rascunho" segue so rascunho; problema segue no DEFEITOS; aprovado segue sem o aviso do divergente;
 //   5. no celular o modal cabe na tela.
@@ -52,10 +53,14 @@ const LISTA = {
     card(803, { nf_itens: VARIAS, problema_descricao: texto('lum-a', 'G12-B-G9', 'Globo') }),              // 2 no lugar do LUM-A: falta 1 LUM-A e o cabo
     card(804, { nf_itens: VARIAS, problema_descricao: texto('KIT-LUM', 'G12-B-G9', 'Globo') }),            // nao da pra saber qual linha
     card(805),                                                                                            // sem a lista da nota
-    card(806, { nf_itens: [{ sku: 'LUM-A', quantidade: 1 }, { sku: 'CABO-B' }] }),                         // linha sem quantidade
+    card(806, { nf_itens: [{ sku: 'GLOBO12-BRANCO' }] }),                                                  // linha sem quantidade
+    card(816, { nf_itens: [{ sku: 'LUM-A', quantidade: 1 }, { sku: 'CABO-B' }], produto_qtd: 1, problema_descricao: texto('LUM-A', 'G12-B-G9', 'Globo') }),                         // dois produtos, um sem quantidade
     card(807, { nf_itens: GLOBO(2), so_rascunho: true }),
     card(810, { nf_itens: GLOBO(1), produto_qtd: null }),                                                 // card sem a quantidade: 1 peca
     card(811, { nf_itens: VARIAS, produto_qtd: 3, problema_descricao: texto('CABO-B', 'G12-B-G9', 'Globo') }),   // mais pecas do que a linha apontada: nao da pra dizer quais
+    card(813, { nf_itens: VARIAS, produto_qtd: 4, problema_descricao: texto('CABO-B', 'G12-B-G9', 'Globo') }),   // a quantidade bate com a da nota, mas o LUM-A ninguem contou
+    card(814, { nf_itens: [{ sku: 'GLOBO12-BRANCO', quantidade: 1 }, { sku: 'globo12-branco', quantidade: 1 }] }),   // o mesmo produto em duas linhas
+    card(815, { nf_itens: GLOBO(2), nf_data_emissao: null }),                                            // sem a data da venda
     card(812, { tipo: 'devolucao', status: 'divergente', nf_itens: GLOBO(3) }),                            // o formato da fabrica (a fila mora no status)
   ],
 };
@@ -149,8 +154,10 @@ const LISTA = {
       for (const [id, tirar, qual] of [
         [802, /remova: 1× GLOBO12-BRANCO —/, 'vieram 2 de 3'],
         [803, /remova: 1× LUM-A · 1× CABO-B —/, 'vieram 2 no lugar do LUM-A (de 3), numa nota com o cabo'],
-        [804, /a nota tem 4 peças e voltaram 2/, 'nota de varias linhas, sem saber qual foi trocada'],
-        [811, /a nota tem 4 peças e voltaram 3/, 'vieram mais pecas do que a linha apontada'],
+        [804, /mais de um produto, 4 peças, e o card diz que voltaram 2/, 'nota de varias linhas, sem saber qual foi trocada'],
+        [811, /mais de um produto, 4 peças, e o card diz que voltaram 3/, 'vieram mais pecas do que a linha apontada'],
+        [816, /a nota tem mais de um produto, e o card diz que voltaram 1/, 'nota de dois produtos, um sem a quantidade'],
+        [813, /mais de um produto, 4 peças, e o card diz que voltaram 4/, 'vieram 4 no lugar do cabo e a nota tem 4 (3 sao do LUM-A)'],
         [812, /remova: 1× GLOBO12-BRANCO —/, 'o card no formato da fabrica (a fila no status)']]) {
         const p = await abrir(id);
         ok(p.emitir === false && p.rascunho === true && tirar.test(p.parcial), '⚠️ ' + qual + ': so rascunho, dizendo o que tirar: "' + p.parcial + '"');
@@ -167,6 +174,12 @@ const LISTA = {
         ok((await ler()).emitir === true, '  ' + qual + ': confirmou, libera');
         await fechar();
       }
+      const duas = await abrir(814);
+      ok(duas.emitir === true && !duas.parcial && /Sai na nota: 2× GLOBO12-BRANCO\b/.test(duas.texto), '⚠️ o mesmo produto em duas linhas da nota: vieram as 2, o emitir libera');
+      await fechar();
+      await abrir(815);
+      ok(buscas[buscas.length - 1].get('desde') === null, '⚠️ sem a data da venda, a busca vai sem data (o servidor avisa que nao sabe) — nunca com a data da triagem, que esconderia a nota emitida antes dela');
+      await fechar();
       const semLista = await abrir(805);
       ok(/Sai na nota: GLOBO12-BRANCO-2X/.test(semLista.texto), '  sem a lista, diz o SKU que a triagem anotou');
       await fechar();
