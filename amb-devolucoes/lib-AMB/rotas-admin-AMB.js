@@ -2345,6 +2345,11 @@ app.put('/api/admin/registrar-devolucao-gerada/:id', requerAdmin, async (req, re
     // erro) respondia ok:true: a extensao tirava a pendencia e a NF ficava sem card.
     const r = await registrarNFDevolucao(supabase, TAB, id, { idBling: nf_devolucao_id_bling, numero: nf_devolucao_numero,
       extras: { nf_devolucao_gerada_em: new Date().toISOString() } });
+    // 31/12/2026 - o DEPOSITO em que a nota entrou (lib/nf-devolucao-deposito.js): gravado DEPOIS do registro e a parte —
+    // sem a coluna (o SQL nao rodou) ou com falha aqui, o registro da NF continua valendo e a resposta diz o que houve
+    if (r.status === 200 && r.corpo && r.corpo.ok === true && (req.body || {}).deposito_nome != null) {
+      r.corpo = Object.assign({}, r.corpo, { deposito: await require('../../lib/nf-devolucao-deposito').gravar(supabase, TAB, id, nf_devolucao_id_bling, req.body.deposito_nome) });
+    }
     return res.status(r.status).json(r.corpo);
   } catch (e) {
     return res.status(500).json({ ok: false, erro: e.message });

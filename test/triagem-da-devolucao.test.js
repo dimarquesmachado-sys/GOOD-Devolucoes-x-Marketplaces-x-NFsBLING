@@ -129,7 +129,7 @@ const item = (sku, boas, defeito, indefinido, sem) => ({ sku, boas: boas || 0, d
     ok(!/Fulana|2000012345678901|99\b|buyer|order_id|valor/.test(cru), '⚠️ a resposta so tem produto e quantidade — nada de cliente, pedido ou valor');
     ok(!/DIVERGENTE por|NF tinha SKU/.test(cru), '  nem o texto da triagem (que leva o nome de quem triou)');
     ok(/(^|, )produto_titulo(,|$)/.test(cx.pedidos[0].colunas), '  o titulo do que voltou e pedido ao banco (o WMS mostra o nome dele)');
-    ok(cx.pedidos[0].colunas === TD.COLUNAS && !/buyer|order_id|valor/.test(TD.COLUNAS), '  e nem pede essas colunas ao banco');
+    ok(cx.pedidos[0].colunas === TD.COLUNAS + ', nf_devolucao_deposito' && !/buyer|order_id|valor/.test(cx.pedidos[0].colunas), '  e nem pede essas colunas ao banco (31/12: + o deposito em que a nota entrou)');
   }
 
   // ── muitas linhas: le TODAS as paginas
