@@ -42,11 +42,18 @@ function banco(linhas, { semColuna = false, erro = null } = {}) {
   // ── B. gravar ──
   let cx = banco([{ id: 7, nf_devolucao_id_bling: '900', nf_devolucao_deposito: null }]);
   igual(await D.gravar(cx.cliente, 'devolucoes', 7, '900', 'DEFEITOS'), { gravado: true, deposito: 'DEFEITOS' }, '⚠️ B — card com a nota e sem depósito: grava');
-  ok(cx.linhas[0].nf_devolucao_deposito === 'DEFEITOS', '  e o card fica com o depósito');
+  ok(cx.linhas[0].nf_devolucao_deposito === '900:DEFEITOS' && D.doCard(cx.linhas[0]) === 'DEFEITOS', '  e o card fica com o depósito, amarrado ao id da nota');
   igual(await D.gravar(cx.cliente, 'devolucoes', 7, '900', 'defeitos'), { gravado: true, repetido: true, deposito: 'DEFEITOS' }, '  o mesmo depósito de novo: repetição, nada muda');
   igual(await D.gravar(cx.cliente, 'devolucoes', 7, '900', 'Geral'), { gravado: false, motivo: 'ja_tem', ja_tem: 'DEFEITOS' }, '⚠️ outro depósito depois: NÃO troca o que já está, e diz qual é');
-  ok(cx.linhas[0].nf_devolucao_deposito === 'DEFEITOS', '  o card continua com o primeiro');
+  ok(D.doCard(cx.linhas[0]) === 'DEFEITOS', '  o card continua com o primeiro');
   igual(await D.gravar(cx.cliente, 'devolucoes', 7, '901', 'Geral'), { gravado: false, motivo: 'erro', erro: 'o card aponta pra outra nota' }, '⚠️ o card aponta pra OUTRA nota: nada é gravado');
+  // Codex #763: o card TROCOU de nota (reconferir o vínculo, ligar a outra nota…) — o depósito da nota antiga não vale mais
+  const cxTroca = banco([{ id: 20, nf_devolucao_id_bling: '950', nf_devolucao_deposito: '900:Geral' }]);
+  ok(D.doCard(cxTroca.linhas[0]) === null, '⚠️ Codex — o depósito gravado pra nota ANTIGA não vale pra nota nova do card (sem ninguém limpar a coluna)');
+  igual([await D.gravar(cxTroca.cliente, 'devolucoes', 20, '950', 'DEFEITOS'), cxTroca.linhas[0].nf_devolucao_deposito, D.doCard(cxTroca.linhas[0])], [{ gravado: true, deposito: 'DEFEITOS' }, '950:DEFEITOS', 'DEFEITOS'],
+    '⚠️ Codex — e o depósito da nota NOVA é gravado por cima do da antiga');
+  igual([D.doCard({ nf_devolucao_id_bling: '900', nf_devolucao_deposito: 'DEFEITOS' }), D.doCard({ nf_devolucao_id_bling: '900', nf_devolucao_deposito: ':x' }), D.doCard({ nf_devolucao_id_bling: null, nf_devolucao_deposito: '900:Geral' }), D.doCard(null)],
+    [null, null, null, null], '  valor que não diz de qual nota é (ou card sem nota): não vale — nunca "bom" no chute');
   const cxOutra = banco([{ id: 9, nf_devolucao_id_bling: '900', nf_devolucao_deposito: null }]);
   igual([await D.gravar(cxOutra.cliente, 'devolucoes', 9, '901', 'DEFEITOS'), cxOutra.linhas[0].nf_devolucao_deposito], [{ gravado: false, motivo: 'erro', erro: 'o card aponta pra outra nota' }, null],
     '⚠️ card SEM depósito mas apontando pra outra nota: o depósito desta nota não é gravado nele');
@@ -60,7 +67,7 @@ function banco(linhas, { semColuna = false, erro = null } = {}) {
     '  "a coluna não existe" só vale pra ESTA coluna');
 
   // ── C. o que o WMS recebe ──
-  const card = (id, nota, tipo, sku, qtd, deposito, extra) => Object.assign({ id, nf_devolucao_id_bling: nota, tipo, status: 'pendente', produto_sku: sku, produto_qtd: qtd, nf_devolucao_deposito: deposito }, extra || {});
+  const card = (id, nota, tipo, sku, qtd, deposito, extra) => Object.assign({ id, nf_devolucao_id_bling: nota, tipo, status: 'pendente', produto_sku: sku, produto_qtd: qtd, nf_devolucao_deposito: deposito ? nota + ':' + deposito : deposito }, extra || {});
   const it = (sku, boas, defeito) => ({ sku, boas, defeito, indefinido: 0, sem_chegada: 0 });
   let t = TD.compor([card(1, '100', 'aprovado', 'LUM-1', 1, 'DEFEITOS'), card(2, '101', 'aprovado', 'LUM-1', 2, 'Geral'), card(3, '102', 'problema', 'LUM-1', 1, 'Geral'),
     card(4, '103', 'aprovado', 'LUM-1', 1, null), card(5, '104', 'problema', 'LUM-1', 1, null), card(6, '105', 'aprovado', 'LUM-1', 1, undefined)]);
@@ -75,6 +82,11 @@ function banco(linhas, { semColuna = false, erro = null } = {}) {
   // o caso do dono: tudo num card só, a nota inteira em DEFEITOS — as duas peças são defeito pro WMS
   t = TD.compor([card(12, '300', 'aprovado', 'LUM-1', 2, 'DEFEITOS', { itens_devolvidos: [{ sku: 'LUM-1', qtd: 1 }, { sku: 'LAMP-9', qtd: 1 }] })]);
   igual(t['300'].itens, [it('LUM-1', 0, 1), it('LAMP-9', 0, 1)], '⚠️ o caso do dono: nota inteira em DEFEITOS — nenhuma peça dela é "boa" pro WMS');
+  // Codex #763: dois cards na MESMA nota (a dividida que divide a nota) — basta um dizer DEFEITOS; e o depósito de outra nota não conta
+  t = TD.compor([card(14, '500', 'problema', 'LUM-1', 1, 'DEFEITOS'), card(15, '500', 'aprovado', 'LAMP-9', 1, null)]);
+  igual(t['500'].itens, [it('LUM-1', 0, 1), it('LAMP-9', 0, 1)], '⚠️ Codex — dois cards na mesma nota, só um com o depósito DEFEITOS gravado: a nota INTEIRA é defeito (o estoque foi lançado uma vez só)');
+  t = TD.compor([Object.assign(card(16, '600', 'aprovado', 'LUM-1', 1, null), { nf_devolucao_deposito: '599:DEFEITOS' })]);
+  igual(t['600'].itens, [it('LUM-1', 1, 0)], '⚠️ Codex — o card que trocou de nota não carrega o DEFEITOS da antiga: vale o caminho');
   // estornada sem retorno continua sem chegada; divergente em DEFEITOS é defeito e segue marcado como trocado
   t = TD.compor([card(13, '400', 'divergente', 'OUTRO-2', 1, 'DEFEITOS', { produto_titulo: 'Outro produto' })]);
   ok(t['400'].itens[0].defeito === 1 && t['400'].itens[0].boas === 0 && t['400'].itens[0].trocadas === 1, '  divergente que entrou em DEFEITOS: defeito, e continua dizendo que é o produto trocado');
@@ -86,7 +98,7 @@ function banco(linhas, { semColuna = false, erro = null } = {}) {
     const pede = /nf_devolucao_deposito/.test(colunas);
     if (modo === 'sem_coluna' && pede) return { data: null, error: { message: 'column devolucoes.nf_devolucao_deposito does not exist' } };
     if (modo === 'caiu') return { data: null, error: { message: 'caiu' } };
-    return { data: [Object.assign({ id: 1, nf_devolucao_id_bling: '100', tipo: 'aprovado', status: 'pendente', produto_sku: 'LUM-1', produto_qtd: 1 }, pede ? { nf_devolucao_deposito: 'DEFEITOS' } : {})], error: null }; } }; return q; } }; } }; } } }; };
+    return { data: [Object.assign({ id: 1, nf_devolucao_id_bling: '100', tipo: 'aprovado', status: 'pendente', produto_sku: 'LUM-1', produto_qtd: 1 }, pede ? { nf_devolucao_deposito: '100:DEFEITOS' } : {})], error: null }; } }; return q; } }; } }; } } }; };
   let b = bancoDaRota('com');
   let r = await chamar(TD.criarRota({ supabase: () => b.cliente, adminKey: () => CHAVE, obterEmpresa }));
   igual([r.st, r.o.triagens['100'].itens], [200, [it('LUM-1', 0, 1)]], '⚠️ D — a rota lê o depósito e responde defeito pro aprovado que entrou em DEFEITOS');
