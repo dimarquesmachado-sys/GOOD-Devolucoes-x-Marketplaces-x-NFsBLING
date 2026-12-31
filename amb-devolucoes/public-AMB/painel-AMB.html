@@ -1193,14 +1193,14 @@
                 ? `<a class="btn btn-verde" href="https://www.bling.com.br/notas.fiscais.php#edit/${encodeURIComponent(d.nf_id_bling)}" target="_blank">🔗 Abrir NF no Bling</a>${linkPedidoMkt(d)}`
                 : ''
               }
-              <!-- b490 - pedido do dono (02/10): divergente (envio errado) tambem gera a NF de devolucao;
-                   o modal abre no DEFEITOS (o produto que voltou nao e o vendido — vai pra conferencia). -->
+              <!-- 31/12/2026 - o dono: "pra produto divergente, define depósito devolução GERAL" e "Tem q ter" o gerar + emitir.
+                   A nota sai com o produto da VENDA; quem o galpao guarda e o que voltou (o WMS troca no A guardar). -->
               ${fullComNfDoMarketplace(d) && !d.nf_devolucao_id_bling
                 ? `${linkEmissorFull(d)}<button class="btn" style="background:#00838f;" onclick="fullVincular('${d.id}', this)" title="${tituloAcharFull(d)}">🔗 Achar devolu\u00e7\u00e3o no Bling</button>`
                 : !d.nf_devolucao_id_bling && (d.nf_id_bling || d.nf_numero)
-                ? `<button class="btn" style="background:#1565c0;" onclick="abrirModalGerarDevolucao('${d.id}', '${jsArg(d.nf_id_bling || '')}', '${jsArg(d.nf_numero || '')}', '${jsArg(d.produto_titulo || '')}', '${String(d.nf_chave || '').replace(/[^0-9]/g, '')}', '${jsArg(d.buyer_nome || d.cliente || d.cliente_ml || '')}', '${jsArg(d.produto_sku || '')}', '${jsArg(String(d.data_origem || d.nf_data || d.criado_em || '').slice(0,10))}', 'divergente', '${jsArg(serieDoRegistro(d))}', ${!!d.so_rascunho})" title="Abre as op\u00e7\u00f5es: criar RASCUNHO (salvar sem emitir, pra editar no Bling) ou gerar + emitir direto">🧾 Gerar NF (rascunho ou emitir)</button>`
+                ? `<button class="btn" style="background:#1565c0;" onclick="abrirModalGerarDevolucao('${d.id}', '${jsArg(d.nf_id_bling || '')}', '${jsArg(d.nf_numero || '')}', '${jsArg(d.produto_titulo || '')}', '${String(d.nf_chave || '').replace(/[^0-9]/g, '')}', '${jsArg(d.buyer_nome || d.cliente || d.cliente_ml || '')}', '${jsArg(produtoDaNotaDoDivergente(d).sku || d.produto_sku || '')}', '${jsArg(String(d.data_origem || d.nf_data_emissao || d.criado_em || d.created_at || '').slice(0,10))}', 'divergente', '${jsArg(serieDoRegistro(d))}', ${!!d.so_rascunho})" title="Abre as op\u00e7\u00f5es: criar RASCUNHO (salvar sem emitir, pra editar no Bling) ou gerar + emitir direto">🧾 Gerar NF (rascunho ou emitir)</button>`
                 : d.nf_devolucao_id_bling
-                  ? `<a class="btn btn-verde" href="https://www.bling.com.br/notas.entrada.php#edit/${encodeURIComponent(d.nf_devolucao_id_bling)}" target="_blank" title="NF de devolu\u00e7\u00e3o j\u00e1 gerada. Produto com problema: a do FULL (emitida pelo marketplace) n\u00e3o lan\u00e7a estoque sozinha \u2014 use o bot\u00e3o 📦 (abre no DEFEITOS); NF emitida aqui j\u00e1 lan\u00e7ou estoque.">📝 Devolu\u00e7\u00e3o: ${escapeHtml(d.nf_devolucao_numero || 'ver')}</a>${fullComNfDoMarketplace(d) ? botaoFullEstoque(d, true) : ''}`
+                  ? `<a class="btn btn-verde" href="https://www.bling.com.br/notas.entrada.php#edit/${encodeURIComponent(d.nf_devolucao_id_bling)}" target="_blank" title="NF de devolu\u00e7\u00e3o j\u00e1 gerada. A do FULL (emitida pelo marketplace) n\u00e3o lan\u00e7a estoque sozinha \u2014 use o bot\u00e3o 📦 (abre no GERAL); NF emitida aqui j\u00e1 lan\u00e7ou estoque.">📝 Devolu\u00e7\u00e3o: ${escapeHtml(d.nf_devolucao_numero || 'ver')}</a>${fullComNfDoMarketplace(d) ? botaoFullEstoque(d, false) : ''}`
                   : ''
               }
               <button class="btn btn-verde" onclick="concluir('${d.id}')">✅ Marcar como resolvido</button>
@@ -1521,10 +1521,37 @@
       } catch (e) { return null; }   // duvida nao esconde o botao
     }
 
+    /* 31/12/2026 - o DIVERGENTE (voltou o produto Y no lugar do X da venda). O dono: "O ideal, era eu conseguir gerar a
+       devolução da NF com o mesmo produto X da NF de venda, mas no WMS, no A GUARDAR, refletisse os produtos que de fato vieram
+       divergentes". No card, produto_sku/produto_qtd sao os do Y; aqui, o que a NOTA tem: as linhas dela, o total de pecas
+       (null = nao da pra saber: sem a lista, ou linha sem quantidade) e o SKU do X (a linha que o estoquista apontou; senao a
+       1a da nota; sem a lista, o que a triagem anotou). */
+    function produtoDaNotaDoDivergente(reg) {
+      var nf = Array.isArray(reg && reg.nf_itens) ? reg.nf_itens : [];
+      var linhas = nf.map(function (i) { i = i || {}; return { sku: String(i.sku || i.codigo || '').trim(), qtd: Number(i.quantidade || i.qtd) || 0 }; });
+      var m = String((reg && reg.problema_descricao) || '').match(/NF tinha SKU\s+(\S+),\s+mas voltou SKU/i);
+      var dito = m && m[1] !== '?' ? m[1] : '';
+      var apontada = linhas.filter(function (l) { return l.sku && l.sku.toUpperCase() === dito.toUpperCase(); })[0] || null;
+      var sabe = linhas.length > 0 && linhas.every(function (l) { return l.qtd > 0; });
+      return { linhas: linhas, total: sabe ? +linhas.reduce(function (t, l) { return t + l.qtd; }, 0).toFixed(3) : null,
+        apontada: apontada, sku: (apontada || linhas[0] || { sku: dito }).sku || dito };
+    }
+
     /* b500 - DEVOLUCAO PARCIAL (pedido do dono, 02/10): a NF de devolucao e gerada pelo Bling a partir da
        NF original INTEIRA (todos os itens). Se voltou MENOS do que a NF (menos produtos ou menos pecas),
        emitir direto devolveria o que nao voltou — so o RASCUNHO fica liberado, com a lista do que tirar. */
     function faltasDevolucaoParcial(reg) {
+      // 31/12 - o divergente: o que voltou tem OUTRO SKU, entao a comparacao e por quantidade — voltaram menos pecas do que a
+      // nota tem, a nota inteira devolveria o que nao voltou (so rascunho, dizendo o que tirar)
+      if (reg && (reg.tipo === 'divergente' || reg.status === 'divergente')) {
+        var pn = produtoDaNotaDoDivergente(reg), vieram = Number(reg.produto_qtd) || 1;   // sem a quantidade: 1 peca (o legado, igual lib/triagem-da-devolucao)
+        if (pn.total === null || vieram >= pn.total) return [];
+        if (pn.linhas.length === 1) return [{ sku: pn.linhas[0].sku || '(item sem SKU)', sobra: +(pn.total - vieram).toFixed(3) }];
+        if (!pn.apontada || vieram > pn.apontada.qtd) return [{ sku: '(a nota tem ' + pn.total + ' peças e voltaram ' + vieram + ' — confira no rascunho quais tirar)', sobra: '?' }];
+        return pn.linhas.map(function (l) {
+          return { sku: l.sku || '(item sem SKU)', sobra: l === pn.apontada ? +(l.qtd - vieram).toFixed(3) : l.qtd };
+        }).filter(function (f) { return f.sobra > 0; });
+      }
       var voltou = Array.isArray(reg && reg.itens_devolvidos) ? reg.itens_devolvidos : [];
       var nf = Array.isArray(reg && reg.nf_itens) ? reg.nf_itens : [];
       // b524 - AUDITORIA (Codex, b520): sem as listas, uma devolucao PARCIAL conhecida (o texto da triagem ou as
@@ -1567,6 +1594,9 @@
        ja so rascunho —, ou a nota e de uma peca so: o pacote que chegou e ela). */
     function pecasSemConferencia(reg) {
       if (!reg) return 0;
+      // 31/12 - divergente: quem triou DIGITOU quantas voltaram; com a lista da nota, a conta ja foi feita (faltasDevolucaoParcial).
+      // Sem a lista (ou com linha sem quantidade), ninguem conferiu contra a nota: quem emite confirma (-1 = nao sei quantas)
+      if (reg.tipo === 'divergente' || reg.status === 'divergente') return produtoDaNotaDoDivergente(reg).total === null ? -1 : 0;
       if (Array.isArray(reg.itens_devolvidos) && reg.itens_devolvidos.length) return 0;
       if (faltasDevolucaoParcial(reg).length) return 0;
       var nf = Array.isArray(reg.nf_itens) ? reg.nf_itens : [];
@@ -1599,14 +1629,16 @@
         var bEmitir = document.getElementById('btnGerarEmitir');
         if (!n || !bEmitir || document.getElementById('avisoComposicao')) return;
         bEmitir.disabled = true;
-        bEmitir.title = 'Triado sem bipar: confirme que voltaram as ' + n + ' peças, ou gere o rascunho';
+        bEmitir.title = n > 0 ? 'Triado sem bipar: confirme que voltaram as ' + n + ' peças, ou gere o rascunho' : 'Confirme que voltaram todas as peças da nota, ou gere o rascunho';
         var av = document.createElement('label');
         av.id = 'avisoComposicao';
         av.style.cssText = 'display:block;background:#fff3e0;border:2px solid #ef6c00;color:#e65100;border-radius:8px;padding:8px 11px;margin:8px 0;font-size:13px;line-height:1.45;cursor:pointer;';
-        av.innerHTML = '⚠️ <b>Triado sem bipar</b> — a nota tem <b>' + n + ' peças</b> e ninguém contou o que voltou. O Bling copia a nota inteira. ' +
+        av.innerHTML = (n > 0
+          ? '⚠️ <b>Triado sem bipar</b> — a nota tem <b>' + n + ' peças</b> e ninguém contou o que voltou. O Bling copia a nota inteira. '
+          : '⚠️ <b>Não sei quantas peças a nota de venda tem</b> (a lista dela não está no card). O Bling copia a nota inteira. ') +
           'Na dúvida, use o <b>rascunho</b> e confira lá.<br>' +
           '<input type="checkbox" id="chkComposicao" onchange="aoConfirmarComposicao()" style="vertical-align:middle;margin-right:6px;">' +
-          '<b>Conferi: voltaram as ' + n + ' peças</b> (libera o Gerar + Emitir)';
+          '<b>Conferi: ' + (n > 0 ? 'voltaram as ' + n + ' peças' : 'voltaram todas as peças da nota') + '</b> (libera o Gerar + Emitir)';
         bEmitir.parentNode.insertBefore(av, bEmitir.parentNode.firstChild);
       } catch (e) { /* protecao extra: falhar aqui nao pode travar o modal */ }
     }
@@ -1638,14 +1670,21 @@
       // o card veio, que e onde a informacao ja esta:
       //   ✅ Aprovadas   -> GERAL    (produto bom, volta a vender)
       //   ⚠️ Problemas   -> DEFEITOS
-      //   🔄 Divergentes -> DEFEITOS (b490, pedido do dono: o que voltou nao e o vendido — conferir antes de revender)
+      //   🔄 Divergentes -> GERAL    (o dono, 31/12: "pra produto divergente, define depósito devolução GERAL"; ate aqui, DEFEITOS — b490)
       // Continua so como PADRAO: a lista fica aberta e quem decide e o admin
       // (a correcao da b260 segue valendo).
-      // b490 - pedido do dono (02/10): DIVERGENTE (envio errado) tambem abre no DEFEITOS
-      var ehProblema = /problema|defeito|avariad|quebrad|ruim|divergen/i.test(String(statusTriagem || ''));
-      // b491 (Codex #407) - divergente so gera RASCUNHO: a NF sai com os itens da NF original, e emitir
-      // direto lancaria estoque do SKU vendido em vez do que voltou.
+      var ehProblema = /problema|defeito|avariad|quebrad|ruim/i.test(String(statusTriagem || ''));
+      /* 31/12/2026 - o DIVERGENTE gera E emite (o dono: "pq não tem a opção de gerar NF, só rascunho? Tem q ter"). O b491 so
+         deixava o rascunho e mandava trocar a linha pelo SKU que voltou — e isso quebrava dois saldos: a venda baixou o X (o da
+         nota) e quem saiu do galpao foi o Y. A nota de devolucao com o X desfaz a venda como ela foi; o Y nem mexe no Bling, porque
+         a venda nunca o baixou. Quem guarda a peca ve o Y: o WMS troca no A guardar (lib/triagem-da-devolucao.js). */
       var ehDivergente = /divergen/i.test(String(statusTriagem || ''));
+      var regDivergente = ehDivergente && typeof dados !== 'undefined' && dados
+        ? (dados.divergentes || []).find(function (x) { return String(x.id) === String(devolucaoId); }) || null : null;
+      var notaDoDivergente = produtoDaNotaDoDivergente(regDivergente);
+      var linhasDaNota = notaDoDivergente.linhas.length
+        ? notaDoDivergente.linhas.map(function (l) { return (l.qtd ? l.qtd + '× ' : '') + (l.sku || '(item sem SKU)'); }).join(' + ')
+        : (notaDoDivergente.sku || 'os itens da nota de venda');
       window._gerarDepPronto = !ehProblema;   // A306: o emitir do Problema so libera com o deposito carregado — a confirmacao nao passa por cima
       // b491 (Codex #407) - ate o deposito carregar o select vale '' e o confirmar cairia no GERAL;
       // por isso, quando o padrao e DEFEITOS, os botoes so liberam depois da lista montada.
@@ -1665,8 +1704,16 @@
         </p>
         <div style="background:#f5f5f7; padding:12px; border-radius:8px; font-size:13px; margin-bottom:16px;">
           <div><strong>NF original:</strong> ${escapeHtml(nfNumero)}</div>
-          <div><strong>Produto:</strong> ${escapeHtml(produtoTitulo)}</div>
+          ${ehDivergente ? `
+          <div><strong>Sai na nota:</strong> ${escapeHtml(linhasDaNota)}</div>
+          <div><strong>Voltou de fato:</strong> ${escapeHtml(((regDivergente && Number(regDivergente.produto_qtd)) || 1) + '× ' + ((regDivergente && regDivergente.produto_sku) || produtoTitulo || '?'))}</div>`
+          : `<div><strong>Produto:</strong> ${escapeHtml(produtoTitulo)}</div>`}
         </div>
+        ${ehDivergente ? `
+        <div id="avisoDivergente" style="background:#f3e5f5; border:1px solid #c9b3e6; padding:8px 12px; border-radius:8px; font-size:12.5px; line-height:1.4; color:#4a148c; margin-bottom:12px;">
+          🔄 <b>Não troque o produto na nota:</b> ela devolve o da venda. O A guardar do WMS mostra o que voltou.
+          Se foi o cliente que trocou, use o depósito de DEFEITOS.
+        </div>` : ''}
         <div style="background:#ede7f6; border:1px solid #b39ddb; padding:12px; border-radius:8px; font-size:13px; margin-bottom:16px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <strong>📦 Depósito do estoque:</strong>
           <select id="depModal" style="padding:6px 10px; border-radius:6px; border:1px solid #b39ddb; font-size:13px;">
@@ -1684,15 +1731,12 @@
             onclick="confirmarGerarDevolucao('${jsArg(devolucaoId)}', '${jsArg(idNFOriginalBling)}', '${jsArg(nfNumero)}', false, '${jsArg(chaveNF)}')">
             🧪 Criar rascunho
           </button>
-          ${(ehDivergente || soRascunho) ? `
+          ${soRascunho ? `
           <div style="font-size:13px;color:#e65100;background:#fff3e0;border:2px solid #ef6c00;border-radius:8px;padding:10px;max-width:340px;">
             <b>⚠️ Só rascunho para este caso.</b><br>
-            ${ehDivergente
-              ? `Voltou um produto <b>diferente</b> do vendido (envio errado). A nota sai com os itens da nota
-            original: abra o rascunho no Bling, troque a linha pelo SKU que voltou e valide por lá.`
-              : `A nota de devolução sai com <b>todos os itens da nota original</b>, e aqui pode ser
+            A nota de devolução sai com <b>todos os itens da nota original</b>, e aqui pode ser
             que só parte tenha sido reembolsada. Abra o rascunho no Bling, ajuste as linhas e
-            valide por lá.`}
+            valide por lá.
           </div>` : `
           <button class="btn btn-verde" id="btnGerarEmitir"${ehProblema ? ' disabled' : ''}
             onclick="confirmarGerarDevolucao('${jsArg(devolucaoId)}', '${jsArg(idNFOriginalBling)}', '${jsArg(nfNumero)}', true, '${jsArg(chaveNF)}')">

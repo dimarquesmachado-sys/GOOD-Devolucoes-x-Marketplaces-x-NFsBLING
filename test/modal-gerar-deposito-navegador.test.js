@@ -10,8 +10,9 @@
 // no GERAL.
 //
 // Aqui, com a lista de cards e a de depositos simuladas no formato que o servidor manda:
-//   1. card aprovado (matriz e Full da Shopee): caixinha no GERAL e a frase diz GERAL — nada de "DEFEITOS";
-//   2. problema, divergente e aprovado com o deposito sugerido "defeito": caixinha no DEFEITOS e a frase diz DEFEITOS;
+//   1. card aprovado (matriz e Full da Shopee) e divergente (o dono, 31/12: "pra produto divergente, define depósito devolução
+//      GERAL"): caixinha no GERAL e a frase diz GERAL — nada de "DEFEITOS";
+//   2. problema e aprovado com o deposito sugerido "defeito": caixinha no DEFEITOS e a frase diz DEFEITOS;
 //   3. em TODO caso, o nome do deposito na frase e o da opcao marcada (inclusive com o nome da GOOD, "DEFEITOS API");
 //   4. empresa sem deposito de DEFEITOS: o problema cai no GERAL — a frase diz GERAL, nao promete DEFEITOS;
 //   5. enquanto a lista carrega, e quando ela nao vem, a frase nao afirma padrao nenhum;
@@ -108,7 +109,7 @@ const LISTA = {
       const fechar = () => page.evaluate(() => fecharModalGerarDevolucao());
 
       // 1) aprovado: caixinha no GERAL e a frase diz GERAL
-      for (const [id, qual] of [[601, 'aprovado da matriz'], [602, 'aprovado do Full da Shopee (o card do dono)']]) {
+      for (const [id, qual] of [[601, 'aprovado da matriz'], [602, 'aprovado do Full da Shopee (o card do dono)'], [605, 'divergente']]) {
         const m = await abrirModal(id);
         ok(m.marcado === 'Geral' && m.valor === 'G1', '  ' + qual + ': a caixinha abre no GERAL (' + m.marcado + ')');
         ok(/padrão: Geral\b/.test(m.frase) && !/defeito/i.test(m.frase), '⚠️ V-26 ' + qual + ': a frase diz o deposito marcado, GERAL (dizia "padrão: DEFEITOS"): "' + m.frase + '"');
@@ -118,8 +119,8 @@ const LISTA = {
         await fechar();
       }
 
-      // 2) problema, divergente e aprovado com deposito sugerido "defeito": caixinha no DEFEITOS e a frase diz DEFEITOS
-      for (const [id, qual] of [[604, 'problema'], [605, 'divergente'], [603, 'aprovado com deposito sugerido "defeito"']]) {
+      // 2) problema e aprovado com deposito sugerido "defeito": caixinha no DEFEITOS e a frase diz DEFEITOS
+      for (const [id, qual] of [[604, 'problema'], [603, 'aprovado com deposito sugerido "defeito"']]) {
         const m = await abrirModal(id);
         ok(m.marcado === e.defeitos && m.valor === 'D1', '  ' + qual + ': a caixinha abre no ' + e.defeitos + ' (' + m.marcado + ')');
         ok(m.frase.includes('padrão: ' + e.defeitos + ' — troque se o produto estiver bom') && !/Geral/.test(m.frase), '⚠️ V-26 ' + qual + ': a frase diz o deposito marcado, com o nome que a empresa usa: "' + m.frase + '"');

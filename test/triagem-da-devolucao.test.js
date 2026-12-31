@@ -2,11 +2,12 @@
 // 22/12/2026 — O QUE A TRIAGEM DECIDIU DA NF DE DEVOLUÇÃO (lib/triagem-da-devolucao.js) — auditoria do Codex A308.
 // O dono: "tb tem q dizer se um produto defeito vai ser guardado numa posição onde seja de Defeitos tb … Pra nao misturar
 // com produto bom". O WMS (Mover) pergunta a este serviço, pelo id da NF de devolução no Bling, quantas peças de cada
-// produto a triagem aprovou (boas) e quantas voltaram com problema ou divergentes (defeito).
+// produto a triagem aprovou (boas) e quantas voltaram com problema (defeito). 31/12: o divergente vai pro GERAL (boas), com a marca
+// de TROCADA — o dono: "no A GUARDAR, refletisse os produtos que de fato vieram divergentes".
 //
 // O que este teste protege (executando a rota DE PRODUÇÃO com um Supabase de mentira, e a tabela de cada empresa):
 //   1. sem a chave (ou com a errada), 403 — e o banco nem é consultado; empresa desconhecida e ids inválidos, 400;
-//   2. os 3 caminhos da triagem: aprovado → boas; problema e divergente → defeito — nos dois vocabulários (GOOD: `tipo`;
+//   2. os 3 caminhos da triagem: aprovado → boas; problema → defeito; divergente → boas, trocadas — nos dois vocabulários (GOOD: `tipo`;
 //      fábrica: `status`, e o concluído com a fila guardada no `tipo`);
 //   3. a dividida (dois cards da mesma nota) soma: 2 boas + 1 com defeito do mesmo produto;
 //   4. a ESTORNADA SEM RETORNO não vira peça boa (sem_chegada); o card excluído não conta; a nota sem card não vem;
@@ -69,17 +70,24 @@ const item = (sku, boas, defeito, indefinido, sem) => ({ sku, boas: boas || 0, d
       // GOOD: o caminho mora no tipo
       { id: 1, nf_devolucao_id_bling: '100', tipo: 'aprovado', status: 'pendente', produto_sku: 'LUM1', produto_qtd: 2, itens_devolvidos: [{ sku: 'LUM1', qtd: 2 }] },
       { id: 2, nf_devolucao_id_bling: '101', tipo: 'problema', status: 'concluido', produto_sku: 'LUM1', produto_qtd: 1, defeito_qtd: 1, itens_devolvidos: [{ sku: 'LUM1', qtd: 1 }] },
-      { id: 3, nf_devolucao_id_bling: '102', tipo: 'divergente', status: 'pendente', produto_sku: 'LUM1', produto_qtd: 1 },
+      { id: 3, nf_devolucao_id_bling: '102', tipo: 'divergente', status: 'pendente', produto_sku: 'G12-B-G9', produto_titulo: 'Globo G9', produto_qtd: 2,
+        problema_descricao: '[DIVERGENTE por Diego] NF tinha SKU GLOBO12-BRANCO-2X, mas voltou SKU G12-B-G9 (Globo G9)' },
       // fabrica: aberto no status; concluido com a fila guardada no tipo
       { id: 4, nf_devolucao_id_bling: '200', tipo: 'devolucao', status: 'aprovado', produto_sku: 'ABJ', produto_qtd: 3, itens_devolvidos: [{ sku: 'ABJ', qtd: 3 }] },
       { id: 5, nf_devolucao_id_bling: '201', tipo: 'devolucao', status: 'problema', produto_sku: 'ABJ', produto_qtd: 1 },
       { id: 6, nf_devolucao_id_bling: '202', tipo: 'devolucao', status: 'divergente', produto_sku: 'ABJ', produto_qtd: 1 },
+      { id: 18, nf_devolucao_id_bling: '204', tipo: 'divergente', status: 'concluido', produto_sku: 'ABJ', produto_titulo: 'Abajur', produto_qtd: null },
+      // a mesma nota em duas caixas: uma certa e uma trocada
+      { id: 19, nf_devolucao_id_bling: '205', tipo: 'aprovado', produto_sku: 'ABJ', produto_titulo: 'Abajur', produto_qtd: 1 },
+      { id: 20, nf_devolucao_id_bling: '205', tipo: 'divergente', produto_sku: 'LUM9', produto_titulo: 'Luminaria', produto_qtd: 1 },
+      { id: 21, nf_devolucao_id_bling: '205', tipo: 'divergente', produto_sku: 'abj', produto_titulo: 'Abajur', produto_qtd: 1 },
       { id: 7, nf_devolucao_id_bling: '203', tipo: 'problema', status: 'concluido', produto_sku: 'ABJ', produto_qtd: 1 },
       // a dividida: 2 boas + 1 com defeito, a MESMA nota; e um 2o produto so nas boas
       { id: 8, nf_devolucao_id_bling: '300', tipo: 'aprovado', grupo_triagem: 'g1', produto_sku: 'KIT', produto_qtd: 3, itens_devolvidos: [{ sku: 'KIT', qtd: 2, condicao: 'bom' }, { sku: 'cabo', qtd: 1, condicao: 'bom' }] },
       { id: 9, nf_devolucao_id_bling: '300', tipo: 'problema', grupo_triagem: 'g1', produto_sku: 'KIT', produto_qtd: 1, defeito_qtd: 1, itens_devolvidos: [{ sku: 'kit', qtd: 1, condicao: 'defeito' }] },
       // estornada sem retorno: tem card (na fila das aprovadas) e tem nota — nao chegou nada
       { id: 10, nf_devolucao_id_bling: '400', tipo: 'aprovado', produto_sku: 'LUM2', produto_qtd: 2, problema_descricao: marcadores.montarDescricao({ entrada_estoque: true, marketplace: 'ml' }) },
+      { id: 22, nf_devolucao_id_bling: '401', tipo: 'divergente', produto_sku: 'LUM2', produto_titulo: 'Luminaria', produto_qtd: 1, problema_descricao: marcadores.montarDescricao({ entrada_estoque: true, marketplace: 'ml' }) },
       // excluido do ciclo: nao conta
       { id: 11, nf_devolucao_id_bling: '500', tipo: 'problema', produto_sku: 'LUM3', produto_qtd: 1, estado_atual: '[REGISTRO EXCLUIDO em 20/12] duplicado' },
       { id: 12, nf_devolucao_id_bling: '500', tipo: 'aprovado', produto_sku: 'LUM3', produto_qtd: 1 },
@@ -93,20 +101,24 @@ const item = (sku, boas, defeito, indefinido, sem) => ({ sku, boas: boas || 0, d
       // card com dado pessoal na linha: nao pode sair
       { id: 17, nf_devolucao_id_bling: '900', tipo: 'aprovado', produto_sku: 'P', produto_qtd: 1, buyer_nome: 'Fulana de Tal', order_id: '2000012345678901', produto_valor_unit: 99 },
     ];
-    const ids = ['100', '101', '102', '200', '201', '202', '203', '300', '400', '500', '600', '601', '700', '800', '900', '999'];
+    const ids = ['100', '101', '102', '200', '201', '202', '203', '204', '205', '300', '400', '401', '500', '600', '601', '700', '800', '900', '999'];
     const cx = banco(LINHAS);
     const r = await chamar(rotaCom(cx), { empresa: 'good', ids }, CHAVE);
     const t = (r.o && r.o.triagens) || {};
     ok(r.st === 200 && r.o.ok === true, '  a rota respondeu 200');
     igual(t['100'], { registros: 1, itens: [item('LUM1', 2, 0)] }, '⚠️ GOOD aprovado: 2 BOAS');
     igual(t['101'], { registros: 1, itens: [item('LUM1', 0, 1)] }, '⚠️ GOOD problema (ja concluido): 1 com DEFEITO — concluir nao vira "boa"');
-    igual(t['102'], { registros: 1, itens: [item('LUM1', 0, 1)] }, '⚠️ GOOD divergente: vai pro DEFEITO (conferir antes de revender), nunca pra boa');
+    const trocada = (o, n, titulo) => Object.assign(o, { trocadas: n }, titulo ? { titulo } : {});
+    igual(t['102'], { registros: 1, itens: [trocada(item('G12-B-G9', 2, 0), 2, 'Globo G9')] }, '⚠️ GOOD divergente: o produto que VOLTOU, 2 boas (GERAL), marcado como trocado e com o nome dele');
     igual(t['200'], { registros: 1, itens: [item('ABJ', 3, 0)] }, '⚠️ fabrica aprovado (no status): 3 BOAS');
     igual(t['201'], { registros: 1, itens: [item('ABJ', 0, 1)] }, '⚠️ fabrica problema (no status): DEFEITO');
-    igual(t['202'], { registros: 1, itens: [item('ABJ', 0, 1)] }, '⚠️ fabrica divergente (no status): DEFEITO');
+    igual(t['202'], { registros: 1, itens: [trocada(item('ABJ', 1, 0), 1)] }, '⚠️ fabrica divergente (no status): boa e trocada (sem titulo no card, nao inventa)');
+    igual(t['204'], { registros: 1, itens: [trocada(item('ABJ', 1, 0), 1, 'Abajur')] }, '⚠️ fabrica divergente ja concluido (a fila guardada no tipo): boa e trocada');
+    igual(t['205'], { registros: 3, itens: [trocada(item('ABJ', 2, 0), 1, 'Abajur'), trocada(item('LUM9', 1, 0), 1, 'Luminaria')] }, '⚠️ caixa certa e caixas trocadas na mesma nota: cada produto diz quantas vieram trocadas');
     igual(t['203'], { registros: 1, itens: [item('ABJ', 0, 1)] }, '⚠️ fabrica problema concluido (a fila guardada no tipo): DEFEITO');
     igual(t['300'], { registros: 2, itens: [item('KIT', 2, 1), item('cabo', 1, 0)] }, '⚠️ a DIVIDIDA soma os dois cards da nota: KIT 2 boas + 1 com defeito (o SKU casa sem ligar pra maiuscula), cabo 1 boa');
     igual(t['400'], { registros: 1, itens: [item('LUM2', 0, 0, 0, 2)] }, '⚠️ ESTORNADA SEM RETORNO: nao e peca boa pra guardar (sem_chegada 2, boas 0)');
+    igual(t['401'], { registros: 1, itens: [item('LUM2', 0, 0, 0, 1)] }, '  nem marcada como divergente: o que nao chegou nao e peca trocada');
     igual(t['500'], { registros: 1, itens: [item('LUM3', 1, 0)] }, '⚠️ o card EXCLUIDO do ciclo nao conta (so o aprovado: 1 boa)');
     igual(t['600'], { registros: 1, itens: [item('VELHO', 0, 0, 2)] }, '⚠️ concluido antigo sem a fila e sem prova: INDEFINIDO — nunca "boa" no chute');
     igual(t['601'], { registros: 1, itens: [item('VELHO', 0, 1)] }, '⚠️ concluido antigo com a prova do problema (o local de guarda): DEFEITO');
@@ -115,6 +127,8 @@ const item = (sku, boas, defeito, indefinido, sem) => ({ sku, boas: boas || 0, d
     ok(!('999' in t), '⚠️ a nota SEM card nao vem na resposta (o WMS sabe: ninguem triou)');
     const cru = JSON.stringify(r.o);
     ok(!/Fulana|2000012345678901|99\b|buyer|order_id|valor/.test(cru), '⚠️ a resposta so tem produto e quantidade — nada de cliente, pedido ou valor');
+    ok(!/DIVERGENTE por|NF tinha SKU/.test(cru), '  nem o texto da triagem (que leva o nome de quem triou)');
+    ok(/(^|, )produto_titulo(,|$)/.test(cx.pedidos[0].colunas), '  o titulo do que voltou e pedido ao banco (o WMS mostra o nome dele)');
     ok(cx.pedidos[0].colunas === TD.COLUNAS && !/buyer|order_id|valor/.test(TD.COLUNAS), '  e nem pede essas colunas ao banco');
   }
 

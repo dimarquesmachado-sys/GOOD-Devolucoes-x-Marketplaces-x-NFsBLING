@@ -42,7 +42,7 @@ ok((T.match(/_nfDevAvisoHtml\(d\)/g) || []).length >= 3, '⚠️ aprovado, probl
 ok(/window\._nfDevAuto = setInterval/.test(T), '⚠️ painel parado revalida o indice de NFs sozinho');
 // so-rascunho: o modal tem o 11o parametro e os cards o passam
 ok(/serieNFOriginal, soRascunho\) \{/.test(T) && (T.match(/jsArg\(serieDoRegistro\(d\)\)\}', \$\{!!d\.so_rascunho\}\)"/g) || []).length === 3
-  && /\(ehDivergente \|\| soRascunho\) \?/.test(T), '⚠️ card so_rascunho nao oferece Gerar + Emitir');
+  && /\$\{soRascunho \? `/.test(T), '⚠️ card so_rascunho nao oferece Gerar + Emitir');
 // itens da NF alem dos 40 primeiros
 ok(/const haMais = caixas\.length === 40;/.test(T) && /if \(haMais && document\.querySelector\('\.itens-nf-auto:not\(\[data-feito\]\)'\)\) autoCarregarItens\(\);/.test(T), '⚠️ autoCarregarItens faz nova passada quando ha mais de 40 caixas');
 const s = fs.readFileSync(path.join(R, 'server.js'), 'utf8');
