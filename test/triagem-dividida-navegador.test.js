@@ -180,6 +180,11 @@ const VENDAS = {
       await bipar([EAN_A, EAN_A, EAN_A]);
       await abrirProblema();
       const nProb = enviados.problema.length, nDiv = enviados.dividida.length;
+      // 31/12: sem resposta nao e zero — o envio para (o campo nao vem mais com 0 pronto)
+      await enviar('zero');
+      await page.waitForTimeout(150);
+      ok(enviados.problema.length === nProb && enviados.dividida.length === nDiv, '⚠️ 31/12: sem responder quantas voltaram boas, NADA e enviado (era: ia tudo como defeito)');
+      await boas(0, 0);
       await enviar('zero');
       pb = enviados.problema[enviados.problema.length - 1] || {};
       ok(enviados.problema.length === nProb + 1 && enviados.dividida.length === nDiv && !pb.grupo_triagem && pb.defeito_qtd === 3
@@ -208,7 +213,24 @@ const VENDAS = {
       await abrirProblema();
       st = await estado();
       ok(st.campos === 2 && /Das 2 que voltaram/.test(st.bloco) && /Das 1 que voltaram/.test(st.bloco), '  dois produtos bipados: uma pergunta pra cada');
-      await boas(0, 2); await boas(1, 0);
+      // 31/12 (o dono: a lampada boa indo pro deposito de defeito junto com a luminaria quebrada) — nada vem respondido,
+      // e responder um produto so nao basta: o envio diz de qual falta
+      const camposDe = () => page.evaluate(() => [...document.querySelectorAll('#problemaDivisao .div-boas')].map((el) => el.value));
+      ok(JSON.stringify(await camposDe()) === JSON.stringify(['', '']) && /Responda de cada produto/.test(st.bloco), '⚠️ 31/12: os campos abrem VAZIOS (sem o 0 pronto) e o quadro manda responder de cada produto');
+      await boas(0, 2);
+      const nAntes = enviados.dividida.length + enviados.problema.length;
+      await enviar('falta');
+      await page.waitForTimeout(150);
+      const faltaTxt = await page.evaluate(() => ((document.getElementById('divResumo') || {}).textContent || '') + ' | ' + ((document.getElementById('toast') || document.querySelector('.toast') || {}).innerText || ''));
+      ok(enviados.dividida.length + enviados.problema.length === nAntes && /Falta responder: LUM-PEN-07/.test(faltaTxt),
+        '⚠️ 31/12: respondeu so o 1o produto: nada e enviado e a tela diz de qual falta (' + faltaTxt.replace(/\s+/g, ' ').slice(0, 110) + ')');
+      if (CAPTURA) for (const w of [320, 360, 412]) { await page.setViewportSize({ width: w, height: 760 }); await page.waitForTimeout(150); await page.screenshot({ path: CAPTURA + '/divisao-falta-' + e.nome.toLowerCase() + '-' + w + '.png' }); }
+      if (CAPTURA) await page.setViewportSize({ width: 412, height: 915 });
+      // o atalho do celular: "Está boa" no produto de 1 peca escreve a resposta; "Com defeito" tambem
+      await page.click('#problemaDivisao .div-atalho >> nth=3');
+      ok(JSON.stringify(await camposDe()) === JSON.stringify(['2', '1']), '  o botao "✅ Está boa" do 2o produto responde por ele (1)');
+      await page.click('#problemaDivisao .div-atalho >> nth=2');
+      ok(JSON.stringify(await camposDe()) === JSON.stringify(['2', '0']), '  e o "⚠️ Com defeito" responde 0');
       await page.evaluate(() => { window.__etq = null; window.abrirPopupEtiquetaDefeito = (etq, depois) => { window.__etq = etq; if (depois) depois(); }; });
       await enviar('dois');
       const d3 = enviados.dividida[enviados.dividida.length - 1] || {};
