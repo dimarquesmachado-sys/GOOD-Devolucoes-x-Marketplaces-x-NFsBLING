@@ -35,6 +35,7 @@ const doMl = { fonte: 'ml', numero: '12345', serie: '1', chaveAcesso: CHAVE, val
     ok(r && r.nf.itens[0].sku === 'SKU-T' && r.nf.itens[0].ean === '7890000000017' && r.nf.itens[0].quantidade === 2 && r.nf.itens[0].produto_id === 55, '  item com SKU, EAN, quantidade e o id do produto no Bling');
     ok(r && r.order && r.order.id === '2000000000000001' && r.order.buyer.first_name === 'Cliente De Teste', '⚠️ e o pedido sai da nota (numero do pedido na loja e o cliente)');
     ok(idas[0][0] === 'resolver' && idas[0][1] === '12345' && idas[0][2] === CHAVE, '  o numero procurado e o que esta DENTRO da chave');
+    ok(r && r.order.so_da_nota === true, '⚠️ (Codex #753) o pedido vem marcado como montado so pela nota');
   }
   // 2) o Bling nao respondeu / nao achou: null (quem chamou fica com o que tinha)
   {
@@ -49,6 +50,8 @@ const doMl = { fonte: 'ml', numero: '12345', serie: '1', chaveAcesso: CHAVE, val
     const outra = '35261000000000000000550010000999991000000019';
     const r = await vendaPelaNota(doMl, { resolverIdNFPorChave: async () => 777, buscarNFePorId: async () => ({ ok: true, data: { data: notaBling({ chaveAcesso: outra }) } }) });
     ok(r === null, '⚠️ a nota do Bling tem outra chave -> null');
+    const semChave = await vendaPelaNota(doMl, { resolverIdNFPorChave: async () => 777, buscarNFePorId: async () => ({ ok: true, data: { data: notaBling({ chaveAcesso: '' }) } }) });
+    ok(semChave === null, '⚠️ (Codex #753) a nota do Bling veio SEM chave: nao esta provado que e a deste envio -> null');
   }
   // 4) nota sem numero de pedido na loja: a nota melhora (itens), mas nao ha pedido
   {
@@ -72,6 +75,7 @@ const doMl = { fonte: 'ml', numero: '12345', serie: '1', chaveAcesso: CHAVE, val
     try { bloco = entreMarcadores(src, 'if (!order && nfData && nfData.chaveAcesso) {', "tipo: 'sem_order',"); } catch (e) { bloco = ''; }
     ok(/await vendaPelaNota\(nfData, \{ resolverIdNFPorChave, buscarNFePorId \}\)/.test(bloco), '⚠️ ' + nome + ': sem pedido e com a chave da nota, segue pela nota ANTES do aviso de "sem venda"');
     ok(/if \(pelaNota\.order\) \{\s*order = pelaNota\.order;/.test(bloco) && /nfData = Object\.assign\(\{\}, nfData, pelaNota\.nf\)/.test(bloco), '  ' + nome + ': o pedido e a nota achados entram no resultado');
+    ok(/const mot = \(order && order\.so_da_nota\) \? null : classificarMotivoDevolucao\(order, shipment\);/.test(src) && !/const mot = classificarMotivoDevolucao\(/.test(src), '⚠️ (Codex #753) ' + nome + ': pedido so da nota NAO passa pela classificacao do motivo (nao ha dado de reclamacao)');
     ok(/\n  if \(!order\) \{\n\s*resultado\.avisos\.push\(\{\n\s*$/.test(bloco), '  ' + nome + ': se a nota nao trouxe o pedido, o aviso continua');
   }
 
