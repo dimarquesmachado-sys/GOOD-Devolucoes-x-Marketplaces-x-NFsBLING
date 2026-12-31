@@ -24,6 +24,8 @@ async function checarSessao() {
       usuarioLogado = d.usuario;
       // b778 - a tela de triagem mostra o "Sem fotos" do reportar problema SO pro admin (o servidor confere de novo)
       window.__ehAdmin = (d.tipo === 'admin');
+      // 31/12/2026 - a barra dos sistemas (nav.js do Mover, carregada com data-so-admin): so o admin ve
+      if (window.__ehAdmin && typeof window.navPaineisMostrar === 'function') window.navPaineisMostrar();
       document.getElementById('userNome').textContent = d.usuario;
 
       // Mostra botao Admin se for admin
