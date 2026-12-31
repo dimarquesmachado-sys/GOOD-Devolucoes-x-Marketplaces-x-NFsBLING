@@ -61,6 +61,14 @@
       try { const j = await resp.json(); return !!(j && j.ok === true); } catch (e) { return false; }
     }
 
+    // 31/12/2026 - o NOME do deposito escolhido, pra ficar gravado no card (lib/nf-devolucao-deposito.js). So o nome que o
+    // Bling deu na lista: sem a lista (ou com um id que nao esta nela) nao manda nada — um numero no lugar do nome seria
+    // lido como "deposito bom" mesmo sendo o de defeitos.
+    function nomeDoDepositoEscolhido(id) {
+      const achado = (DEPOSITOS_AMB.lista || []).find((d) => String(d.id) === String(id));
+      return achado && achado.descricao ? String(achado.descricao) : null;
+    }
+
     async function gerarDevolucaoSilenciosa(devolucaoId, idNFBling, nfNumero, idDeposito, chaveNF) {
       const qs = idNFBling
         ? `id=${encodeURIComponent(idNFBling)}`
@@ -100,6 +108,7 @@
           body: JSON.stringify({
             nf_devolucao_id_bling: String(result.idNotaDevolucao),
             nf_devolucao_numero: String(result.numero || ''),
+            deposito_nome: nomeDoDepositoEscolhido(idDeposito || DEPOSITOS_AMB.geral || ''),   // 31/12: o deposito em que a nota entrou fica no card (o WMS obedece)
           }),
         });
         registrou = await registroConfirmado(rReg);
@@ -627,6 +636,7 @@
             body: JSON.stringify({
               nf_devolucao_id_bling: String(idNFDevolucao),
               nf_devolucao_numero: String(numeroNF),
+              deposito_nome: nomeDoDepositoEscolhido(idDeposito),   // 31/12: o deposito em que a nota entrou fica no card (o WMS obedece)
             }),
           });
           registrou = await registroConfirmado(rReg);   // Codex #590 (P1): o JSON e que diz
