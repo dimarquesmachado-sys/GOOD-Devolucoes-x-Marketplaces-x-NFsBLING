@@ -2246,18 +2246,12 @@ const leituraNfDev = require('../lib/nf-dev-leitura').criar({
   dias: () => 180,
   rotulo: `${CHAVE_DADOS}/NF-DEV`,
 });
-let retomadaNfDev = null, retomadasSeguidasNfDev = 0;
-const RETOMADAS_MAX_NF_DEV = 15;   // ~30 min tentando sozinho; passou disso, espera o painel pedir de novo (nao fica em laco eterno no Bling)
-function retomarIndiceNFDevolucaoAMB(emMs) {
-  if (retomadaNfDev || retomadasSeguidasNfDev >= RETOMADAS_MAX_NF_DEV) return;
-  retomadasSeguidasNfDev++;
-  retomadaNfDev = setTimeout(() => { retomadaNfDev = null; montarIndiceNFDevolucaoAMB().catch(() => {}); }, emMs || 2 * 60 * 1000);
-  if (retomadaNfDev.unref) retomadaNfDev.unref();
-}
+// (Codex #758) os relogios sao da peca (um so pras tres empresas): param na drenagem do deploy, tem limite de tentativas
+// (15 seguidas, ~30 min; depois espera o painel pedir), tentam de novo o armazem que estava fora e regravam sozinhos.
+leituraNfDev.ligar(() => montarIndiceNFDevolucaoAMB());
+function retomarIndiceNFDevolucaoAMB(emMs) { leituraNfDev.retomar(emMs); }
 // no boot: se a ultima montagem ficou pela metade (deploy ou queda no meio), continua de onde parou
-setTimeout(() => {
-  leituraNfDev.carregar().then((ok) => { if (ok && leituraNfDev.pendente()) retomarIndiceNFDevolucaoAMB(1000); }).catch(() => {});
-}, 95 * 1000).unref();
+drenagem.daquiA(() => { leituraNfDev.noBoot(); }, 95 * 1000);
 
 async function montarIndiceNFDevolucaoAMB(maxPaginas) {
   // b335 r2 (Codex #78): o guard usava NF_DEV.indice.size — se as entradas
@@ -2369,7 +2363,7 @@ async function montarIndiceNFDevolucaoAMB(maxPaginas) {
       NF_DEV.ts = parcial ? (Date.now() - NF_DEV_TTL_AMB + 2 * 60 * 1000) : Date.now();
       // 31/12/2026 - guarda o que foi lido e, se ficou parcial, REFAZ SOZINHO ate acabar (so le o que faltou)
       await leituraNfDev.fechar(!parcial);
-      if (parcial) retomarIndiceNFDevolucaoAMB(); else retomadasSeguidasNfDev = 0;
+      if (parcial) retomarIndiceNFDevolucaoAMB(); else leituraNfDev.zerarTentativas();
     } catch (e) { retomarIndiceNFDevolucaoAMB(); /* mantem o indice anterior, e tenta de novo (com o limite de tentativas) */ }
     finally { NF_DEV.carregando = null; }
   })();
@@ -2530,7 +2524,7 @@ router.get('/api/admin/indice-nf-devolucao', auth.requerAdmin, async (req, res) 
   try {
     // 31/12/2026 - a 1a montagem dos 180 dias le centenas de notas e passa de um minuto: a rota espera ate 25 s e
     // responde com o que ha, dizendo que ainda esta montando (a montagem segue sozinha por tras)
-    retomadasSeguidasNfDev = 0;   // o admin pediu: as tentativas automaticas voltam a valer
+    leituraNfDev.zerarTentativas();   // o admin pediu: as tentativas automaticas voltam a valer
     await Promise.race([montarIndiceNFDevolucaoAMB(Number(req.query.paginas || 5)), new Promise((r) => setTimeout(r, 25000))]);
     const mapa = {};
     for (const [ped, info] of NF_DEV.indice) mapa[ped] = info;

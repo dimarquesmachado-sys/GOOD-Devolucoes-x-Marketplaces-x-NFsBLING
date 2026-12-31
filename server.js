@@ -5982,18 +5982,10 @@ const leituraNfDevGood = require('./lib/nf-dev-leitura').criar({
   dias: () => 180,
   rotulo: 'GOOD/NF-DEV',
 });
-let NF_DEV_RETOMADA = null, NF_DEV_RETOMADAS_SEGUIDAS = 0;
-const NF_DEV_RETOMADAS_MAX = 15;   // ~30 min tentando sozinho; passou disso, espera o painel pedir de novo (nao fica em laco eterno no Bling)
-function retomarIndiceNFDevolucao(emMs) {
-  if (NF_DEV_RETOMADA || NF_DEV_RETOMADAS_SEGUIDAS >= NF_DEV_RETOMADAS_MAX) return;
-  NF_DEV_RETOMADAS_SEGUIDAS++;
-  NF_DEV_RETOMADA = setTimeout(() => { NF_DEV_RETOMADA = null; montarIndiceNFDevolucao().catch(() => {}); }, emMs || 2 * 60 * 1000);
-  if (NF_DEV_RETOMADA.unref) NF_DEV_RETOMADA.unref();
-}
-// no boot: se a ultima montagem ficou pela metade (deploy ou queda no meio), continua de onde parou
-async function retomarIndiceNFDevolucaoNoBoot() {
-  if (await leituraNfDevGood.carregar() && leituraNfDevGood.pendente()) retomarIndiceNFDevolucao(1000);
-}
+// (Codex #758) os relogios sao da peca (um so pras tres empresas): param na drenagem do deploy, tem limite de tentativas
+// (15 seguidas, ~30 min; depois espera o painel pedir), tentam de novo o armazem que estava fora e regravam sozinhos.
+leituraNfDevGood.ligar(() => montarIndiceNFDevolucao());
+function retomarIndiceNFDevolucao(emMs) { leituraNfDevGood.retomar(emMs); }
 
 async function montarIndiceNFDevolucao(maxPaginas) {
   // b339 - o guard usava NF_DEV_INDICE.size: se as notas recentes fossem todas
@@ -6083,7 +6075,7 @@ async function montarIndiceNFDevolucao(maxPaginas) {
       NF_DEV_INDICE_TS = parcial ? (Date.now() - NF_DEV_TTL + 2 * 60 * 1000) : Date.now();
       // 31/12/2026 - guarda o que foi lido e, se ficou parcial, REFAZ SOZINHO ate acabar (so le o que faltou)
       await leituraNfDevGood.fechar(!parcial);
-      if (parcial) retomarIndiceNFDevolucao(); else NF_DEV_RETOMADAS_SEGUIDAS = 0;
+      if (parcial) retomarIndiceNFDevolucao(); else leituraNfDevGood.zerarTentativas();
     } catch (e) { retomarIndiceNFDevolucao(); /* mantem o indice anterior, e tenta de novo (com o limite de tentativas) */ }
     finally { NF_DEV_CARREGANDO = null; }
   })();
@@ -6165,7 +6157,7 @@ app.get('/api/admin/indice-nf-devolucao', requerAdmin, async (req, res) => {
   try {
     // 31/12/2026 - a 1a montagem dos 180 dias le centenas de notas e passa de um minuto: a rota espera ate 25 s e
     // responde com o que ha, dizendo que ainda esta montando (a montagem segue sozinha por tras)
-    NF_DEV_RETOMADAS_SEGUIDAS = 0;   // o admin pediu: as tentativas automaticas voltam a valer
+    leituraNfDevGood.zerarTentativas();   // o admin pediu: as tentativas automaticas voltam a valer
     await Promise.race([montarIndiceNFDevolucao(Number(req.query.paginas || 5)), new Promise((r) => setTimeout(r, 25000))]);
     const mapa = {};
     for (const [ped, info] of NF_DEV_INDICE) mapa[ped] = info;
@@ -9285,7 +9277,7 @@ const ESPACO = Number(process.env.BOOT_ESPACO_MS || 120000);   // 2 min
 // servico (o teste freio-da-hospedeira acusa qualquer kick fora disto).
 const agendaGood = GOOD_DESLIGADA ? { daquiA() {}, intervalo() {} } : drenagem;
 agendaGood.daquiA(() => magalu.preAquecer(), 20 * 1000);
-agendaGood.daquiA(() => retomarIndiceNFDevolucaoNoBoot().catch(() => {}), 90 * 1000);   // 31/12/2026 - montagem do indice de NF de devolucao que ficou pela metade
+agendaGood.daquiA(() => { leituraNfDevGood.noBoot(); }, 90 * 1000);   // 31/12/2026 - montagem do indice de NF de devolucao que ficou pela metade
 // ⚠️ RESOLUCAO DO CONFLITO (b273) — os dois lados estavam certos sobre
 // coisas DIFERENTES, entao junto em vez de escolher:
 //

@@ -43,9 +43,9 @@ function mundo(notas) {
   return { chamar, pedidos, falharDetalhe, falharLista: (v) => { falharLista = v; } };
 }
 function armazemDeMentira() {
-  const disco = {}; let gravacoes = 0, leituraFalha = false;
-  return { disco, gravacoes: () => gravacoes, quebrarLeitura: (v) => { leituraFalha = v; },
-    salvar: async (nome, obj) => { gravacoes++; disco[nome] = JSON.parse(JSON.stringify(obj)); return { ok: true }; },
+  const disco = {}; let gravacoes = 0, leituraFalha = false, gravacaoFalha = false;
+  return { disco, gravacoes: () => gravacoes, quebrarLeitura: (v) => { leituraFalha = v; }, quebrarGravacao: (v) => { gravacaoFalha = v; },
+    salvar: async (nome, obj) => { if (gravacaoFalha) return { ok: false, erro: 'fora do ar' }; gravacoes++; disco[nome] = JSON.parse(JSON.stringify(obj)); return { ok: true }; },
     carregarComEstado: async (nome) => (leituraFalha ? { ok: false, erro: 'fora do ar' } : { ok: true, obj: disco[nome] ? JSON.parse(JSON.stringify(disco[nome])) : null }) };
 }
 const agora = Date.now();
@@ -53,7 +53,9 @@ const quando = (dias) => new Date(agora - dias * DIA - 3600e3).toISOString().rep
 // 1 nota de entrada a cada 2 dias, de hoje ate 170 dias atras = 86 notas (so ~15 cabem nos ultimos 30 dias)
 const NOTAS = []; for (let d = 0; d <= 170; d += 2) NOTAS.push({ id: 1000 + d, numero: String(5000 + d), serie: 1, dataEmissao: quando(d), situacao: 5, contato: { nome: 'Cliente ' + d } });
 NOTAS.sort((a, b) => (a.dataEmissao < b.dataEmissao ? 1 : -1));
-const novaPeca = (m, arm, extra) => criar(Object.assign({ armazem: arm, chamar: m.chamar, tipo: () => '0', dias: () => 180, pausaMs: 0, salvarACada: 10 }, extra || {}));
+const novaPeca = (m, arm, extra) => criar(Object.assign({ armazem: arm, chamar: m.chamar, tipo: () => '0', dias: () => 180, pausaMs: 0, salvarACada: 10, agendar: () => {} }, extra || {}));
+// um relogio de mentira: guarda o que foi agendado e roda quando o teste manda
+function relogio() { const fila = []; return { agendar: (fn, ms) => { fila.push({ fn, ms }); }, fila, rodar: async () => { const a = fila.splice(0); for (const x of a) await x.fn(); await new Promise((r) => setImmediate(r)); return a.length; } }; }
 async function montar(peca) { const L = await peca.listar(); let lidas = 0, falhou = 0; for (const it of L.ids) { const r = await peca.detalhe(it); if (r.ok) lidas++; else falhou++; } return { L, lidas, falhou }; }
 
 (async () => {
@@ -137,6 +139,73 @@ async function montar(peca) { const L = await peca.listar(); let lidas = 0, falh
     ok(L6.truncada === true && L6.chamadas === 3 && L6.ids.length < NOTAS.length, '  teto de chamadas de lista: avisa `truncada` (a montagem fica parcial)');
   }
 
+  // ── 4b) (Codex #758) OS RELOGIOS: refazer a montagem, o boot com o armazem fora do ar, e a gravacao que falhou
+  {
+    // refazer a montagem: um agendamento por vez, com limite; zerar devolve as tentativas
+    const rel = relogio(); let montagens = 0;
+    const p = novaPeca(mundo(NOTAS), armazemDeMentira(), { agendar: rel.agendar, tentativasMax: 3 });
+    ok(p.retomar() === false, '  sem montagem ligada, retomar nao agenda nada');
+    p.ligar(async () => { montagens++; });
+    ok(p.retomar() === true && p.retomar() === false && rel.fila.length === 1 && rel.fila[0].ms === 2 * 60 * 1000, '⚠️ retomar: UM agendamento por vez, pra daqui a 2 minutos');
+    await rel.rodar(); p.retomar(); await rel.rodar(); p.retomar(); await rel.rodar();
+    ok(montagens === 3 && p.retomar() === false && rel.fila.length === 0, '⚠️ no maximo 3 tentativas seguidas (o limite): a 4a nao e agendada — nao vira laco no Bling');
+    p.zerarTentativas();
+    ok(p.retomar() === true, '  zeradas (a montagem fechou, ou o admin pediu): volta a agendar');
+
+    // o boot com o armazem FORA DO AR: pergunta de novo, e quando ele volta a montagem pendente e retomada
+    const arm = armazemDeMentira();
+    const m1 = mundo(NOTAS); const antes = novaPeca(m1, arm);
+    const L = await antes.listar(); for (const it of L.ids.slice(0, 12)) await antes.detalhe(it);   // ficou pela metade e "caiu"
+    arm.quebrarLeitura(true);
+    const rel2 = relogio(); let retomou = 0;
+    const p2 = novaPeca(mundo(NOTAS), arm, { agendar: rel2.agendar });
+    p2.ligar(async () => { retomou++; });
+    const r1 = await p2.noBoot();
+    ok(r1 === false && rel2.fila.length === 1 && retomou === 0, '⚠️ boot com o armazem fora do ar: nao desiste — agenda perguntar de novo');
+    arm.quebrarLeitura(false);
+    await rel2.rodar();          // pergunta de novo: agora leu, viu a montagem pendente e agendou a retomada
+    await rel2.rodar();          // a retomada
+    ok(retomou === 1, '⚠️ o armazem voltou: a montagem que tinha ficado pela metade e retomada sozinha');
+
+    // a GRAVACAO falhou no fim da montagem: e refeita sozinha, sem depender de outra montagem
+    const arm3 = armazemDeMentira(); const rel3 = relogio();
+    const m3 = mundo(NOTAS.slice(0, 8)); const p3 = novaPeca(m3, arm3, { agendar: rel3.agendar });
+    await p3.carregar();
+    arm3.quebrarGravacao(true);
+    await montar(p3); const g = await p3.fechar(true);
+    ok(g.ok === false && !arm3.disco['nf-dev-detalhes'] && rel3.fila.length === 1 && p3.estado().gravacao_pendente === true, '⚠️ a gravacao falhou: nada no armazem ainda, e a regravacao fica agendada');
+    await rel3.rodar();
+    ok(!arm3.disco['nf-dev-detalhes'] && rel3.fila.length === 1, '  armazem ainda fora: tenta de novo depois');
+    arm3.quebrarGravacao(false);
+    await rel3.rodar();
+    ok(arm3.disco['nf-dev-detalhes'] && Object.keys(arm3.disco['nf-dev-detalhes'].notas).length === 8 && arm3.disco['nf-dev-detalhes'].completo === true && rel3.fila.length === 0 && m3.pedidos.detalhe.length === 8,
+      '⚠️ o armazem voltou: as 8 notas lidas sao gravadas SEM ler o Bling de novo (e sem esperar outra montagem)');
+
+    // o guardado que chega DEPOIS de uma montagem (armazem fora no comeco) nao passa por cima do que acabou de ser lido
+    const arm4 = armazemDeMentira();
+    arm4.disco['nf-dev-detalhes'] = { v: 1, completo: true, em: 1, notas: { '1000': { s: '5', d: { situacao: 5, numeroPedidoLoja: 'VELHO', itens: [] } }, '7777': { s: '5', d: { situacao: 5, numeroPedidoLoja: 'SO-NO-ARQUIVO', itens: [] } } } };
+    arm4.quebrarLeitura(true);
+    const rel4 = relogio(); const m4 = mundo(NOTAS.slice(0, 5)); const p4 = novaPeca(m4, arm4, { agendar: rel4.agendar });
+    await montar(p4); await p4.fechar(true);
+    arm4.quebrarLeitura(false);
+    await rel4.rodar();
+    const d4 = arm4.disco['nf-dev-detalhes'].notas;
+    ok(d4['1000'] && d4['1000'].d.numeroPedidoLoja === 'PED-1000' && d4['7777'] && d4['7777'].d.numeroPedidoLoja === 'SO-NO-ARQUIVO', '⚠️ guardado lido depois da montagem: a nota lida agora vale (nao volta a velha) e a que so estava no arquivo nao se perde');
+
+    // o relogio de verdade e o da DRENAGEM: quem esta saindo num deploy nao comeca montagem
+    const fonte = fs.readFileSync(path.join(__dirname, '..', 'lib', 'nf-dev-leitura.js'), 'utf8');
+    ok(/agendar = drenagem\.daquiA/.test(fonte) && !/setTimeout\(\s*(async\s*)?\(\)\s*=>\s*\{\s*(regravarAgendado|montagemAgendada)/.test(fonte), '⚠️ o relogio padrao e o da drenagem (drenagem.daquiA): para no SIGTERM do deploy');
+    const dren = require('../lib/drenagem');
+    let rodouDepois = false; const p5 = criar({ armazem: null, chamar: async () => ({ ok: false }), esperaMs: 30 });
+    p5.ligar(async () => { rodouDepois = true; });
+    p5.retomar();
+    // simula o SIGTERM: a drenagem cancela os relogios registrados
+    const antesDren = dren.estaDrenando();
+    if (!antesDren) { dren.ligar(); process.emit('SIGTERM'); }
+    await new Promise((r) => setTimeout(r, 120));
+    ok(rodouDepois === false && dren.estaDrenando() === true, '⚠️ com o processo em drenagem (SIGTERM), a montagem agendada NAO comeca');
+  }
+
   // ── 5) a ligacao nas duas rotas
   for (const [nome, arq, peca, montarNome] of [['GOOD (server.js)', 'server.js', 'leituraNfDevGood', 'montarIndiceNFDevolucao'], ['AMB/Girassol (app-AMB.js)', path.join('amb-devolucoes', 'app-AMB.js'), 'leituraNfDev', 'montarIndiceNFDevolucaoAMB']]) {
     const src = fs.readFileSync(path.join(__dirname, '..', arq), 'utf8');
@@ -147,8 +216,9 @@ async function montar(peca) { const L = await peca.listar(); let lidas = 0, falh
     ok(/if \(L\.falhou \|\| L\.truncada\) falhaLista = true;/.test(fn), '⚠️ ' + nome + ': lista que falhou ou foi cortada deixa a montagem PARCIAL');
     ok(new RegExp('await ' + peca + '\\.fechar\\(!parcial\\);\\s*\\n\\s*if \\(parcial\\) retomar').test(fn), '⚠️ ' + nome + ': no fim guarda, e se ficou parcial REFAZ sozinho');
     ok(/if \(falhaLista && !ids\.length\) \{ retomar\w+\(\); return; \}/.test(fn) && /\} catch \(e\) \{ retomar\w+\(\);/.test(fn) && !/if \(falhaLista && !ids\.length\) return;/.test(fn), '⚠️ (Codex #758) ' + nome + ': a lista que falhou logo de cara (e a montagem que estourou) TAMBEM agendam a nova tentativa');
-    ok(new RegExp(peca + '\\.pendente\\(\\)').test(src), '⚠️ ' + nome + ': no boot, montagem pendente e retomada');
-    ok(/RETOMADAS_MAX/.test(src), '  ' + nome + ': as tentativas automaticas tem limite (nao viram laco eterno no Bling)');
+    ok(new RegExp(peca + '\\.ligar\\(\\(\\) => ' + montarNome + '\\(\\)\\)').test(src) && new RegExp(peca + '\\.noBoot\\(\\)').test(src) && new RegExp(peca + '\\.zerarTentativas\\(\\)').test(fn),
+      '⚠️ (Codex #758) ' + nome + ': os relogios sao os da peca (ligar, noBoot, zerarTentativas)');
+    ok(!/setTimeout\([^)]*montarIndiceNFDevolucao/.test(src) && !/RETOMADAS/.test(src), '  ' + nome + ': nenhum relogio solto de retomada na rota (so o da drenagem, pela peca)');
     const rota = src.slice(j, j + 1500);
     ok(/Promise\.race\(\[montarIndiceNFDevolucao/.test(rota) && /montando: !!/.test(rota) && new RegExp('leitura: ' + peca + '\\.estado\\(\\)').test(rota), '⚠️ ' + nome + ': a rota nao fica presa na 1a montagem e diz que ainda esta montando');
   }
