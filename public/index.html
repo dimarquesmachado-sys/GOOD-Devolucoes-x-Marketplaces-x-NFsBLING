@@ -847,7 +847,11 @@
   <!-- 31/12/2026 - A BARRA DOS SISTEMAS, a mesma do Checkout, do Dashboard, do WMS e do DRE (o dono: "o Devolucoes nao ta no
        padrao de menu, pra ir pros outros servicos ... tanto celular, qto desktop ... todas empresas"). So pro ADMIN
        (data-so-admin: a barra nao nasce sozinha) - o estoquista nao ve os atalhos. Quem manda mostrar e o auth.js, quando a
-       sessao e de admin; o onload cobre o caso de a barra chegar DEPOIS do login. Servico fora do ar = a tela segue igual. -->
-  <script defer data-so-admin src="https://mover-pedidos-aguardando-x-atendido.onrender.com/comum/nav.js" onload="if(window.__ehAdmin&&window.navPaineisMostrar)window.navPaineisMostrar()"></script>
+       sessao e de admin; o script logo abaixo cobre o caso de o login responder ANTES de a barra chegar. Servico fora do ar = a tela segue igual. -->
+  <script defer data-so-admin src="https://mover-pedidos-aguardando-x-atendido.onrender.com/comum/nav.js"></script>
+  <script>
+    // a barra chega (ou nao) antes do DOMContentLoaded; se o login de admin ja respondeu antes dela, mostra aqui
+    document.addEventListener('DOMContentLoaded', function () { if (window.__ehAdmin && window.navPaineisMostrar) window.navPaineisMostrar(); });
+  </script>
 </body>
 </html>
