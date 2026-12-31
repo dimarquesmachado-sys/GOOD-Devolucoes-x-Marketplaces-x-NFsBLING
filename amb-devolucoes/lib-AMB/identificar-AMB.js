@@ -1631,7 +1631,8 @@ app.get('/api/devolucao/identificar/:codigo', requerLogin, async (req, res) => {
   // v4.13 - POR QUE voltou + o resumo do caso (o ML explica em portugues)
   try {
     // (Codex #753) pedido montado so pela nota nao tem os campos de reclamacao do marketplace: sem classificar (nao sei != nao houve)
-    const mot = (order && order.so_da_nota) ? null : classificarMotivoDevolucao(order, shipment);
+    let mot = null;
+    if (!(order && order.so_da_nota)) mot = classificarMotivoDevolucao(order, shipment);
     if (mot) {
       if (mot.reclamacao_id) {
         const ctx = await contextoDaReclamacao(mot.reclamacao_id);

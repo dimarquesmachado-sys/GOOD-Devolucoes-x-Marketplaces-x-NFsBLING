@@ -75,7 +75,7 @@ const doMl = { fonte: 'ml', numero: '12345', serie: '1', chaveAcesso: CHAVE, val
     try { bloco = entreMarcadores(src, 'if (!order && nfData && nfData.chaveAcesso) {', "tipo: 'sem_order',"); } catch (e) { bloco = ''; }
     ok(/await vendaPelaNota\(nfData, \{ resolverIdNFPorChave, buscarNFePorId \}\)/.test(bloco), '⚠️ ' + nome + ': sem pedido e com a chave da nota, segue pela nota ANTES do aviso de "sem venda"');
     ok(/if \(pelaNota\.order\) \{\s*order = pelaNota\.order;/.test(bloco) && /nfData = Object\.assign\(\{\}, nfData, pelaNota\.nf\)/.test(bloco), '  ' + nome + ': o pedido e a nota achados entram no resultado');
-    ok(/const mot = \(order && order\.so_da_nota\) \? null : classificarMotivoDevolucao\(order, shipment\);/.test(src) && !/const mot = classificarMotivoDevolucao\(/.test(src), '⚠️ (Codex #753) ' + nome + ': pedido so da nota NAO passa pela classificacao do motivo (nao ha dado de reclamacao)');
+    ok(/let mot = null;\n\s*if \(!\(order && order\.so_da_nota\)\) mot = classificarMotivoDevolucao\(order, shipment\);/.test(src) && (src.match(/classificarMotivoDevolucao\(order, shipment\)/g) || []).length === 1, '⚠️ (Codex #753) ' + nome + ': pedido so da nota NAO passa pela classificacao do motivo (nao ha dado de reclamacao)');
     ok(/\n  if \(!order\) \{\n\s*resultado\.avisos\.push\(\{\n\s*$/.test(bloco), '  ' + nome + ': se a nota nao trouxe o pedido, o aviso continua');
   }
 
