@@ -2354,17 +2354,20 @@ app.put('/api/admin/registrar-devolucao-gerada/:id', requerAdmin, async (req, re
     // 22/12/2026 (auditoria do Codex A298) - gravacao CONDICIONAL e conferida (lib/registro-nf-devolucao.js): gravava so
     // pelo id do card — o registro atrasado trocava a NF que o card ja tinha, e com o card apagado (zero linhas, sem
     // erro) respondia ok:true: a extensao tirava a pendencia e a NF ficava sem card.
+    // 01/01/2027 (GPT GW02) - o DEPOSITO em que a nota entrou vai na mesma gravacao do vinculo
     const r = await registrarNFDevolucao(supabase, TAB, id, { idBling: nf_devolucao_id_bling, numero: nf_devolucao_numero,
-      extras: { nf_devolucao_gerada_em: new Date().toISOString() } });
-    // 31/12/2026 - o DEPOSITO em que a nota entrou (lib/nf-devolucao-deposito.js): gravado DEPOIS do registro e a parte —
-    // sem a coluna (o SQL nao rodou) ou com falha aqui, o registro da NF continua valendo e a resposta diz o que houve
-    if (r.status === 200 && r.corpo && r.corpo.ok === true && (req.body || {}).deposito_nome != null) {
-      r.corpo = Object.assign({}, r.corpo, { deposito: await require('../../lib/nf-devolucao-deposito').gravar(supabase, TAB, id, nf_devolucao_id_bling, req.body.deposito_nome) });
-    }
+      extras: { nf_devolucao_gerada_em: new Date().toISOString() }, deposito: req.body.deposito_nome });
     return res.status(r.status).json(r.corpo);
   } catch (e) {
     return res.status(500).json({ ok: false, erro: e.message });
   }
+});
+
+// 01/01/2027 (GPT GW02) - o painel grava o deposito escolhido ANTES de pedir a NF a extensao (lib/nf-devolucao-deposito.js):
+// quem registrar a nota primeiro leva a escolha junto. Nao gravou = o painel nao gera a NF.
+app.put('/api/admin/deposito-da-nf/:id', requerAdmin, async (req, res) => {
+  const r = await nfDeposito.escolher(supabase, TAB, String(req.params.id || '').trim(), (req.body || {}).deposito_nome);
+  return res.status(r.ok ? 200 : r.status).json(r);
 });
 
 // API: marcar como concluido

@@ -1278,12 +1278,7 @@ router.put('/api/admin/registrar-devolucao-gerada/:id', auth.requerAdmin, async 
   // 22/12/2026 (auditoria do Codex A298) - a MESMA regra e o MESMO formato da GOOD (lib/registro-nf-devolucao.js): nao troca
   // a NF que o card ja tem, e o card ausente ou a falha do banco voltam com o HTTP de erro (era 200 com ok:false).
   const r = await require('../lib/registro-nf-devolucao').registrarNFDevolucao(db.cliente(), db.tabelas.devolucoes, req.params.id,
-    { idBling: nf_devolucao_id_bling, numero: nf_devolucao_numero });
-  // 31/12/2026 - o DEPOSITO em que a nota entrou (lib/nf-devolucao-deposito.js), a mesma regra da outra rota: depois do
-  // registro e a parte — sem a coluna ou com falha aqui, o registro da NF continua valendo
-  if (r.status === 200 && r.corpo && r.corpo.ok === true && nf_devolucao_id_bling && (req.body || {}).deposito_nome != null) {
-    r.corpo = Object.assign({}, r.corpo, { deposito: await require('../lib/nf-devolucao-deposito').gravar(db.cliente(), db.tabelas.devolucoes, req.params.id, nf_devolucao_id_bling, req.body.deposito_nome) });
-  }
+    { idBling: nf_devolucao_id_bling, numero: nf_devolucao_numero, deposito: req.body.deposito_nome });   // GPT GW02: o deposito, na mesma gravacao
   res.status(r.status).json(r.corpo);
 });
 

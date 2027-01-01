@@ -113,10 +113,7 @@ function banco(linhas, { semColuna = false, erro = null } = {}) {
   const ler = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
   const painel = ler('amb-devolucoes/public-AMB/js-AMB/painel-gerar-nf.js');
   ok((painel.match(/deposito_nome: nomeDoDepositoEscolhido\(/g) || []).length === 2, '⚠️ E — o painel manda o nome do depósito nos DOIS registros (a esteira e o modal de um card)');
-  for (const [arq, marca] of [['amb-devolucoes/lib-AMB/rotas-admin-AMB.js', "require('../../lib/nf-devolucao-deposito').gravar(supabase, TAB, id, nf_devolucao_id_bling, req.body.deposito_nome)"],
-    ['amb-devolucoes/app-AMB.js', "require('../lib/nf-devolucao-deposito').gravar(db.cliente(), db.tabelas.devolucoes, req.params.id, nf_devolucao_id_bling, req.body.deposito_nome)"]]) {
-    ok(ler(arq).includes(marca), '⚠️ a rota registrar-devolucao-gerada de ' + arq + ' grava o depósito (pela peça única)');
-  }
+  // 01/01/2027 (GPT GW02): quem grava e a peca do registro, junto com o vinculo (test/nf-devolucao-deposito-intencao.test.js roda as rotas)
   const sql = ler('sql/2026-12-31-nf-devolucao-deposito.sql');
   ok(['devolucoes', 'devolucoes_amb', 'devolucoes_girassol'].every((tb) => sql.includes('alter table public.' + tb + ' add column if not exists nf_devolucao_deposito text;')), '  o SQL acrescenta a coluna nas três tabelas (e pode rodar de novo)');
 
