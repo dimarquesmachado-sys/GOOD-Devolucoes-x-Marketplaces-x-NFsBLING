@@ -1245,8 +1245,17 @@ router.post('/api/triagem/:id/lancar-estoque', auth.requerAdmin, async (req, res
       depositos_validos: deps.ok ? deps.depositos : null });
   }
 
+  // 01/01/2027 (GPT GW01) - a mesma regra do full-lancar-estoque: o deposito desta NOTA e gravado ANTES do POST
+  const nfDeposito = require('../lib/nf-devolucao-deposito');
+  const decidiu = await nfDeposito.antesDeLancar(db.cliente(), db.tabelas.devolucoes, t.id, t.nf_devolucao_id_bling, dep.descricao);
+  if (!decidiu.pode) return res.status(503).json({ ok: false, deposito_nao_registrado: true, erro: decidiu.erro });
+
   const r = await bling.lancarEstoqueNf(t.nf_devolucao_id_bling, dep.id);
-  if (!r.ok) return res.status(502).json(r);
+  if (!r.ok) {
+    const st = Number(r.status) || 0;   // recusa certa (4xx): a decisao volta ao que era; sem resposta ou 5xx ele PODE ter lancado: fica
+    if (st >= 400 && st < 500 && st !== 408) await nfDeposito.desfazer(db.cliente(), db.tabelas.devolucoes, t.id, t.nf_devolucao_id_bling, decidiu.decisao);
+    return res.status(502).json(r);
+  }
 
   // marca no card; se as colunas nao existirem no banco, segue ok
   const upd = await db.atualizarTriagem(t.id, {
@@ -1254,7 +1263,7 @@ router.post('/api/triagem/:id/lancar-estoque', auth.requerAdmin, async (req, res
     estoque_deposito: dep.descricao,
   });
   res.json({ ok: true, deposito: dep.descricao,
-    persistiu: upd.ok, aviso: upd.ok ? null : ('lancou no Bling, mas nao gravou no card: ' + upd.erro) });
+    persistiu: upd.ok, aviso: [upd.ok ? null : 'lancou no Bling, mas nao gravou no card: ' + upd.erro, decidiu.aviso].filter(Boolean).join('; ') || null });
 });
 
 /** NF de devolucao gerada no Bling -> registra o numero no card. */
