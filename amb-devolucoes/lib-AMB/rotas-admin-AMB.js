@@ -805,8 +805,8 @@ app.post('/api/admin/full-lancar-estoque/:id', requerAdmin, async (req, res) => 
         return res.status(502).json({ ok: false, incerto: true,
           erro: 'o Bling nao confirmou o lancamento (' + (st ? 'HTTP ' + st : 'sem resposta') + ': ' + detalhe + ') — ele PODE ter lancado. Confira o estoque no Bling antes de tentar de novo; o card ficou marcado "em andamento" pra nao dobrar.' });
       }
-      // o Bling NAO lancou: a decisao do deposito volta ao que era (GW01) e a reserva tambem (so se ainda for a minha)
-      await nfDeposito.desfazer(supabase, TAB, req.params.id, reg.nf_devolucao_id_bling, decidiu.decisao);
+      // o Bling NAO lancou: devolve a reserva (so se ainda for a minha) — e, junto com ela, a decisao do deposito (GW01)
+      await nfDeposito.desfazer(supabase, TAB, req.params.id, reg.nf_devolucao_id_bling, decidiu.decisao, marca);
       let liberou = false;
       try {
         const { error: eL } = await supabase.from(TAB).update({ estoque_lancado_em: null, estoque_deposito: null }).eq('id', req.params.id).eq('estoque_deposito', marca);

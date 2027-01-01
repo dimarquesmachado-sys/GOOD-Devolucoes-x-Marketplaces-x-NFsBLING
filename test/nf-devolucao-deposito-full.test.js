@@ -89,7 +89,8 @@ const falharDeposito = (cx, mensagem) => { cx.pg.ganchos.interceptar = (p) => (p
       // 5. o Bling recusou com certeza × nao confirmou
       m.resposta = () => ({ ok: false, status: 400, error: { error: { message: 'nao' } } });
       r = await m[rota](5, '8200');
-      ok(r.status === 502 && m.card(5)[C] === null, '[DEPOSITO-GW01]   o Bling RECUSOU (400): a decisao volta ao que era (nada entrou em DEFEITOS)');
+      if (rota === 'full') ok(r.status === 502 && m.card(5)[C] === null && m.card(5).estoque_lancado_em === null && m.card(5).estoque_deposito === null, '[DEPOSITO-GW01]   o Bling RECUSOU (400): a decisao e a reserva voltam ao que eram (nada entrou em DEFEITOS)');
+      else ok(r.status === 502 && m.card(5)[C] === '505:DEFEITOS', '[DEPOSITO-GW01]   Codex #764: recusado, a rota SEM reserva nao recua (outro pedido pode ter lancado com a mesma decisao)');
       m.resposta = () => ({ ok: false, status: 504, error: { error: { message: 'timeout' } } });
       r = await m[rota](5, '8200');
       ok(r.status === 502 && m.card(5)[C] === '505:DEFEITOS', '[DEPOSITO-GW01]   o Bling NAO CONFIRMOU (504): a decisao FICA (ele pode ter lancado) — defeito, nunca boa');
@@ -107,17 +108,30 @@ const falharDeposito = (cx, mensagem) => { cx.pg.ganchos.interceptar = (p) => (p
       ok(r.status === 200 && m.card(5)[C] === '605:DEFEITOS' && /continua tratando as pecas dela como defeito/.test(r.corpo.aviso || ''), '[DEPOSITO-GW01]   a nota dizia DEFEITOS e lancaram em GERAL: NAO afrouxa sozinho, e avisa');
       m.resposta = () => ({ ok: false, status: 422, error: {} });
       r = await m[rota](6, '8200');
-      ok(r.status === 502 && m.card(6)[C] === '601:GERAL', '  recusado pelo Bling: devolve exatamente o valor de antes (nao apaga)');
+      ok(r.status === 502 && m.card(6)[C] === (rota === 'full' ? '601:GERAL' : '606:DEFEITOS'), '  recusado pelo Bling: ' + (rota === 'full' ? 'devolve exatamente o valor de antes (nao apaga)' : 'fica'));
       await m.pg.parar();
     }
     // 7. so na rota do FULL: a fila do Bling estourou (nada saiu) e a excecao sem resposta
-    const m = await montar(tabela, [card(1, '701'), card(2, '702')]);
+    const m = await montar(tabela, [card(1, '701'), card(2, '702'), card(3, '703'), card(4, '704')]);
     m.resposta = () => Object.assign(new Error('fila cheia'), { filaEstourou: true });
     let r = await m.full(1, '8200');
     ok(r.status === 503 && m.card(1)[C] === null && m.card(1).estoque_lancado_em === null, '  fila do Bling cheia (nada saiu): a decisao e a reserva voltam');
     m.resposta = () => new Error('socket hang up');
     r = await m.full(2, '8200');
     ok(r.status === 502 && r.corpo.incerto === true && m.card(2)[C] === '702:DEFEITOS' && /^LANCANDO/.test(m.card(2).estoque_deposito), '  conexao caiu no meio (incerto): as duas marcas ficam');
+    // 8. Codex #764: o "lancar mesmo assim" passa por cima de um lancamento em andamento e da certo; o primeiro e recusado DEPOIS
+    let soltarA = null, entrouA = null; const chegou = new Promise((s) => { entrouA = s; });
+    let vez = 0;
+    m.resposta = () => { vez += 1; if (vez > 1) return { ok: true, status: 200, data: {} }; entrouA(); return new Promise((s) => { soltarA = () => s({ ok: false, status: 400, error: {} }); }); };
+    const pa = m.full(3, '8200'); await chegou;
+    const rb = await m.full(3, '8200', { forcar: true });
+    soltarA(); const ra = await pa;
+    ok(rb.status === 200 && ra.status === 502 && m.card(3)[C] === '703:DEFEITOS' && m.card(3).estoque_deposito === 'DEFEITOS' && JSON.stringify(m.wms('703')) === '{"boas":0,"defeito":1}',
+      '[DEPOSITO-GW01] Codex #764: o recuo do lancamento recusado NAO apaga a decisao do que deu certo');
+    // 9. a nota do card foi trocada (e ja com o deposito dela) enquanto o Bling recusava: o recuo nao passa por cima, e a reserva sai
+    m.resposta = () => { Object.assign(m.card(4), { nf_devolucao_id_bling: '799', [C]: '799:GERAL' }); return { ok: false, status: 400, error: {} }; };
+    r = await m.full(4, '8200');
+    ok(r.status === 502 && m.card(4)[C] === '799:GERAL' && m.card(4).estoque_lancado_em === null, '  a nota trocou no meio: a decisao da nota nova fica, a reserva e devolvida');
     await m.pg.parar();
   }
   console.log(falhas ? '\n=== ' + falhas + ' FALHA(S) ===' : '\n=== TODOS OS CASOS PASSARAM ===');

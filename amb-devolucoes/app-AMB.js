@@ -1251,11 +1251,8 @@ router.post('/api/triagem/:id/lancar-estoque', auth.requerAdmin, async (req, res
   if (!decidiu.pode) return res.status(503).json({ ok: false, deposito_nao_registrado: true, erro: decidiu.erro });
 
   const r = await bling.lancarEstoqueNf(t.nf_devolucao_id_bling, dep.id);
-  if (!r.ok) {
-    const st = Number(r.status) || 0;   // recusa certa (4xx): a decisao volta ao que era; sem resposta ou 5xx ele PODE ter lancado: fica
-    if (st >= 400 && st < 500 && st !== 408) await nfDeposito.desfazer(db.cliente(), db.tabelas.devolucoes, t.id, t.nf_devolucao_id_bling, decidiu.decisao);
-    return res.status(502).json(r);
-  }
+  // (Codex #764) recusado, a decisao NAO volta: esta rota nao reserva o lancamento, e outro pedido pode ter lancado com ela
+  if (!r.ok) return res.status(502).json(r);
 
   // marca no card; se as colunas nao existirem no banco, segue ok
   const upd = await db.atualizarTriagem(t.id, {
