@@ -69,6 +69,54 @@
       return achado && achado.descricao ? String(achado.descricao) : null;
     }
 
+    // 01/01/2027 (GPT GW02) - A ESCOLHA DO DEPOSITO FICA NO CARD ANTES DE PEDIR A NF. A extensao registra a nota antes deste painel
+    // e nao sabe o deposito: com o painel fechado no meio, a nota entrava em DEFEITOS e o WMS nao ficava sabendo. Nao gravou =
+    // a NF NAO e gerada (nada aconteceu ainda: e so tentar de novo).
+    async function gravarDepositoEscolhido(devolucaoId, idDeposito) {
+      const idDep = idDeposito || DEPOSITOS_AMB.geral || '';
+      if (!idDep) return;   // nenhum deposito escolhido nesta tela: nao ha escolha a guardar
+      const nome = nomeDoDepositoEscolhido(idDep);
+      if (!nome) throw new Error('A NF NÃO foi gerada: não sei o nome do depósito escolhido. Atualize a página e tente de novo.');
+      let erro = 'sem resposta do servidor';
+      for (let t = 0; t < 3; t++) {
+        if (t) await new Promise((s) => setTimeout(s, 800));
+        try {
+          const r = await fetch(`${window.APP_BASE || ''}/api/admin/deposito-da-nf/${devolucaoId}`, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deposito_nome: nome }),
+          });
+          let j = null; try { j = await r.json(); } catch (e) { j = null; }
+          if (r.ok && j && j.ok === true) return;
+          erro = (j && j.erro) || ('HTTP ' + r.status);
+          if (r.status < 500) break;   // recusa do servidor (sessao, card apagado): repetir nao muda
+        } catch (e) { erro = String((e && e.message) || e); }
+      }
+      throw new Error('A NF NÃO foi gerada: não consegui gravar que ela entra no depósito ' + nome + ' (' + erro + '). Tente de novo.');
+    }
+
+    // Registra no card a NF gerada, com o deposito. → { registrou, depositoPendente: texto|null, aviso: texto|null }
+    // `deposito_pendente` = a nota ESTA vinculada e so o deposito falta: repete o registro (nunca gera outra NF).
+    async function registrarNFNoCard(devolucaoId, corpo) {
+      let pendente = null;
+      for (let t = 0; t < 3; t++) {
+        if (t) await new Promise((s) => setTimeout(s, 800));
+        try {
+          const r = await fetch(`${window.APP_BASE || ''}/api/admin/registrar-devolucao-gerada/${devolucaoId}`, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+          });
+          const copia = r.clone();
+          if (await registroConfirmado(r)) { const j = await copia.json(); return { registrou: true, depositoPendente: null, aviso: j.aviso || null }; }
+          let j = null; try { j = await copia.json(); } catch (e) { j = null; }
+          if (!(j && j.deposito_pendente === true)) return { registrou: false, depositoPendente: pendente, aviso: null };
+          pendente = String(j.erro || 'o depósito não ficou registrado');
+        } catch (e) { if (!pendente) return { registrou: false, depositoPendente: null, aviso: null }; }
+      }
+      return { registrou: true, depositoPendente: pendente, aviso: null };
+    }
+    function textoDepositoPendente(numero, motivo) {
+      console.warn('[GW02] deposito pendente:', motivo);   // o motivo tecnico
+      return 'NF ' + numero + ' VINCULADA, DEPÓSITO PENDENTE: o sistema não conseguiu anotar em qual depósito ela entrou. NÃO gere outra NF. Deixe a peça separada, fora das posições de venda.';
+    }
+
     async function gerarDevolucaoSilenciosa(devolucaoId, idNFBling, nfNumero, idDeposito, chaveNF) {
       const qs = idNFBling
         ? `id=${encodeURIComponent(idNFBling)}`
@@ -79,6 +127,7 @@
         throw new Error(dId.erro || 'ID interno da NF não localizado no Bling');
       }
 
+      await gravarDepositoEscolhido(devolucaoId, idDeposito);   // GW02: antes de qualquer nota existir
       const result = await chamarBlingViaBridge({
         idNFOriginal: String(dId.idBling),
         idLoja: dId.idLoja ? String(dId.idLoja) : null,
@@ -100,24 +149,18 @@
       // b719 (P1-06) - o registro aqui e o da extensao sao DUAS tentativas; se as duas falharem, a NF existe no Bling e
       // o card nao sabe — isso tem que aparecer, nao ficar num catch mudo.
       // Codex #590 (P1): a rota da fabrica responde 200 com { ok: false } quando o banco falha — o JSON e que diz.
-      let registrou = false;
-      try {
-        const rReg = await fetch(`${window.APP_BASE || ''}/api/admin/registrar-devolucao-gerada/${devolucaoId}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            nf_devolucao_id_bling: String(result.idNotaDevolucao),
-            nf_devolucao_numero: String(result.numero || ''),
-            deposito_nome: nomeDoDepositoEscolhido(idDeposito || DEPOSITOS_AMB.geral || ''),   // 31/12: o deposito em que a nota entrou fica no card (o WMS obedece)
-          }),
-        });
-        registrou = await registroConfirmado(rReg);
-      } catch (e) { registrou = false; }
+      const reg = await registrarNFNoCard(devolucaoId, {
+        nf_devolucao_id_bling: String(result.idNotaDevolucao),
+        nf_devolucao_numero: String(result.numero || ''),
+        deposito_nome: nomeDoDepositoEscolhido(idDeposito || DEPOSITOS_AMB.geral || ''),   // 31/12: o deposito em que a nota entrou fica no card (o WMS obedece)
+      });
+      const registrou = reg.registrou;
       const autoOk = !!(result.auto_registro && result.auto_registro.ok);
       // Codex #590 (P2): NAO lanca — a NF existe (e, no Geral, ja moveu estoque); a esteira precisa do numero pro
       // lembrete de cancelar estoque e pra NAO concluir um card que ficou sem registro. O erro vai junto no retorno.
-      const erroRegistro = (!registrou && !autoOk)
-        ? ('A NF de devolução ' + (result.numero || result.idNotaDevolucao) + ' FOI CRIADA no Bling, mas o sistema NÃO conseguiu registrar no card (nem este painel, nem a extensão'
+      // GW02: o deposito pendente conta como registro que falhou, mesmo com a nota vinculada pela extensao — o card fica ABERTO
+      const erroRegistro = reg.depositoPendente ? textoDepositoPendente(result.numero || result.idNotaDevolucao, reg.depositoPendente)
+        : (!registrou && !autoOk) ? ('A NF de devolução ' + (result.numero || result.idNotaDevolucao) + ' FOI CRIADA no Bling, mas o sistema NÃO conseguiu registrar no card (nem este painel, nem a extensão'
           + (result.auto_registro && result.auto_registro.erro ? ': ' + result.auto_registro.erro : '') + '). Registre pelo card antes de gerar de novo.')
         : null;
 
@@ -609,6 +652,7 @@
         // valida duplicata, cria a NF e (se emitir) transmite pra SEFAZ.
         // devolucaoId vai junto: a extensao GRAVA o resultado sozinha no
         // sistema, mesmo se este painel desistir de esperar.
+        await gravarDepositoEscolhido(devolucaoId, idDeposito);   // GW02: antes de qualquer nota existir
         const result = await chamarBlingViaBridge({
           idNFOriginal: String(idNFOriginalBling),
           idLoja: idLoja ? String(idLoja) : null,
@@ -628,22 +672,15 @@
         // Registra no Supabase pra nao gerar de novo (nao critico)
         document.getElementById('statusGerar').textContent = 'Registrando no sistema...';
         // b719 (P1-06) - se este registro E o da extensao falharem, avisa: a NF existe no Bling e o card nao sabe
-        let registrou = false;
-        try {
-          const rReg = await fetch(`${window.APP_BASE || ''}/api/admin/registrar-devolucao-gerada/${devolucaoId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              nf_devolucao_id_bling: String(idNFDevolucao),
-              nf_devolucao_numero: String(numeroNF),
-              deposito_nome: nomeDoDepositoEscolhido(idDeposito),   // 31/12: o deposito em que a nota entrou fica no card (o WMS obedece)
-            }),
-          });
-          registrou = await registroConfirmado(rReg);   // Codex #590 (P1): o JSON e que diz
-        } catch (e) {
-          console.warn('Falha ao registrar no Supabase:', e);
-        }
-        if (!registrou && !(result.auto_registro && result.auto_registro.ok)) {
+        const reg = await registrarNFNoCard(devolucaoId, {
+          nf_devolucao_id_bling: String(idNFDevolucao),
+          nf_devolucao_numero: String(numeroNF),
+          deposito_nome: nomeDoDepositoEscolhido(idDeposito),   // 31/12: o deposito em que a nota entrou fica no card (o WMS obedece)
+        });
+        const registrou = reg.registrou;
+        if (reg.depositoPendente) alert('⚠️ ' + textoDepositoPendente(numeroNF, reg.depositoPendente));   // GW02
+        else if (reg.aviso) alert('⚠️ NF de devolução ' + numeroNF + ': ' + reg.aviso);
+        else if (!registrou && !(result.auto_registro && result.auto_registro.ok)) {
           alert('⚠️ A NF de devolução ' + numeroNF + ' FOI CRIADA no Bling, mas o sistema NÃO conseguiu registrar no card (nem este painel, nem a extensão'
             + (result.auto_registro && result.auto_registro.erro ? ': ' + result.auto_registro.erro : '') + '). Registre pelo card antes de gerar de novo.');
         }
@@ -663,6 +700,7 @@
             <div style="font-size:14px; color:#1b5e20;">${selo}</div>
             <div style="font-size:12px; color:#388e3c; margin-top:6px;">ID: ${idNFDevolucao}</div>
           </div>
+          ${reg.depositoPendente ? `<div id="avisoDepositoPendente" style="background:#ffebee; color:#b71c1c; padding:12px 14px; border-radius:8px; margin-bottom:16px; font-size:13px;">⚠️ ${escapeHtml(textoDepositoPendente(numeroNF, reg.depositoPendente))}</div>` : ''}
           <p style="font-size:13px; color:#555; margin-bottom:16px;">${proximos}</p>
           <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
             <button class="btn btn-cinza" onclick="fecharModalGerarDevolucao()">Fechar</button>

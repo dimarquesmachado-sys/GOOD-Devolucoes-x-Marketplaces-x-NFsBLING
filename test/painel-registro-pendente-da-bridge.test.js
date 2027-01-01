@@ -120,7 +120,7 @@ const FALHAS = [
     const resp = (okHttp, j) => ({ ok: okHttp, json: async () => j });
     const [a, b, d, e] = await Promise.all([c.registroConfirmado(resp(true, { ok: true })), c.registroConfirmado(resp(true, { ok: false, erro: 'x' })), c.registroConfirmado(resp(false, { ok: true })), c.registroConfirmado({ ok: true, json: async () => { throw new Error('nao e json'); } })]);
     ok(a === true && b === false && d === false && e === false, '⚠️ registroConfirmado: so 200 + JSON ok:true conta (200 com ok:false, 4xx e nao-JSON = nao registrou)');
-    ok((PG.match(/registrou = await registroConfirmado\(rReg\)/g) || []).length === 2, '  as 2 chamadas usam registroConfirmado');
+    ok((PG.match(/const reg = await registrarNFNoCard\(devolucaoId/g) || []).length === 2 && /if \(await registroConfirmado\(r\)\)/.test(PG), '  as 2 chamadas registram pela mesma funcao, que usa registroConfirmado (01/01/2027, GW02)');
     const gds = fonte(PG, 'gerarDevolucaoSilenciosa');
     ok(/registro_falhou: !!erroRegistro, erro_registro: erroRegistro/.test(gds) && !/throw new Error\('A NF de devolu/.test(gds), '  gerarDevolucaoSilenciosa devolve o resultado com registro_falhou em vez de lancar (o numero sobrevive pro lembrete)');
     const est = fonte(PG, 'rodarEsteira');
