@@ -21,6 +21,7 @@ const { registrarNFDevolucao } = require('../../lib/registro-nf-devolucao');   /
 const { chavesReferenciadas } = require('../../lib/nf-referencias-xml');   // 22/12 (A294): a venda que o XML da devolucao referencia
 const { corrigirMarketplaceExibido } = require('../../lib/marketplace-exibido');   // b813: o canal do card, igual ao do painel
 const { outrosCardsQueLancaram, cardDeOutraVendaComANF } = require('../../lib/nf-devolucao-entre-cards');   // 22/12 (A297)
+const nfDeposito = require('../../lib/nf-devolucao-deposito');   // em que deposito a NF de devolucao entrou (31/12; GPT GW01)
 const { lerFilaInteira, depoisDe } = require('../../lib/fila-inteira');   // 22/12 (A310): a lista da varredura do FULL, inteira e em paginas
 
 module.exports = function registrarRotasAdminNF(app, deps) {
@@ -775,6 +776,16 @@ app.post('/api/admin/full-lancar-estoque/:id', requerAdmin, async (req, res) => 
             + ' — este card e da mesma nota; lancar de novo dobraria o estoque' + presa });
       }
     }
+    /* 01/01/2027 (GPT GW01) - o deposito desta NOTA fica gravado ANTES do POST (lib/nf-devolucao-deposito.js): a escolha ia so
+       pra estoque_deposito, a triagem le outro campo, e o WMS guardava em posicao de venda a peca que entrou em DEFEITOS. */
+    const depObj = listaDeps.find((d) => String(d.id) === String(deposito)) || null;
+    const depNome = depObj ? depObj.descricao : String(deposito);
+    const decidiu = await nfDeposito.antesDeLancar(supabase, TAB, req.params.id, reg.nf_devolucao_id_bling, depNome);
+    if (!decidiu.pode) {
+      let soltou = false;
+      try { const { error: eD } = await supabase.from(TAB).update({ estoque_lancado_em: null, estoque_deposito: null }).eq('id', req.params.id).eq('estoque_deposito', marca); soltou = !eD; } catch (eD) { soltou = false; }
+      return res.status(503).json({ ok: false, deposito_nao_registrado: true, reserva_presa: !soltou, erro: decidiu.erro + (soltou ? '' : ' (a marca de "em andamento" NAO saiu deste card)') });
+    }
     const url = `https://api.bling.com.br/Api/v3/nfe/${reg.nf_devolucao_id_bling}/lancar-estoque/${deposito}`;
     /* Codex #405 (P1): a fila do Bling pode REJEITAR antes de enviar — o chamarBling da GOOD
        LANCA (e.filaEstourou) em vez de devolver; sem este try a rota caia no catch geral (500) com
@@ -794,7 +805,8 @@ app.post('/api/admin/full-lancar-estoque/:id', requerAdmin, async (req, res) => 
         return res.status(502).json({ ok: false, incerto: true,
           erro: 'o Bling nao confirmou o lancamento (' + (st ? 'HTTP ' + st : 'sem resposta') + ': ' + detalhe + ') — ele PODE ter lancado. Confira o estoque no Bling antes de tentar de novo; o card ficou marcado "em andamento" pra nao dobrar.' });
       }
-      // o Bling NAO lancou: devolve a reserva (so se ainda for a minha)
+      // o Bling NAO lancou: devolve a reserva (so se ainda for a minha) — e, junto com ela, a decisao do deposito (GW01)
+      await nfDeposito.desfazer(supabase, TAB, req.params.id, reg.nf_devolucao_id_bling, decidiu.decisao, marca);
       let liberou = false;
       try {
         const { error: eL } = await supabase.from(TAB).update({ estoque_lancado_em: null, estoque_deposito: null }).eq('id', req.params.id).eq('estoque_deposito', marca);
@@ -808,8 +820,6 @@ app.post('/api/admin/full-lancar-estoque/:id', requerAdmin, async (req, res) => 
     console.log(`[FULL-ESTOQUE] ${req.params.id}: estoque lancado (NF dev ${reg.nf_devolucao_numero}, deposito ${deposito})`);
     // b482 - marca no card (some o botao e a trava acima passa a valer). Se as colunas nao
     // existirem nesta tabela, o lancamento JA aconteceu no Bling: responde ok com o aviso.
-    const depObj = listaDeps.find((d) => String(d.id) === String(deposito)) || null;
-    const depNome = depObj ? depObj.descricao : String(deposito);
     let persistiu = false, aviso = null;
     try {
       const { error: errM } = await supabase.from(TAB)
@@ -819,6 +829,7 @@ app.post('/api/admin/full-lancar-estoque/:id', requerAdmin, async (req, res) => 
       // a reserva (LANCANDO...) continua no card: o 2o clique segue barrado mesmo se este update falhar
       if (errM) aviso = 'lancou no Bling; o card ficou marcado como "em andamento" (' + String(errM.message || errM).slice(0, 100) + ')';
     } catch (eM) { aviso = 'lancou no Bling; o card ficou marcado como "em andamento"'; }
+    if (decidiu.aviso) aviso = (aviso ? aviso + '; ' : '') + decidiu.aviso;
     return res.json({ ok: true, nf_devolucao_numero: reg.nf_devolucao_numero, deposito, deposito_nome: depNome, persistiu, aviso });
   } catch (e) {
     console.error('[FULL-ESTOQUE] erro:', e);

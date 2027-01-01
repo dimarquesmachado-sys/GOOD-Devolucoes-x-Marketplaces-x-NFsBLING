@@ -1228,33 +1228,15 @@ router.get('/depositos', admin, async (req, res) => {
  * Exige o card com a devolucao VINCULADA (nf_devolucao_id_bling) —
  * sem o id, o Bling nao tem em qual nota lancar.
  */
-router.post('/api/triagem/:id/lancar-estoque', auth.requerAdmin, async (req, res) => {
-  const reg = await db.obterTriagem(req.params.id);
-  if (!reg.ok) return res.status(404).json(reg);
-  const t = reg.registro;
-  if (!t.nf_devolucao_id_bling) {
-    return res.status(400).json({ ok: false,
-      erro: 'este card ainda nao tem a NF de devolucao VINCULADA - registre pela caixinha colando o LINK do Bling (o link traz o id)' });
-  }
-  // deposito precisa existir no Bling da AMB (whitelist viva)
-  const deps = await bling.listarDepositos(false);
-  const idDep = String((req.body || {}).deposito_id || '').trim();
-  const dep = deps.ok ? (deps.depositos || []).find(d => d.id === idDep) : null;
-  if (!dep) {
-    return res.status(400).json({ ok: false, erro: 'deposito invalido ou lista indisponivel',
-      depositos_validos: deps.ok ? deps.depositos : null });
-  }
-
-  const r = await bling.lancarEstoqueNf(t.nf_devolucao_id_bling, dep.id);
-  if (!r.ok) return res.status(502).json(r);
-
-  // marca no card; se as colunas nao existirem no banco, segue ok
-  const upd = await db.atualizarTriagem(t.id, {
-    estoque_lancado_em: new Date().toISOString(),
-    estoque_deposito: dep.descricao,
-  });
-  res.json({ ok: true, deposito: dep.descricao,
-    persistiu: upd.ok, aviso: upd.ok ? null : ('lancou no Bling, mas nao gravou no card: ' + upd.erro) });
+// 01/01/2027 (GPT GW01, Codex #764) - era uma SEGUNDA porta pro mesmo lancamento, sem a reserva: dobrava o estoque se usada
+// junto com a outra, e uma apagava o deposito que a outra gravou. Agora cai na porta unica (/api/admin/full-lancar-estoque,
+// em lib-AMB/rotas-admin-AMB.js, registrada mais abaixo): reserva, cards irmaos da mesma nota e o deposito gravado na NF.
+router.post('/api/triagem/:id/lancar-estoque', auth.requerAdmin, (req, res, next) => {
+  const idDeposito = String((req.body || {}).deposito_id || '').trim();
+  if (!idDeposito) return res.status(400).json({ ok: false, erro: 'escolha o deposito (deposito_id)' });
+  req.body = { idDeposito, forcar: (req.body || {}).forcar === true };
+  req.url = '/api/admin/full-lancar-estoque/' + encodeURIComponent(req.params.id);
+  next();
 });
 
 /** NF de devolucao gerada no Bling -> registra o numero no card. */
