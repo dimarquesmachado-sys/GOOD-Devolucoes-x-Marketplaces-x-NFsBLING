@@ -8,6 +8,7 @@
 require('./_fonte-fabrica');
 const fs = require('fs');
 const path = require('path');
+const express = require('express');
 const { createClient } = require('@supabase/supabase-js');
 const { subirPostgrest } = require('./_postgrest-falso');
 const D = require('../lib/nf-devolucao-deposito');
@@ -28,29 +29,25 @@ async function montar(tabela, cards) {
   cx.card = (id) => pg.tabela(tabela).find((x) => x.id === id);
   cx.wms = (nota) => { const t = compor(pg.tabela(tabela))[nota]; return t.itens.reduce((s, i) => ({ boas: s.boas + i.boas, defeito: s.defeito + i.defeito }), { boas: 0, defeito: 0 }); };
   cx.dbc = createClient(pg.url, 'k', { auth: { persistSession: false } });
-  const handlers = {};
-  const app = { get() {}, post: (p, ...f) => { handlers[p] = f[f.length - 1]; }, put() {}, delete() {}, patch() {}, use() {} };
-  delete require.cache[require.resolve(ARQ)];
-  require(ARQ)(app, { supabase: cx.dbc, requerAdmin() {}, adminOk: () => true, sleep: async () => {}, chamarBling: async (u, op) => (op && op.method === 'POST' ? aoLancar(u) : { ok: true, data: { data: [] } }),
-    chamarML: async () => ({ ok: false }), buscarNFnoML: async () => null, buscarNFePorId: async () => ({ ok: false }), buscarNFBlindada: async () => null, resolverIdNFPorChave: async () => null, mapItensNF: () => [],
-    tabelaDevolucoes: tabela, listarDepositos: async () => ({ ok: true, depositos: DEPS }) });
-  const chamar = (fn, id, corpo) => new Promise((resolve, reject) => {
-    const res = { _s: 200, status(s) { this._s = s; return this; }, json(o) { resolve({ status: this._s, corpo: o }); } };
-    Promise.resolve(fn({ params: { id: String(id) }, body: corpo }, res)).catch(reject);
-  });
-  cx.full = (id, dep, extra) => { cx.doCard = id; return chamar(handlers['/api/admin/full-lancar-estoque/:id'], id, Object.assign({ idDeposito: dep }, extra || {})); };
-
-  // a outra rota (da fabrica): o trecho de PRODUCAO, entre os marcadores dele, com o banco e o Bling daqui
+  // um router de verdade, como na fabrica: primeiro o trecho de PRODUCAO da rota antiga (entre os marcadores dele), depois as rotas
+  // de admin — e os pedidos entram por HTTP
+  const router = express.Router();
+  router.use(express.json());
+  const passa = (q, r, n) => n();
   const fonte = fs.readFileSync(path.join(__dirname, '..', 'amb-devolucoes', 'app-AMB.js'), 'utf8');
   const ini = fonte.indexOf("router.post('/api/triagem/:id/lancar-estoque'"), fim = fonte.indexOf('/** NF de devolucao gerada no Bling', ini);
-  if (!(ini >= 0 && fim > ini)) throw new Error('marcadores da rota /api/triagem/:id/lancar-estoque nao encontrados');
-  let daFabrica = null;
-  new Function('router', 'auth', 'db', 'bling', 'require', fonte.slice(ini, fim))({ post: (p, a, f) => { daFabrica = f; } }, {}, {
-    obterTriagem: async (id) => ({ ok: true, registro: Object.assign({}, cx.card(Number(id))) }), cliente: () => cx.dbc, tabelas: { devolucoes: tabela },
-    atualizarTriagem: async (id, campos) => { const r = await cx.dbc.from(tabela).update(campos).eq('id', id); return { ok: !r.error }; },
-  }, { listarDepositos: async () => ({ ok: true, depositos: DEPS }), lancarEstoqueNf: async (n, d) => { const r = await aoLancar('/nfe/' + n + '/lancar-estoque/' + d); return r.ok ? { ok: true } : { ok: false, status: r.status, erro: 'recusou' }; } },
-  (m) => require(path.join(__dirname, '..', 'amb-devolucoes', m)));
-  cx.fabrica = (id, dep) => { cx.doCard = id; return chamar(daFabrica, id, { deposito_id: dep }); };
+  if (!(ini >= 0 && fim > ini && fonte.indexOf('registrarRotasAdminNF(router,') > fim)) throw new Error('a rota antiga tem que existir e vir ANTES das rotas de admin (ela passa adiante)');
+  new Function('router', 'auth', fonte.slice(ini, fim))(router, { requerAdmin: passa });
+  delete require.cache[require.resolve(ARQ)];
+  require(ARQ)(router, { supabase: cx.dbc, requerAdmin: passa, adminOk: () => true, sleep: async () => {}, chamarBling: async (u, op) => (op && op.method === 'POST' ? aoLancar(u) : { ok: true, data: { data: [] } }),
+    chamarML: async () => ({ ok: false }), buscarNFnoML: async () => null, buscarNFePorId: async () => ({ ok: false }), buscarNFBlindada: async () => null, resolverIdNFPorChave: async () => null, mapItensNF: () => [],
+    tabelaDevolucoes: tabela, listarDepositos: async () => ({ ok: true, depositos: DEPS }) });
+  const app = express(); app.use('/amb', router);
+  const srv = await new Promise((s) => { const x = app.listen(0, '127.0.0.1', () => s(x)); });
+  const chamar = async (rota, id, corpo) => { cx.doCard = id; const r = await fetch('http://127.0.0.1:' + srv.address().port + '/amb' + rota, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }); return { status: r.status, corpo: await r.json() }; };
+  cx.full = (id, dep, extra) => chamar('/api/admin/full-lancar-estoque/' + id, id, Object.assign({ idDeposito: dep }, extra || {}));
+  cx.antiga = (id, dep, extra) => chamar('/api/triagem/' + id + '/lancar-estoque', id, Object.assign({ deposito_id: dep }, extra || {}));
+  cx.parar = async () => { srv.closeAllConnections(); srv.close(); await pg.parar(); };
   return cx;
 }
 // falha so a gravacao do deposito da NF (ela filtra pela propria coluna; o resto do banco responde)
@@ -59,7 +56,7 @@ const falharDeposito = (cx, mensagem) => { cx.pg.ganchos.interceptar = (p) => (p
 (async () => {
   for (const tabela of ['devolucoes', 'devolucoes_amb', 'devolucoes_girassol']) {
     console.log('\n── ' + tabela);
-    for (const rota of ['full', 'fabrica']) {
+    for (const rota of ['full', 'antiga']) {
       const nome = rota === 'full' ? 'full-lancar-estoque' : 'triagem/lancar-estoque';
       let m = await montar(tabela, [card(1, '501'), card(2, '502'), card(3, '503'), card(4, '504'), card(5, '505')]);
       // 1. o caso da ficha
@@ -89,12 +86,11 @@ const falharDeposito = (cx, mensagem) => { cx.pg.ganchos.interceptar = (p) => (p
       // 5. o Bling recusou com certeza × nao confirmou
       m.resposta = () => ({ ok: false, status: 400, error: { error: { message: 'nao' } } });
       r = await m[rota](5, '8200');
-      if (rota === 'full') ok(r.status === 502 && m.card(5)[C] === null && m.card(5).estoque_lancado_em === null && m.card(5).estoque_deposito === null, '[DEPOSITO-GW01]   o Bling RECUSOU (400): a decisao e a reserva voltam ao que eram (nada entrou em DEFEITOS)');
-      else ok(r.status === 502 && m.card(5)[C] === '505:DEFEITOS', '[DEPOSITO-GW01]   Codex #764: recusado, a rota SEM reserva nao recua (outro pedido pode ter lancado com a mesma decisao)');
+      ok(r.status === 502 && m.card(5)[C] === null && m.card(5).estoque_lancado_em === null && m.card(5).estoque_deposito === null, '[DEPOSITO-GW01]   o Bling RECUSOU (400): a decisao e a reserva voltam ao que eram (nada entrou em DEFEITOS)');
       m.resposta = () => ({ ok: false, status: 504, error: { error: { message: 'timeout' } } });
       r = await m[rota](5, '8200');
       ok(r.status === 502 && m.card(5)[C] === '505:DEFEITOS', '[DEPOSITO-GW01]   o Bling NAO CONFIRMOU (504): a decisao FICA (ele pode ter lancado) — defeito, nunca boa');
-      await m.pg.parar();
+      await m.parar();
 
       // 6. a decisao e da nota: o card compartilhado, a nota trocada, e quem ja dizia outra coisa
       m = await montar(tabela, [card(1, '600'), card(2, '600', { produto_sku: 'PECA-2' }), card(3, '603', { [C]: '599:DEFEITOS' }), card(4, '604', { [C]: '604:GERAL' }), card(5, '605', { [C]: '605:DEFEITOS' }), card(6, '606', { [C]: '601:GERAL' })]);
@@ -108,11 +104,11 @@ const falharDeposito = (cx, mensagem) => { cx.pg.ganchos.interceptar = (p) => (p
       ok(r.status === 200 && m.card(5)[C] === '605:DEFEITOS' && /continua tratando as pecas dela como defeito/.test(r.corpo.aviso || ''), '[DEPOSITO-GW01]   a nota dizia DEFEITOS e lancaram em GERAL: NAO afrouxa sozinho, e avisa');
       m.resposta = () => ({ ok: false, status: 422, error: {} });
       r = await m[rota](6, '8200');
-      ok(r.status === 502 && m.card(6)[C] === (rota === 'full' ? '601:GERAL' : '606:DEFEITOS'), '  recusado pelo Bling: ' + (rota === 'full' ? 'devolve exatamente o valor de antes (nao apaga)' : 'fica'));
-      await m.pg.parar();
+      ok(r.status === 502 && m.card(6)[C] === '601:GERAL', '  recusado pelo Bling: devolve exatamente o valor de antes (nao apaga)');
+      await m.parar();
     }
     // 7. so na rota do FULL: a fila do Bling estourou (nada saiu) e a excecao sem resposta
-    const m = await montar(tabela, [card(1, '701'), card(2, '702'), card(3, '703'), card(4, '704')]);
+    const m = await montar(tabela, [card(1, '701'), card(2, '702'), card(3, '703'), card(4, '704'), card(5, '705')]);
     m.resposta = () => Object.assign(new Error('fila cheia'), { filaEstourou: true });
     let r = await m.full(1, '8200');
     ok(r.status === 503 && m.card(1)[C] === null && m.card(1).estoque_lancado_em === null, '  fila do Bling cheia (nada saiu): a decisao e a reserva voltam');
@@ -128,11 +124,20 @@ const falharDeposito = (cx, mensagem) => { cx.pg.ganchos.interceptar = (p) => (p
     soltarA(); const ra = await pa;
     ok(rb.status === 200 && ra.status === 502 && m.card(3)[C] === '703:DEFEITOS' && m.card(3).estoque_deposito === 'DEFEITOS' && JSON.stringify(m.wms('703')) === '{"boas":0,"defeito":1}',
       '[DEPOSITO-GW01] Codex #764: o recuo do lancamento recusado NAO apaga a decisao do que deu certo');
+    // 8b. (Codex #764, 2a rodada) as DUAS portas ao mesmo tempo no mesmo card: a segunda nao lanca nem encosta na decisao da primeira
+    let soltarC = null, entrouC = null; const chegouC = new Promise((s) => { entrouC = s; });
+    m.resposta = () => { entrouC(); return new Promise((s) => { soltarC = () => s({ ok: true, status: 200, data: {} }); }); };
+    const nPosts = m.posts.length, pc = m.full(5, '8200'); await chegouC;
+    const rd = await m.antiga(5, '8200');
+    soltarC(); const rc = await pc;
+    ok(rd.status === 409 && rc.status === 200 && m.posts.length === nPosts + 1 && m.card(5)[C] === '705:DEFEITOS', '[DEPOSITO-GW01] Codex #764: as duas portas dividem a reserva — UM POST, a outra leva 409 (era estoque em dobro)');
+    r = await m.antiga(1, '');
+    ok(r.status === 400 && /escolha o deposito/.test(r.corpo.erro), '  a rota antiga sem deposito: 400 (nunca cai no Geral sozinha)');
     // 9. a nota do card foi trocada (e ja com o deposito dela) enquanto o Bling recusava: o recuo nao passa por cima, e a reserva sai
     m.resposta = () => { Object.assign(m.card(4), { nf_devolucao_id_bling: '799', [C]: '799:GERAL' }); return { ok: false, status: 400, error: {} }; };
     r = await m.full(4, '8200');
     ok(r.status === 502 && m.card(4)[C] === '799:GERAL' && m.card(4).estoque_lancado_em === null, '  a nota trocou no meio: a decisao da nota nova fica, a reserva e devolvida');
-    await m.pg.parar();
+    await m.parar();
   }
   console.log(falhas ? '\n=== ' + falhas + ' FALHA(S) ===' : '\n=== TODOS OS CASOS PASSARAM ===');
   process.exit(falhas ? 1 : 0);
