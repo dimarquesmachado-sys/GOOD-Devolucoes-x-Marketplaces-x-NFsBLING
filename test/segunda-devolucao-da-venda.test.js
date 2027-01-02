@@ -38,6 +38,24 @@ ok(c({ card: Object.assign({}, cB, { status: 'divergente', itens_devolvidos: [{ 
 ok(c({ card: card(2, null, { nf_itens: [{ sku: 'X', quantidade: 1 }] }), nota: nota(1), outros: [] }).exata, '  sem bipe, venda de 1 peca: e ela');
 ok(c({ card: card(2, 0.1), nota: nota(0.3), outros: [card(1, 0.2)] }).exata, '  quantidade quebrada: sem erro de arredondamento');
 
+// (Codex, PR #770) por produto, e cada pacote uma vez
+const AB2 = [{ sku: 'A', quantidade: 2 }, { sku: 'B', quantidade: 2 }], itens = (...l) => ({ itens: l.map(([codigo, quantidade]) => ({ codigo, quantidade })) }), volta = (...l) => l.map(([sku, qtd]) => ({ sku, qtd }));
+const cAB = (id, l, m) => card(id, null, Object.assign({ nf_itens: AB2, itens_devolvidos: volta(...l) }, m));
+r = c({ card: cAB(2, [['A', 1], ['B', 1]]), nota: itens(['A', 2]) }); ok(!r.cabe && r.motivo === 'faltam_pecas' && /falta nela: 1 peça de B/.test(explicar(r, '1')), '⚠️ voltou A+B e a nota e A×2: o total bate, mas falta o B — nao cabe');
+ok(c({ card: cAB(2, [['A', 1], ['B', 1]]), nota: itens(['A', 1], ['B', 2]) }).exata === false && c({ card: cAB(2, [['A', 1], ['B', 1]]), nota: itens(['A', 1], ['B', 1]) }).exata === true, '  A×1+B×2 cabe com sobra; A×1+B×1 fecha certinho');
+ok(!c({ card: cAB(3, [['B', 1]]), nota: itens(['A', 1], ['B', 1]), outros: [cAB(2, [['B', 1]])] }).cabe && c({ card: cAB(3, [['A', 1]]), nota: itens(['A', 1], ['B', 1]), outros: [cAB(2, [['B', 1]])] }).exata, '⚠️ o outro card gasta o produto DELE, nao o total');
+ok(!c({ card: cAB(3, [['A', 1]]), nota: itens(['A', 4]), outros: [cAB(2, [['A', 4]])] }).cabe, '  nota de 4 A nao e "a venda inteira" de 2 A + 2 B');
+ok(c({ card: cAB(3, [['A', 1]]), nota: itens(['A-NOVO', 2]), outros: [cAB(2, [['A', 1]])] }).exata && !c({ card: cAB(3, [['A', 2]]), nota: itens(['A-NOVO', 2]), outros: [cAB(2, [['A', 1]])] }).cabe, '  SKU renomeado no Bling: confere pelo total');
+ok(c({ card: cAB(3, [['Y', 1]], { status: 'divergente' }), nota: itens(['A', 1], ['B', 1]), outros: [cAB(2, [['B', 1]])] }).exata, '  divergente em venda de 2 produtos: so o total');
+ok(c({ card: card(3, null, { status: 'divergente', itens_devolvidos: volta(['Y', 1]) }), nota: nota(1) }).exata, '  divergente em venda de 1 produto: conta como o da venda');
+const pac = (id, q, t, m) => card(id, q, Object.assign({ tracking: t, shipment_id: null }, m));
+ok(c({ card: pac(3, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 1, 'A')] }).exata, '⚠️ o pacote ANTIGO triado duas vezes conta uma: a nota de 2 cobre A e B');
+ok(!c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A', { grupo_triagem: 'g' }), pac(2, 1, 'A', { grupo_triagem: 'g' })] }).cabe, '⚠️ mas a triagem DIVIDIDA do pacote antigo soma as duas partes');
+ok(!c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 1, 'A', { grupo_triagem: 'g', criado_em: '2027-01-06' }), pac(3, 1, 'A', { grupo_triagem: 'g', criado_em: '2027-01-06' })] }).cabe, '  retriado e dividido: vale a triagem mais nova (2 pecas)');
+ok(c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 2, 'A', { criado_em: '2027-01-02' }), pac(2, 1, 'A', { criado_em: '2027-01-06' })] }).exata && c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, null, 'A', { criado_em: '2027-01-06' })] }).exata, '  entre as triagens do mesmo pacote: a mais nova que tem contagem');
+ok(c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 1, 'X', { shipment_id: 'S' }), pac(3, 1, 'A', { shipment_id: 'S' })] }).exata, '  rastreio de um e envio de outro: o mesmo pacote, em qualquer ordem');
+ok(!c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 2, 'X', { shipment_id: 'S', criado_em: '2027-01-09' }), pac(3, 1, 'A', { shipment_id: 'S' })] }).cabe, '  juntando os tres, vale a triagem mais nova de todas');
+
 // ── as rotas ──
 function montar({ reg, notas, cards, erroCards }) {
   const h = {}, app = { get: (p, ...f) => { h['GET ' + p] = f[f.length - 1]; }, post: (p, ...f) => { h['POST ' + p] = f[f.length - 1]; }, put() {}, delete() {}, patch() {}, use() {} }, gravado = {};
