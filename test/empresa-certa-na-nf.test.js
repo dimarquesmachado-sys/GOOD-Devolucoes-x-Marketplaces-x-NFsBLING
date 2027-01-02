@@ -1,4 +1,5 @@
 'use strict';
+require('./_fonte-fabrica');   // docs/MODULARIZACAO.md: le a fabrica (app-AMB.js) com os blocos de lib-AMB de volta no lugar
 // 02/01/2027 — auditoria do GPT, GX3: "SEM SABER A EMPRESA, A TELA MANDA A NF DE DEVOLUÇÃO PRA AMBTOTAL".
 // O painel e um so pras tres empresas; quem diz qual e a empresa e o base-amb.js, preenchido pelo servidor. Sem ele, os dois
 // caminhos da geracao (o botao do card e o lote) pediam a nota pra AMBTotal. Agora a empresa da TELA e a da SESSAO (que o
