@@ -43,6 +43,7 @@ function blingDa(cfg) {
 function criar(cfgEmpresa) {
   const { PREFIXO_SEM_EMPRESA } = require('../../lib/empresas');   // b662 - nunca ler as envs da AMB por fallback
   const { fatiasDeData } = require('../../lib/nfe-fatias-de-data');
+  const { lerReferencias } = require('../../lib/nf-referencias-xml');   // 02/01/2027 (GPT GX1)
   // ⚠️ b400 - a etiqueta do log diz QUAL EMPRESA.
   //
   // Era `[AMB/...]` fixo: o Render junta o log das duas no MESMO lugar,
@@ -138,9 +139,8 @@ async function provarUma(reg, natDev) {
     if (!rx.ok) return null;
     txt = await rx.text();
   } catch (e) { return null; }
-  if (!/<infNFe[\s>]/.test(txt) || !/<\/NFe>/.test(txt)) return null;
-  const emit = (/<emit>[\s\S]*?<CNPJ>(\d{14})<\/CNPJ>/.exec(txt) || [])[1] || null;
-  const refs = [...txt.matchAll(/<refNFe>\s*(\d{44})\s*<\/refNFe>/g)].map((m) => m[1]);
+  const { legivel, emitente: emit, chaves: refs } = lerReferencias(txt);   // 02/01/2027 (GPT GX1): o leitor unico
+  if (!legivel) return null;
   // so referencia a NF do PROPRIO CNPJ (devolucao de venda nossa); sem o CNPJ do emitente, nao arrisca
   const vendas = emit ? refs.filter((c) => c.substr(6, 14) === emit).map((c) => chaveVenda(c.substr(22, 3), c.substr(25, 9))).filter(Boolean) : [];
   return { vendas };

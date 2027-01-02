@@ -82,7 +82,7 @@ const montar = (notas, xmls, extra) => cenario(Object.assign({ lista: notas.map(
   // empate sem prova: duas parecidas (mesmo SKU e valor, XML sem referencia) — fica pra conferencia, nas duas ordens
   for (const ordem of ['A,B', 'B,A']) {
     const A = nota('A', 50020), B = nota('B', 50021, { dataEmissao: '2026-08-26' });
-    const c = montar(ordem === 'A,B' ? [A, B] : [B, A], { 'http://xml/A': '<NFe></NFe>', 'http://xml/B': '<NFe></NFe>' });
+    const c = montar(ordem === 'A,B' ? [A, B] : [B, A], { 'http://xml/A': '<NFe><infNFe></infNFe></NFe>', 'http://xml/B': '<NFe><infNFe></infNFe></NFe>' });
     const r = await c.achar();
     ok(r.status === 409 && r.corpo.conferir === true && !r.gravado.nf_devolucao_id_bling && r.corpo.parecidas.map((x) => x.numero).sort().join() === '50020,50021' && /NAO vinculei/.test(r.corpo.erro) && /50020/.test(r.corpo.erro),
       '[FULL-PROVA] A294 (' + ordem + '): duas parecidas sem prova — decisao EM ABERTO (409 conferir, com os numeros), nada gravado: ' + r.status);
@@ -96,7 +96,7 @@ const montar = (notas, xmls, extra) => cenario(Object.assign({ lista: notas.map(
   // uma so parecida, busca completa, XML lido e sem referencia: vincula, como era
   {
     const A = nota('A', 50040);
-    const r = await montar([A], { 'http://xml/A': '<NFe></NFe>' }).achar();
+    const r = await montar([A], { 'http://xml/A': '<NFe><infNFe></infNFe></NFe>' }).achar();
     ok(r.status === 200 && r.gravado.nf_devolucao_id_bling === 'A', 'uma so parecida (SKU + valor), busca completa: vincula, como era (' + r.status + ')');
   }
   // sem a tag estruturada, a chave no texto continua sendo prova
@@ -109,7 +109,7 @@ const montar = (notas, xmls, extra) => cenario(Object.assign({ lista: notas.map(
   // ═══ A295 ═══
   {
     const A = nota('A', 50050);
-    const r = await montar([A], { 'http://xml/A': '<NFe></NFe>' }, { paginaSemLista: 1 }).achar();
+    const r = await montar([A], { 'http://xml/A': '<NFe><infNFe></infNFe></NFe>' }, { paginaSemLista: 1 }).achar();
     ok(r.status === 503 && r.corpo.incompleto === true && /sem a lista/.test(r.corpo.erro) && !r.gravado.nf_devolucao_id_bling, '[FULL-PROVA] A295: HTTP 200 sem a lista de notas = busca INCOMPLETA (era "nao existe"): ' + r.status);
   }
   {
@@ -121,7 +121,7 @@ const montar = (notas, xmls, extra) => cenario(Object.assign({ lista: notas.map(
   {
     const frente = Array.from({ length: 15 }, (_, i) => nota('F' + i, 51000 + i, { dataEmissao: '2026-09-' + String(10 + i).padStart(2, '0') }));
     const certa = nota('Z', 52000, { dataEmissao: '2026-08-01' });
-    const xmls = { 'http://xml/Z': xmlRef(CH_VENDA) }; frente.forEach((f) => { xmls['http://xml/' + f.id] = '<NFe></NFe>'; });
+    const xmls = { 'http://xml/Z': xmlRef(CH_VENDA) }; frente.forEach((f) => { xmls['http://xml/' + f.id] = '<NFe><infNFe></infNFe></NFe>'; });
     const c = montar(frente.concat([certa]), xmls);
     const r1 = await c.achar();
     ok(r1.status === 503 && r1.corpo.incompleto === true && !r1.gravado.nf_devolucao_id_bling && !c.lidos.includes('Z'),
@@ -134,7 +134,7 @@ const montar = (notas, xmls, extra) => cenario(Object.assign({ lista: notas.map(
   {
     const frente = Array.from({ length: 15 }, (_, i) => nota('F' + i, 51000 + i, { dataEmissao: '2026-09-' + String(10 + i).padStart(2, '0') }));
     const certa = nota('Z', 52000, { dataEmissao: '2026-08-01' });
-    const xmls = { 'http://xml/Z': { status: 503 } }; frente.forEach((f) => { xmls['http://xml/' + f.id] = '<NFe></NFe>'; });
+    const xmls = { 'http://xml/Z': { status: 503 } }; frente.forEach((f) => { xmls['http://xml/' + f.id] = '<NFe><infNFe></infNFe></NFe>'; });
     const c = montar(frente.concat([certa]), xmls);
     await c.achar();
     const r2 = await c.achar();
@@ -153,7 +153,7 @@ const montar = (notas, xmls, extra) => cenario(Object.assign({ lista: notas.map(
   // 17 parecidas sem prova nenhuma: a busca termina em duas voltas e a resposta e "confira" — nao fica incompleta pra sempre
   {
     const todas = Array.from({ length: 17 }, (_, i) => nota('P' + i, 53000 + i, { dataEmissao: '2026-09-' + String(10 + i).padStart(2, '0') }));
-    const xmls = {}; todas.forEach((f) => { xmls['http://xml/' + f.id] = '<NFe></NFe>'; });
+    const xmls = {}; todas.forEach((f) => { xmls['http://xml/' + f.id] = '<NFe><infNFe></infNFe></NFe>'; });
     const c = montar(todas, xmls);
     const r1 = await c.achar(); const r2 = await c.achar();
     ok(r1.status === 503 && r2.status === 409 && r2.corpo.parecidas.length === 17 && !r2.gravado.nf_devolucao_id_bling,
