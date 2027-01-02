@@ -18,7 +18,7 @@
 
 const drenagem = require('../../lib/drenagem');   // b730 (P2-06): timers do retrofit param no SIGTERM; rodada para entre cards
 const { registrarNFDevolucao } = require('../../lib/registro-nf-devolucao');   // 22/12 (A298): o registro condicional da NF gerada
-const { chavesReferenciadas } = require('../../lib/nf-referencias-xml');   // 22/12 (A294): a venda que o XML da devolucao referencia
+const { lerReferencias, conferirVenda } = require('../../lib/nf-referencias-xml');   // 22/12 (A294), 02/01 (GX1): a venda que o XML da devolucao referencia — leitor unico
 const { corrigirMarketplaceExibido } = require('../../lib/marketplace-exibido');   // b813: o canal do card, igual ao do painel
 const { outrosCardsQueLancaram, cardDeOutraVendaComANF } = require('../../lib/nf-devolucao-entre-cards');   // 22/12 (A297)
 const nfDeposito = require('../../lib/nf-devolucao-deposito');   // em que deposito a NF de devolucao entrou (31/12; GPT GW01)
@@ -499,9 +499,10 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
             // venda ela e. Cita a nossa = prova. Cita venda(s) e nenhuma e a nossa = e de OUTRA venda: sai da disputa
             // (seguia concorrendo por mesmo SKU + mesmo valor, e em empate vencia a primeira da fila). Sem referencia
             // estruturada nenhuma, vale a chave no texto, como era.
-            const refs = chavesReferenciadas(txt);
+            const lido = lerReferencias(txt), refs = lido.chaves;
             if (refs.includes(chaveVenda) || (!refs.length && txt.replace(/\D/g, '').includes(chaveVenda))) { pts += 6; porque.push('XML referencia a NF de venda'); evidencia = true; }
-            else if (refs.length) outraVenda = true;
+            else if (refs.length && lido.legivel) outraVenda = true;
+            else if (!lido.legivel) xmlFalhou = true;   // (GX1) cortado ou com referencia que nao deu pra ler: nao e "de outra venda" nem "sem prova"
           } else {
             xmlFalhou = true;   // (A295) XML com HTTP de erro tambem e "nao li" — so a excecao marcava
           }
@@ -990,6 +991,8 @@ app.post('/api/admin/lancar-por-nf', requerAdmin, async (req, res) => {
 async function provarDevolucaoDaVenda(idDevolucao, chaveVenda, limite) {
   // devolve { prova: true (o XML referencia a NF de venda) | false (XML de NF-e VALIDO que NAO referencia) |
   // null (nao deu pra conferir: sem detalhe, sem XML, prazo, rede, corpo vazio/truncado/HTML) }.
+  // 02/01/2027 (GPT GX1): `false` so quando o XML cita OUTRA venda. A nota inteira que nao cita nenhuma volta null com
+  // `sem_referencia: true` — nao prova que e, nem que nao e.
   // Codex #499: so um XML de NF-e COMPLETO pode dizer 'nao e' — senao uma pagina de erro desfaria um vinculo certo.
   const restante = () => (limite ? limite - Date.now() : 8000);
   if (restante() <= 500) return { prova: null, nf: null };
@@ -1002,10 +1005,8 @@ async function provarDevolucaoDaVenda(idDevolucao, chaveVenda, limite) {
     const rx = await fetch(nfc.xml, { signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(Math.min(8000, restante())) : undefined });
     if (!rx.ok) return { prova: null, nf: nfc };
     const txt = await rx.text();
-    const completo = /<infNFe[\s>]/.test(txt) && /<\/NFe>/.test(txt);
-    if (!completo) return { prova: null, nf: nfc };
-    const refs = [...txt.matchAll(/<refNFe>\s*(\d{44})\s*<\/refNFe>/g)].map((m) => m[1]);
-    return { prova: refs.includes(chaveVenda), nf: nfc, refs };
+    const v = conferirVenda(txt, chaveVenda);
+    return { prova: v.resposta === 'cita' ? true : v.resposta === 'outra' ? false : null, sem_referencia: v.resposta === 'sem_referencia', nf: nfc, refs: v.chaves };
   } catch (e) { return { prova: null, nf: nfc }; }
 }
 
@@ -1083,7 +1084,8 @@ async function acharDevolucaoComProva(reg) {
     await sleep(400);
     const p = await provarDevolucaoDaVenda(c.nf.id, chaveVenda, limite);
     if (p.prova === true) { _vincConferidas.delete(chaveCard); return { ok: true, nf: c.nf, candidatas: candidatos.length }; }
-    if (p.prova === false) { jaNaoSao.add(String(c.nf.id)); anotar(c, 'xml_nao_cita_esta_venda'); }
+    // (GX1) a que nao cita venda nenhuma foi lida inteira: nao liga, e reler nao muda nada
+    if (p.prova === false || p.sem_referencia) { jaNaoSao.add(String(c.nf.id)); anotar(c, 'xml_nao_cita_esta_venda'); }
     else {
       naoConferidas++; tent.set(String(c.nf.id), (tent.get(String(c.nf.id)) || 0) + 1);
       // o detalhe veio e NAO tem o link do XML: o Bling nao tem o XML dela (nota pendente/nao transmitida, por exemplo)
@@ -1186,6 +1188,7 @@ app.get('/api/admin/reconferir-vinculo', requerAdmin, async (req, res) => {
       const p = await provarDevolucaoDaVenda(reg.nf_devolucao_id_bling, chaveVenda, Math.min(Date.now() + 20000, limiteLote));
       const base = { id, nf_venda: reg.nf_numero || null, cliente: reg.buyer_nome || null, nf_devolucao: reg.nf_devolucao_numero, status: reg.status };
       if (p.prova === true) { resultados.push(Object.assign(base, { resultado: 'VINCULO CERTO — a devolucao referencia a NF de venda; nada muda' })); continue; }
+      if (p.sem_referencia) { resultados.push(Object.assign(base, { resultado: 'a devolucao ' + reg.nf_devolucao_numero + ' NAO cita nota de venda nenhuma — nao da pra provar que e desta venda, nem que nao e; nada muda. Confira no Bling' })); continue; }   // (GX1)
       if (p.prova === null) { resultados.push(Object.assign(base, { resultado: 'nao deu pra conferir o XML agora — nada muda; tente de novo' })); continue; }
       const cliDev = (p.nf && p.nf.contato && p.nf.contato.nome) || null;
       if (!aplicar) { resultados.push(Object.assign(base, { resultado: 'VINCULO ERRADO — a devolucao ' + reg.nf_devolucao_numero + ' e de outra venda (' + (cliDev || '?') + '); com confirmar=1, desfaz e reabre em ' + reabrir })); continue; }
