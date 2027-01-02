@@ -332,7 +332,7 @@
                 }
               } else {
                 falhas++;
-                erros.push(`NF ${item.nfnum || item.id}: já tem devolução mas não achei pra vincular (${(dV.erro || '').slice(0, 60)})`);
+                erros.push(dV.segunda_devolucao ? `NF ${item.nfnum || item.id}: ${dV.erro}` : `NF ${item.nfnum || item.id}: já tem devolução mas não achei pra vincular (${(dV.erro || '').slice(0, 60)})`);
               }
             } catch (e2) {
               falhas++;
@@ -752,6 +752,24 @@
                 </div>
               `;
               toast('Devolução nº ' + (dV.nf_devolucao_numero || '?') + ' vinculada!', 'ok');
+              return;
+            }
+            // 02/01/2027 (GPT 5.2 item 3): a nota que existe e de OUTRA devolucao da mesma venda. Sem o "ja emiti, marcar como concluido": as pecas
+            // deste card ainda nao tem nota
+            if (dV.segunda_devolucao) {
+              const n = dV.nota || {};
+              conteudo.innerHTML = `
+                <h3 style="font-size:18px; margin-bottom:12px; color:#e65100;">⚠️ Segunda devolução desta venda</h3>
+                <div id="avisoSegundaDevolucao" style="background:#fff3e0; border:1px solid #ef6c00; color:#5d2f00; padding:12px 14px; border-radius:8px; margin-bottom:14px; font-size:14px; line-height:1.45;">
+                  ${escapeHtml(String(dV.erro || ''))}
+                  ${n.id ? `<div style="margin-top:8px;"><a href="https://www.bling.com.br/notas.entrada.php#edit/${encodeURIComponent(String(n.id))}" target="_blank" rel="noopener">🔗 abrir a NF ${escapeHtml(String(n.numero || ''))} no Bling</a></div>` : ''}
+                </div>
+                <div style="display:flex; gap:8px; justify-content:flex-end;">
+                  ${dV.motivo === 'nao_sei' ? `<button class="btn btn-verde" onclick="marcarFeitaNoBling('${jsArg(devolucaoId)}')">✅ A nota cobre este card também: concluir</button>` : ''}
+                  <button class="btn btn-cinza" onclick="fecharModalGerarDevolucao()">Fechar</button>
+                </div>
+              `;
+              toast('Segunda devolução desta venda: o card continua aberto', 'err');
               return;
             }
             buscaDoVinculo = dV;

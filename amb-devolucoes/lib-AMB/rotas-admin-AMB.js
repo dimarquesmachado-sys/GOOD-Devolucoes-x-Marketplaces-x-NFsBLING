@@ -20,7 +20,8 @@ const drenagem = require('../../lib/drenagem');   // b730 (P2-06): timers do ret
 const { registrarNFDevolucao } = require('../../lib/registro-nf-devolucao');   // 22/12 (A298): o registro condicional da NF gerada
 const { lerReferencias, conferirVenda } = require('../../lib/nf-referencias-xml');   // 22/12 (A294), 02/01 (GX1): a venda que o XML da devolucao referencia — leitor unico
 const { corrigirMarketplaceExibido } = require('../../lib/marketplace-exibido');   // b813: o canal do card, igual ao do painel
-const { outrosCardsQueLancaram, cardDeOutraVendaComANF } = require('../../lib/nf-devolucao-entre-cards');   // 22/12 (A297)
+const { outrosCardsQueLancaram, cardDeOutraVendaComANF, cardsDaNotaEDaVenda } = require('../../lib/nf-devolucao-entre-cards');   // 22/12 (A297)
+const notaCabe = require('../../lib/nf-devolucao-cabe');   // 02/01/2027 (GPT 5.2 item 3): a nota da 1a devolucao nao serve pra 2a
 const nfDeposito = require('../../lib/nf-devolucao-deposito');   // em que deposito a NF de devolucao entrou (31/12; GPT GW01)
 const { lerFilaInteira, depoisDe } = require('../../lib/fila-inteira');   // 22/12 (A310): a lista da varredura do FULL, inteira e em paginas
 
@@ -548,7 +549,7 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
          Maria Silva, mesmo produto) — so concorre quem tem prova da transacao: o XML citando a venda
          ou o valor batendo. Vincular nota alheia abriria lancamento de estoque em cima dela. */
       if (!p.evidencia) { _descartarDoCard(req.params.id, cand.id, p.xmlFalhou ? 'concorre' : 'sem_prova'); continue; }
-      _descartarDoCard(req.params.id, cand.id, 'concorre', p.xmlFalhou ? null : { nf: { id: nfc.id, numero: nfc.numero }, pts: p.pts, porque: p.porque, xml: p.xml });
+      _descartarDoCard(req.params.id, cand.id, 'concorre', p.xmlFalhou ? null : { nf: { id: nfc.id, numero: nfc.numero, itens: nfc.itens }, pts: p.pts, porque: p.porque, xml: p.xml });
       if (!melhor || p.pts > melhor.pts) melhor = { nf: nfc, ...p };
       if (p.xml) provadas.push({ nf: nfc, ...p }); else if (p.pts >= 3) parecidas.push({ nf: nfc, ...p });
       // (A294) sem o atalho "chave + SKU: nao ha o que melhorar": parar na 1a provada escondia a 2a nota que cita a MESMA
@@ -588,6 +589,11 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
       if (!alheio.ok) return res.status(503).json({ ok: false, incompleto: true, erro: 'Achei a NF ' + nf.numero + ' mas nao consegui conferir se ela ja esta ligada a outro card (' + alheio.erro + ') — nada vinculado, tente de novo' });
       if (alheio.card) return res.status(409).json({ ok: false, conferir: true, em_outro_card: String(alheio.card.id),
         erro: 'A NF de entrada ' + nf.numero + ' ja esta ligada ao card #' + alheio.card.id + ', que e de OUTRA venda (NF ' + (alheio.card.nf_numero || '?') + ') — NAO vinculei. Confira qual dos dois cards e o dono dessa nota.' });
+      // 02/01/2027 (GPT 5.2 item 3): a nota da 1a devolucao nao serve pra 2a (a do Full quem emite e o marketplace: falta chegar)
+      const cobre = await notaCobreOCard(reg, nf);
+      if (!cobre.ok) return res.status(503).json({ ok: false, incompleto: true, erro: 'Achei a NF ' + nf.numero + ' mas nao consegui conferir as pecas dos outros cards (' + cobre.erro + ') — nada vinculado, tente de novo' });
+      if (!cobre.r.cabe) return res.status(409).json({ ok: false, conferir: true, segunda_devolucao: true, nota: { id: String(nf.id), numero: String(nf.numero || '') },
+        erro: notaCabe.explicar(cobre.r, nf.numero).replace(/ (?:Faça no Bling|Abra a nota no Bling).*$/, ' A nota destas peças é o marketplace que emite: tente de novo quando ela chegar no Bling.') });
 
       const { error: errUpd } = await supabase
         .from(TAB)
@@ -1010,6 +1016,12 @@ async function provarDevolucaoDaVenda(idDevolucao, chaveVenda, limite) {
   } catch (e) { return { prova: null, nf: nfc }; }
 }
 
+// 02/01/2027 (GPT 5.2 item 3): a nota que cita a venda COBRE as pecas deste card? → { ok, r } | { ok: false, erro }
+async function notaCobreOCard(reg, nf) {
+  const c = await cardsDaNotaEDaVenda(supabase, TAB, reg.id, nf.id, reg.nf_chave);
+  return c.ok ? { ok: true, r: notaCabe.conferir({ card: reg, nota: nf, outros: c.daNota, daVenda: c.daVenda }) } : c;
+}
+
 // Codex #499: candidatas que JA foram conferidas e NAO sao deste card ficam guardadas por 30 min — a nova tentativa
 // continua de onde parou (a certa pode estar la no fim de uma janela cheia de devolucoes do mesmo preco).
 const _vincConferidas = new Map();   // cardId -> { chave, ids: Set (descartadas), tent: Map id->n (inconclusivas), em }
@@ -1069,6 +1081,9 @@ async function acharDevolucaoComProva(reg) {
   // Codex #499: quem ja ficou inconclusiva vai pro fim da fila (sort estavel) — a nova tentativa nao trava na mesma
   candidatos.sort((a, b) => (tent.get(String(a.nf.id)) || 0) - (tent.get(String(b.nf.id)) || 0));
   let naoConferidas = 0; let puladas = 0;
+  // 02/01/2027 (GPT 5.2 item 3): `ocupada` = cita a venda, mas as pecas dela sao de outra devolucao; `folgada` = cabe com sobra
+  // (fica se nenhuma fechar a conta certinho)
+  let ocupada = null, folgada = null;
   // b814 (V-29) - as notas DESTA cliente (o nome bate: pista >= 2) que foram olhadas e nao deram prova, com o numero e o
   // porque. Dono 01/12 (GOOD): o Bling disse 'ja possui devolucao', a busca nao ligou e a janela de erro 'nem mostra o
   // numero da NF' — a nota (082625) existia, PENDENTE no Bling. So informa: quem liga continua sendo a prova do XML.
@@ -1083,7 +1098,13 @@ async function acharDevolucaoComProva(reg) {
     if (Date.now() > limite - 500) { naoConferidas++; anotar(c, 'nao_conferida'); continue; }
     await sleep(400);
     const p = await provarDevolucaoDaVenda(c.nf.id, chaveVenda, limite);
-    if (p.prova === true) { _vincConferidas.delete(chaveCard); return { ok: true, nf: c.nf, candidatas: candidatos.length }; }
+    if (p.prova === true) {
+      const cobre = await notaCobreOCard(reg, Object.assign({}, c.nf, p.nf));
+      if (!cobre.ok) return { ok: false, status: 503, erro: 'Achei a NF ' + c.nf.numero + ' mas nao consegui conferir as pecas dos outros cards (' + cobre.erro + ') — nada vinculado, tente de novo', candidatas: candidatos.length, parecidas };
+      if (cobre.r.cabe && cobre.r.exata) { _vincConferidas.delete(chaveCard); return { ok: true, nf: c.nf, candidatas: candidatos.length }; }
+      if (cobre.r.cabe) folgada = folgada || c.nf; else ocupada = ocupada || { nf: c.nf, r: cobre.r };
+      continue;   // nao vai pras descartadas: os outros cards podem mudar
+    }
     // (GX1) a que nao cita venda nenhuma foi lida inteira: nao liga, e reler nao muda nada
     if (p.prova === false || p.sem_referencia) { jaNaoSao.add(String(c.nf.id)); anotar(c, 'xml_nao_cita_esta_venda'); }
     else {
@@ -1093,6 +1114,7 @@ async function acharDevolucaoComProva(reg) {
     }
   }
   if (_vincConferidas.size >= 500) _vincConferidas.delete(_vincConferidas.keys().next().value);
+  if (folgada) { _vincConferidas.delete(chaveCard); return { ok: true, nf: folgada, candidatas: candidatos.length }; }
   _vincConferidas.set(chaveCard, { chave: chaveVenda, ids: jaNaoSao, tent, em: Date.now() });
   if (paginaFalhou || naoConferidas) {
     return { ok: false, status: 503, erro: 'busca INCOMPLETA — '
@@ -1100,6 +1122,7 @@ async function acharDevolucaoComProva(reg) {
       + (naoConferidas ? naoConferidas + ' de ' + candidatos.length + ' candidata(s) nao deu pra conferir; ' : '')
       + 'nada vinculado — tente de novo (continua de onde parou)', candidatas: candidatos.length, parecidas };
   }
+  if (ocupada) return { ok: false, status: 409, segunda_devolucao: true, motivo: ocupada.r.motivo, nota: { id: String(ocupada.nf.id), numero: String(ocupada.nf.numero || '') }, erro: notaCabe.explicar(ocupada.r, ocupada.nf.numero), candidatas: candidatos.length, parecidas: [] };
   return { ok: false, status: 404, erro: 'nenhuma NF de devolucao emitida desde ' + ini + ' referencia a NF de venda deste card'
     + ' (' + candidatos.length + ' conferida(s)) — nada vinculado', candidatas: candidatos.length, parecidas };
 }
@@ -1119,7 +1142,7 @@ app.post('/api/admin/vincular-devolucao-existente/:id', requerAdmin, async (req,
     const achou = await acharDevolucaoComProva(reg);
     if (!achou.ok) {
       console.log(`[VINCULAR-DEV] ${req.params.id}: NADA vinculado — ${achou.erro}`);
-      return res.status(achou.status || 404).json({ ok: false, erro: achou.erro, candidatas: achou.candidatas || 0, parecidas: achou.parecidas || [] });
+      return res.status(achou.status || 404).json({ ok: false, erro: achou.erro, candidatas: achou.candidatas || 0, parecidas: achou.parecidas || [], ...(achou.segunda_devolucao ? { segunda_devolucao: true, motivo: achou.motivo, nota: achou.nota } : {}) });
     }
     const nf = achou.nf;
     // 22/12/2026 (A297) - idem ao Achar do FULL: ja ligada a card de OUTRA venda, recusa

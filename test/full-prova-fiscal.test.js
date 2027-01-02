@@ -173,7 +173,8 @@ const montar = (notas, xmls, extra) => cenario(Object.assign({ lista: notas.map(
     const A = nota('A', 58000);
     let r = await montar([A], { 'http://xml/A': xmlRef(CH_VENDA) }, { outrosCards: [{ id: 91, nf_chave: CH_OUTRA, nf_numero: '60000' }] }).achar();
     ok(r.status === 409 && r.corpo.em_outro_card === '91' && !r.gravado.nf_devolucao_id_bling && /OUTRA venda/.test(r.corpo.erro), '[FULL-PROVA] A297: a NF ja esta num card de OUTRA venda — nao vincula (409, diz o card): ' + r.status);
-    r = await montar([A], { 'http://xml/A': xmlRef(CH_VENDA) }, { outrosCards: [{ id: 92, nf_chave: CH_VENDA, nf_numero: '49286' }] }).achar();
+    A.itens = [{ codigo: 'PM1', quantidade: 2 }];   // 02/01/2027: a nota e da venda inteira, cobre os dois
+    r = await montar([A], { 'http://xml/A': xmlRef(CH_VENDA) }, { outrosCards: [{ id: 92, nf_chave: CH_VENDA, nf_numero: '49286', nf_itens: [{ sku: 'PM1', quantidade: 2 }] }] }).achar();
     ok(r.status === 200 && r.gravado.nf_devolucao_id_bling === 'A', '[FULL-PROVA] A297: a NF num card irmao da MESMA venda (a devolucao dividida) — vincula, e a mesma nota dos dois: ' + r.status);
   }
 
