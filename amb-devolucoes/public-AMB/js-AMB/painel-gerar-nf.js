@@ -119,7 +119,7 @@
 
     async function gerarDevolucaoSilenciosa(devolucaoId, idNFBling, nfNumero, idDeposito, chaveNF) {
       const qs = idNFBling
-        ? `id=${encodeURIComponent(idNFBling)}`
+        ? `id=${encodeURIComponent(idNFBling)}&chave=${encodeURIComponent(chaveNF || '')}`
         : `numero=${encodeURIComponent(nfNumero || '')}&chave=${encodeURIComponent(chaveNF || '')}`;
       const rId = await fetch(`${window.APP_BASE || ''}/api/admin/resolver-id-nf?${qs}`);
       const dId = await rId.json();
@@ -132,13 +132,9 @@
         idNFOriginal: String(dId.idBling),
         idLoja: dId.idLoja ? String(dId.idLoja) : null,
         emitir: true,
-        // b303 - QUAL EMPRESA. A extensao usa isto pra pedir os IDs fiscais
-        // certos (natureza de operacao e empresa) ao servidor. Sem este campo
-        // ela assumiria 'good' — que era o unico comportamento que existia — e
-        // a nota da AMB sairia com os dados da GOOD.
-        // b540 - REVISAO DO PAINEL UNICO: era 'ambtotal' FIXO — na GOOD e na Girassol a emissao EM LOTE pedia os
-        // dados fiscais da AMB. Agora a empresa DESTA tela, igual ao botao de um card so (que ja fazia certo).
-        empresa: window.APP_EMPRESA || 'ambtotal',
+        // b303/b540 - QUAL EMPRESA: a extensao pede os IDs fiscais (natureza e empresa) por ela. 02/01/2027 (GPT GX3): vem
+        // do SERVIDOR, que respondeu pela sessao desta empresa; o chamarBlingViaBridge confere com a da tela.
+        empresa: dId.empresa,
         devolucaoId: String(devolucaoId),
         idDeposito: String(idDeposito || DEPOSITOS_AMB.geral || ''),   // b275
       });
@@ -629,7 +625,7 @@
         // O idLoja e o ULTIMO segmento do obter-dados-devolucao - sem ele da 404.
         document.getElementById('statusGerar').textContent = 'Localizando a NF no Bling...';
         const qs = idNFOriginalBling
-          ? `id=${encodeURIComponent(idNFOriginalBling)}`
+          ? `id=${encodeURIComponent(idNFOriginalBling)}&chave=${encodeURIComponent(chaveNF || '')}`
           : `numero=${encodeURIComponent(nfNumero || '')}&chave=${encodeURIComponent(chaveNF || '')}`;
         const rId = await fetch(`${window.APP_BASE || ''}/api/admin/resolver-id-nf?${qs}`);
         const dId = await rId.json();
@@ -656,6 +652,7 @@
         const result = await chamarBlingViaBridge({
           idNFOriginal: String(idNFOriginalBling),
           idLoja: idLoja ? String(idLoja) : null,
+          empresa: dId.empresa,   // 02/01/2027 (GPT GX3): a empresa da sessao, conferida com a da tela no chamarBlingViaBridge
           emitir: !!emitir,
           devolucaoId: String(devolucaoId),
           idDeposito: String(idDeposito),
