@@ -593,7 +593,7 @@ app.post('/api/admin/full-vincular/:id', requerAdmin, async (req, res) => {
       const cobre = await notaCobreOCard(reg, nf);
       if (!cobre.ok) return res.status(503).json({ ok: false, incompleto: true, erro: 'Achei a NF ' + nf.numero + ' mas nao consegui conferir as pecas dos outros cards (' + cobre.erro + ') — nada vinculado, tente de novo' });
       if (!cobre.r.cabe) return res.status(409).json({ ok: false, conferir: true, segunda_devolucao: true, nota: { id: String(nf.id), numero: String(nf.numero || '') },
-        erro: notaCabe.explicar(cobre.r, nf.numero).replace(/ (?:Faça no Bling|Abra a nota no Bling).*$/, ' A nota destas peças é o marketplace que emite: tente de novo quando ela chegar no Bling.') });
+        erro: notaCabe.explicar(cobre.r, nf.numero).replace(/ (?:Faça no Bling|Abra a nota no Bling|Se for o mesmo pacote).*$/, ' A nota destas peças é o marketplace que emite: tente de novo quando ela chegar no Bling.') });
 
       const { error: errUpd } = await supabase
         .from(TAB)

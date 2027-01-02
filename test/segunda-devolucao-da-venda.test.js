@@ -26,7 +26,10 @@ ok(c({ card: card(3, 1, { nf_itens: null }), nota: nota(5), outros: [card(2, nul
 r = c({ card: card(3, 1), nota: nota(2), outros: [card(2, null)] }); ok(!r.cabe && r.motivo === 'nao_sei' && /pode marcar o card como concluído/.test(explicar(r, '900')), '⚠️ [5.2-3] o outro card sem contagem e a nota parcial: nao sei, nao liga calado');
 ok(c({ card: card(3, null), nota: nota(2), outros: [] }).cabe && c({ card: card(3, 1), nota: {}, outros: [] }).cabe, '  sem outro card na nota e sem como contar: liga, como era');
 ok(!c({ card: card(3, 1), nota: {}, outros: [card(2, 1)] }).cabe, '  a nota veio sem os itens e ja tem dono: nao sei');
-ok(c({ card: card(2, 1, { tracking: 'AB1' }), nota: nota(1), outros: [card(1, 1, { tracking: 'ab1' })] }).cabe, '  o mesmo pacote triado de novo: nao sao pecas a mais');
+const duvida = (x) => !x.cabe && x.motivo === 'nao_sei' && x.mesmo_pacote === true && x.sobra === null;
+r = c({ card: card(2, 1, { shipment_id: chave(1, 500) }), nota: nota(1), outros: [card(1, 1, { shipment_id: chave(1, 500) })], daVenda: [] });
+ok(duvida(r) && /não sei se este card é o mesmo pacote triado de novo ou outra devolução/.test(explicar(r, '9')) && /Se for o mesmo pacote, pode marcar o card como concluído; se for outra devolução, faça no Bling/.test(explicar(r, '9')), '⚠️ (Codex) o identificador igual pode ser o da VENDA: nao prova o mesmo pacote — pergunta, nao liga');
+ok(!c({ card: card(2, 3, { shipment_id: 'I' }), nota: nota(1), outros: [card(1, 1, { shipment_id: 'I' })] }).mesmo_pacote, '  e nem sendo o mesmo caberia: a resposta e que nao cobre');
 ok(c({ card: card(2, 1), nota: nota(1), outros: [card(1, 1, { problema_descricao: '[ESTORNADA SEM RETORNO] x' })] }).cabe, '  a estornada sem retorno: a nota dela e a da peca que chegou depois');
 ok(c({ card: card(2, 1), nota: nota(1), outros: [card(1, 1, { tipo: 'defeito_excluido' })] }).cabe, '  registro excluido nao conta');
 ok(c({ card: card(2, 1), nota: nota(1), outros: [card(1, 1, { nf_chave: chave(1, 999) })] }).cabe, '  card de outra venda: quem recusa e a regra A297');
@@ -49,12 +52,20 @@ ok(c({ card: cAB(3, [['A', 1]]), nota: itens(['A-NOVO', 2]), outros: [cAB(2, [['
 ok(c({ card: cAB(3, [['Y', 1]], { status: 'divergente' }), nota: itens(['A', 1], ['B', 1]), outros: [cAB(2, [['B', 1]])] }).exata, '  divergente em venda de 2 produtos: so o total');
 ok(c({ card: card(3, null, { status: 'divergente', itens_devolvidos: volta(['Y', 1]) }), nota: nota(1) }).exata, '  divergente em venda de 1 produto: conta como o da venda');
 const pac = (id, q, t, m) => card(id, q, Object.assign({ tracking: t, shipment_id: null }, m));
-ok(c({ card: pac(3, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 1, 'A')] }).exata, '⚠️ o pacote ANTIGO triado duas vezes conta uma: a nota de 2 cobre A e B');
-ok(!c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A', { grupo_triagem: 'g' }), pac(2, 1, 'A', { grupo_triagem: 'g' })] }).cabe, '⚠️ mas a triagem DIVIDIDA do pacote antigo soma as duas partes');
-ok(!c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 1, 'A', { grupo_triagem: 'g', criado_em: '2027-01-06' }), pac(3, 1, 'A', { grupo_triagem: 'g', criado_em: '2027-01-06' })] }).cabe, '  retriado e dividido: vale a triagem mais nova (2 pecas)');
-ok(c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 2, 'A', { criado_em: '2027-01-02' }), pac(2, 1, 'A', { criado_em: '2027-01-06' })] }).exata && c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, null, 'A', { criado_em: '2027-01-06' })] }).exata, '  entre as triagens do mesmo pacote: a mais nova que tem contagem');
-ok(c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 1, 'X', { shipment_id: 'S' }), pac(3, 1, 'A', { shipment_id: 'S' })] }).exata, '  rastreio de um e envio de outro: o mesmo pacote, em qualquer ordem');
-ok(!c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 2, 'X', { shipment_id: 'S', criado_em: '2027-01-09' }), pac(3, 1, 'A', { shipment_id: 'S' })] }).cabe, '  juntando os tres, vale a triagem mais nova de todas');
+ok(!c({ card: pac(3, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 1, 'A')] }).cabe && duvida(c({ card: pac(3, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 1, 'A')] })), '⚠️ o pacote ANTIGO que pode ter sido triado duas vezes: pergunta, nao manda fazer outra nota');
+r = c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A', { grupo_triagem: 'g' }), pac(2, 1, 'A', { grupo_triagem: 'g' })] }); ok(!r.cabe && !r.mesmo_pacote, '⚠️ mas a triagem DIVIDIDA do pacote antigo soma as duas partes');
+r = c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 1, 'A', { grupo_triagem: 'g', criado_em: '2027-01-06' }), pac(3, 1, 'A', { grupo_triagem: 'g', criado_em: '2027-01-06' })] }); ok(!r.cabe && !r.mesmo_pacote, '  retriado e dividido: vale a triagem mais nova (2 pecas)');
+ok(duvida(c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 2, 'A', { criado_em: '2027-01-02' }), pac(2, 1, 'A', { criado_em: '2027-01-06' })] })), '  entre as triagens do mesmo pacote: a mais nova');
+ok(c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 1, 'X', { shipment_id: 'S' }), pac(3, 1, 'A', { shipment_id: 'S' })] }).mesmo_pacote, '  rastreio de um e envio de outro: o mesmo pacote, em qualquer ordem');
+ok(!c({ card: pac(4, 1, 'B'), nota: nota(2), outros: [pac(1, 1, 'A'), pac(2, 2, 'X', { shipment_id: 'S', criado_em: '2027-01-09' }), pac(3, 1, 'A', { shipment_id: 'S' })] }).mesmo_pacote, '  juntando os tres, vale a triagem mais nova de todas');
+const KIT = [{ sku: 'A', quantidade: 1 }, { sku: 'KIT-parte2', quantidade: 1 }], K2 = [{ sku: 'KIT-parte2', quantidade: 4 }];
+r = c({ card: card(2, null, { nf_itens: KIT, itens_devolvidos: volta(['A', 1], ['KIT-parte2', 1]) }), nota: itens(['A', 1]) }); ok(!r.cabe && /1 peça de KIT-PARTE2/.test(explicar(r, '1')), '⚠️ (Codex) SKU de verdade que termina em -parte2 e peca: a nota so de A nao e a venda inteira');
+ok(c({ card: card(3, null, { nf_itens: K2, itens_devolvidos: volta(['KIT-parte2', 1]) }), nota: itens(['KIT-parte2', 2]), outros: [card(2, null, { nf_itens: K2, itens_devolvidos: volta(['KIT-parte2', 1]) })] }).exata, '⚠️ e dois cards dele dividem a nota de 2');
+ok(c({ card: card(2, null, { nf_itens: null, itens_devolvidos: volta(['X', 1], ['X-parte2', 1]) }), nota: nota(1) }).exata && !c({ card: card(2, null, { nf_itens: null, itens_devolvidos: volta(['W', 1], ['X-parte2', 1]) }), nota: nota(1) }).cabe, '  sem a lista da venda: volume so quando o produto esta junto');
+const OS2 = [{ sku: 'KIT', quantidade: 1 }, { sku: 'KIT-parte2', quantidade: 1 }];
+ok(!c({ card: card(2, null, { nf_itens: OS2, itens_devolvidos: volta(['KIT', 1], ['KIT-parte2', 1]) }), nota: itens(['KIT', 1]) }).cabe, '⚠️ a venda com o KIT e o KIT-parte2 de verdade: os dois sao pecas');
+r = c({ card: pac(2, 1, 'A', { grupo_triagem: 'g' }), nota: nota(1), outros: [pac(1, 1, 'A', { grupo_triagem: 'g' })] });
+ok(!r.cabe && !r.mesmo_pacote, '⚠️ a triagem DIVIDIDA do proprio card soma sempre: nao e duvida de pacote repetido');
 
 // ── as rotas ──
 function montar({ reg, notas, cards, erroCards }) {
