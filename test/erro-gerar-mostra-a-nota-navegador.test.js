@@ -84,7 +84,7 @@ const RECUSA = 'Esta NF ja possui devolucao efetuada no Bling. Nada foi criado (
         await page.click('#card-701 button[onclick^="abrirModalGerarDevolucao("]');
         await page.waitForFunction(() => { const b = document.getElementById('btnGerarRascunho'); return !!b && !b.disabled; }, null, { timeout: 8000 });
         await page.click('#btnGerarRascunho');
-        await page.waitForFunction(() => /Erro ao gerar|Devolução vinculada/.test((document.getElementById('modalGerarConteudo') || {}).innerText || ''), null, { timeout: 10000 });
+        await page.waitForFunction(() => /Erro ao gerar|Devolução vinculada|Segunda devolução/.test((document.getElementById('modalGerarConteudo') || {}).innerText || ''), null, { timeout: 10000 });
         return page.evaluate(() => {
           const m = document.getElementById('modalGerarConteudo');
           return { texto: m.innerText.replace(/\s+/g, ' '), links: Array.from(m.querySelectorAll('a')).map((a) => a.getAttribute('href')),
@@ -129,6 +129,22 @@ const RECUSA = 'Esta NF ja possui devolucao efetuada no Bling. Nada foi criado (
       j = await gerar();
       ok(/Devolução vinculada/.test(j.texto) && /nº 099003/.test(j.texto) && !/O que o app procurou/.test(j.texto), '  a busca que liga: "Devolução vinculada! nº 099003", como antes');
       await page.evaluate(() => fecharModalGerarDevolucao());
+
+      // 4a) 02/01/2027 (GPT 5.2 item 3): a nota que existe e da PRIMEIRA devolucao da venda — nao liga, nao oferece "ja emiti", e cabe no celular
+      busca.status = 409;
+      busca.corpo = { ok: false, segunda_devolucao: true, motivo: 'faltam_pecas', nota: { id: '27000000004', numero: '099004' }, erro: 'Esta venda já tem a NF de devolução 099004, mas ela não cobre este card: ela devolveu 1 peça, já é do card #690, e neste card voltaram 3 peças. A venda foi de 5 peças; contando este card, ainda podem voltar 1 peça. NÃO liguei nem concluí o card. <i>x</i>' };
+      const noCelular = page.viewportSize();
+      for (const larg of [320, 412, noCelular.width]) {
+        await page.setViewportSize({ width: larg, height: 800 });
+        j = await gerar();
+        const vaza = await page.evaluate(() => { const m = document.getElementById('modalGerarConteudo'); return m.scrollWidth > m.clientWidth + 1; });
+        ok(/Segunda devolução desta venda/.test(j.texto) && /devolveu 1 peça/.test(j.texto) && !j.temJaEmiti && !/Possíveis causas|nota cobre este card/.test(j.texto) && j.tagsItalico === 0 && !vaza, '⚠️ [5.2-3] ' + larg + ' px: a janela explica, sem "já emiti", texto nunca vira HTML, nada vaza');
+        ok(j.links.join() === 'https://www.bling.com.br/notas.entrada.php#edit/27000000004', '  com o link da nota que existe');
+        if (CAPTURA) await page.screenshot({ path: require('path').join(CAPTURA, 'segunda-' + e.nome.toLowerCase() + '-' + larg + '.png') });
+        await fechar();
+      }
+      busca.corpo = Object.assign({}, busca.corpo, { motivo: 'nao_sei' });
+      j = await gerar(); ok(/A nota cobre este card também: concluir/.test(j.texto), '  sem contagem pra saber: a pessoa confere no Bling e pode concluir'); await fechar();
 
       // 4b) erro que NAO e "ja possui devolucao": nenhuma busca, nenhum bloco da busca
       const antes = busca.chamadas;

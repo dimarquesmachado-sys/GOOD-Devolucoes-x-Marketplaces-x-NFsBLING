@@ -59,8 +59,8 @@ const reg = { id: 132, nf_chave: CH_VENDA, nf_numero: '127406', buyer_nome: 'Jon
     ok(r.corpo.ok && r.gravado.nf_devolucao_numero === '129100', '⚠️ entre 7 de MESMO VALOR de outros clientes, liga a que o XML prova ser desta venda (antes: a mais recente, de outro cliente)'); }
   // 1b) 22/12/2026 (A297): a devolucao provada ja esta ligada a um card de OUTRA venda — recusa; num card irmao da mesma venda, liga
   { const certa = nfDev('CERTA', '129100', 'Jonatas Ramos De Souza', 29.9, '01');
-    for (const [outro, espera] of [[{ id: 900, nf_chave: CH_OUTRA, nf_numero: '129999' }, 409], [{ id: 901, nf_chave: CH_VENDA, nf_numero: '127406' }, 200]]) {
-      const m = montar({ reg: Object.assign({}, reg), paginas: [[certa]], detalhes: { CERTA: Object.assign({}, certa, { xml: 'x://CERTA' }) }, xmls: { 'x://CERTA': XML(CH_VENDA) }, outrosCards: [outro] });
+    for (const [outro, espera] of [[{ id: 900, nf_chave: CH_OUTRA, nf_numero: '129999' }, 409], [{ id: 901, nf_chave: CH_VENDA, nf_numero: '127406', itens_devolvidos: [{ sku: 'L', qtd: 1 }] }, 200]]) {   // 02/01/2027: a nota tem as 2 pecas, uma de cada card
+      const m = montar({ reg: Object.assign({}, reg, { itens_devolvidos: [{ sku: 'L', qtd: 1 }] }), paginas: [[certa]], detalhes: { CERTA: Object.assign({}, certa, { xml: 'x://CERTA', itens: [{ codigo: 'L', quantidade: 2 }] }) }, xmls: { 'x://CERTA': XML(CH_VENDA) }, outrosCards: [outro] });
       const r = await m.chamar('POST /api/admin/vincular-devolucao-existente/:id', { params: { id: '132' }, body: {} });
       m.restaurar();
       ok(r.status === espera && (espera === 409 ? (!('nf_devolucao_numero' in r.gravado) && r.corpo.em_outro_card === '900' && /OUTRA venda/.test(r.corpo.erro)) : r.gravado.nf_devolucao_numero === '129100'),
