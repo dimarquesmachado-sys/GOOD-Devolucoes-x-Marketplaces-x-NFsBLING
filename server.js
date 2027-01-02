@@ -9190,6 +9190,7 @@ require('./amb-devolucoes/lib-AMB/rotas-admin-AMB.js')(app, Object.assign({}, DE
   // a copia unica chama o Bling com caminho relativo ('/nfe/...'); o cliente da GOOD quer o endereco inteiro
   chamarBling: (u, ...resto) => chamarBling(/^https?:/i.test(String(u)) ? u : 'https://api.bling.com.br/Api/v3' + u, ...resto),
   tabelaDevolucoes: 'devolucoes',
+  chaveDados: FICHA_GOOD.chaveDados,   // 02/01/2027 (GPT GX3): a empresa que o resolver-id-nf responde
   colunaCriadoEm: 'created_at',
   requerLogin,   // 25/12: a foto pro estoquista logado (/api/foto)
   supabaseUrl: SUPABASE_URL,   // b710 (P1-09/P2-12): o proxy de fotos confere a dona e monta a URL publica com ISTO

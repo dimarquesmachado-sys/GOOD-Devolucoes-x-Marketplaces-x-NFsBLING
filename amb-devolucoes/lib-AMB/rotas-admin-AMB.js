@@ -2193,7 +2193,17 @@ app.get('/api/admin/resolver-id-nf', requerAdmin, async (req, res) => {
     if (!idLoja && idBling) {
       const rNF = await buscarNFePorId(idBling);
       const nf = rNF.ok ? rNF.data?.data : null;
+      // 02/01/2027 (GPT GX3) - a nota tem que ser DESTA empresa e DESTE card. O id que o Bling desta conta diz que nao existe
+      // e de outra conta (ou foi apagado); a chave diferente da do card e outra venda. Nos dois casos nada vai pra extensao.
+      // Falha passageira (429, 5xx) nao e "nao existe": segue como era, e a extensao confere a nota no Bling logado.
+      if (!nf && Number(rNF.status) === 404) {
+        return res.status(409).json({ ok: false, nota_de_outra_conta: true, erro: 'A NF de venda deste card nao existe no Bling desta empresa. Nada foi enviado pra extensao.' });
+      }
       if (nf) {
+        const chaveLida = String(nf.chaveAcesso || '').replace(/\D/g, '');
+        if (chave.length === 44 && chaveLida.length === 44 && chaveLida !== chave) {
+          return res.status(409).json({ ok: false, outra_nota: true, erro: `O id guardado neste card e da NF ${nf.numero || '?'}, que nao e a NF de venda dele (a chave e outra). Nada foi enviado pra extensao.` });
+        }
         if (nf.loja && nf.loja.id != null) idLoja = String(nf.loja.id);
         if (!numeroNF && nf.numero) numeroNF = nf.numero;
       }
@@ -2201,6 +2211,7 @@ app.get('/api/admin/resolver-id-nf', requerAdmin, async (req, res) => {
 
     return res.json({
       ok: true,
+      empresa: deps.chaveDados || null,   // 02/01/2027 (GPT GX3): de qual empresa e a sessao que respondeu — a mesma chave do APP_EMPRESA da tela
       idBling: String(idBling),
       numero: numeroNF || null,
       idLoja: idLoja || null,

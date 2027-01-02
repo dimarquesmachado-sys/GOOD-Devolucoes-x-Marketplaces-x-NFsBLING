@@ -2104,6 +2104,7 @@ registrarIdentificar(router, {
 
 registrarRotasAdminNF(router, {
   tabelaDevolucoes: db.tabelas.devolucoes,   // b144 - devolucoes_amb
+  chaveDados: CHAVE_DADOS,   // 02/01/2027 (GPT GX3): a empresa que o resolver-id-nf responde — a mesma do APP_EMPRESA da tela
   supabaseUrl: CFG_EMPRESA.supabase.url,   // b710 (P1-09/P2-12): o proxy de fotos confere a dona e monta a URL publica com ISTO
   chamarMagalu: magalu.chamarMagalu,   // b595 - anuncio do pedido do Magalu (card de varios produtos)
   shopeeProxy: { url: shopee.cfg.url, loja: shopee.cfg.loja, key: process.env.SHOPEE_PROXY_KEY || '' },   // b597 - anuncio da Shopee

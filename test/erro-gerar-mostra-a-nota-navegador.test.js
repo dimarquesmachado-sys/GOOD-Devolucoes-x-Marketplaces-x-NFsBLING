@@ -59,7 +59,7 @@ const RECUSA = 'Esta NF ja possui devolucao efetuada no Bling. Nada foi criado (
       await page.route('https://cdn.jsdelivr.net/**', (route) => route.abort());
       await page.route('**/api/admin/devolucoes', (route) => json(route, 200, LISTA));
       await page.route('**/api/depositos*', (route) => json(route, 200, { ok: true, depositos: [{ id: 'G1', descricao: 'Geral', padrao: true }, { id: 'D1', descricao: 'DEFEITOS' }] }));
-      await page.route('**/api/admin/resolver-id-nf*', (route) => json(route, 200, { ok: true, idBling: '9701', idLoja: null }));
+      await page.route('**/api/admin/resolver-id-nf*', (route) => json(route, 200, { ok: true, empresa: e.rota.slice(1) || 'good', idBling: '9701', idLoja: null }));
       await page.route('**/api/admin/deposito-da-nf/*', (route) => json(route, 200, { ok: true, gravado: true }));   // 01/01/2027 (GW02): a escolha, antes da NF
       await page.route('**/api/admin/vincular-devolucao-existente/**', (route) => {
         busca.chamadas++;

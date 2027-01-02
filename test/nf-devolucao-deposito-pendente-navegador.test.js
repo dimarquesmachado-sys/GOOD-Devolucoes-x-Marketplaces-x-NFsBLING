@@ -45,7 +45,7 @@ const card = (id) => ({ id, tipo: 'problema', status: 'problema', created_at: '2
       await page.route('**/api/depositos*', (route) => json(route, 200, { ok: true, depositos: [{ id: 'G1', descricao: 'Geral', padrao: true }, { id: 'D1', descricao: e.defeitos }] }));
       await page.route('**/api/ids-fiscais*', (route) => json(route, 200, { ok: true, idNaturezaOperacao: '1001', idEmpresaControl: '2002' }));
       await page.route('**/api/admin/nf-devolucao?*', (route) => json(route, 200, { ok: true, achou: false }));
-      await page.route('**/api/admin/resolver-id-nf?*', (route) => json(route, 200, { ok: true, idBling: '9801', idLoja: '55' }));
+      await page.route('**/api/admin/resolver-id-nf?*', (route) => json(route, 200, { ok: true, empresa: e.rota.slice(1) || 'good', idBling: '9801', idLoja: '55' }));
       await page.route('**/api/admin/concluir/*', (route) => { conclusoes.push(route.request().url()); return json(route, 200, { ok: true }); });
       await page.route('**/api/admin/deposito-da-nf/*', (route) => { const d = JSON.parse(route.request().postData()).deposito_nome; ordem.push('escolha:' + d); return json(route, ...escolha()); });
       await page.route('**/api/admin/registrar-devolucao-gerada/*', (route) => { ordem.push('registro:' + JSON.parse(route.request().postData()).deposito_nome); return json(route, ...registro()); });

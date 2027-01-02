@@ -90,7 +90,7 @@ const LISTA = {
       await page.route('**/api/depositos*', (route) => json(route, 200, { ok: true, depositos: DEPOSITOS }));
       await page.route('**/api/ids-fiscais*', (route) => json(route, 200, { ok: true, idNaturezaOperacao: '1001', idEmpresaControl: '2002' }));
       await page.route('**/api/admin/nf-devolucao?*', (route) => { buscas.push(new URL(route.request().url()).searchParams); return json(route, 200, { ok: true, achou: false }); });
-      await page.route('**/api/admin/resolver-id-nf?*', (route) => json(route, 200, { ok: true, idBling: '9801', idLoja: '55' }));
+      await page.route('**/api/admin/resolver-id-nf?*', (route) => json(route, 200, { ok: true, empresa: e.rota.slice(1) || 'good', idBling: '9801', idLoja: '55' }));
       await page.route('**/api/admin/deposito-da-nf/*', (route) => json(route, 200, { ok: true, gravado: true }));   // 01/01/2027 (GW02): a escolha, antes da NF
       await page.route('**/api/admin/registrar-devolucao-gerada/*', (route) => { registros.push(JSON.parse(route.request().postData())); return json(route, 200, { ok: true }); });
 

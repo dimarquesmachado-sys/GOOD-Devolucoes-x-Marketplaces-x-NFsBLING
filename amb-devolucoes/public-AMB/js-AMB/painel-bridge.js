@@ -62,6 +62,12 @@
       });
     }
 
+    // A empresa desta tela (base-amb.js, preenchido pelo servidor com a ficha). '' quando nao da pra saber — nunca um palpite.
+    function empresaDestaTela() {
+      const e = String(window.APP_EMPRESA || '').trim().toLowerCase();
+      return /^[a-z0-9][a-z0-9_-]*$/.test(e) ? e : '';
+    }
+
     // Manda pedido pra Bridge criar a devolucao no Bling
     function chamarBlingViaBridge(payload) {
       // b324 - A EMPRESA ENTRA AQUI, no ÚNICO ponto por onde tudo passa.
@@ -85,7 +91,21 @@
       // fiscais da AMB. `window.APP_EMPRESA` (base-amb.js) já resolve pela
       // URL — 'amb', 'girassol' ou 'good' — e a extensão (ENDERECO_IDS)
       // sabe mapear cada um pro endpoint certo.
-      payload = Object.assign({}, payload || {}, { empresa: window.APP_EMPRESA || 'ambtotal' });
+      //
+      // 02/01/2027 (auditoria do GPT, GX3: "Sem saber a empresa, a tela manda a NF de devolução pra AMBTotal") - aqui havia
+      // `|| 'ambtotal'`: painel sem a ficha = nota pedida pra AMB. Agora a empresa vem de DOIS lados que tem que concordar:
+      // a desta tela (base-amb.js) e a da SESSAO, que o servidor diz ao localizar a nota (resolver-id-nf). Falta uma, ou
+      // sao diferentes: nenhuma mensagem sai pra extensao.
+      const daTela = empresaDestaTela();
+      const doServidor = String((payload && payload.empresa) || '').trim().toLowerCase();
+      if (!daTela || doServidor !== daTela) {
+        return Promise.reject(new Error(!daTela
+          ? 'Este painel não sabe de qual empresa ele é. Nenhuma nota foi pedida ao Bling. Recarregue a página (Ctrl+Shift+R) e tente de novo.'
+          : !doServidor
+            ? 'O servidor não disse de qual empresa é esta nota. Nenhuma nota foi pedida ao Bling. Recarregue a página (Ctrl+Shift+R) e tente de novo.'
+            : 'Este painel é da empresa "' + daTela + '", mas o servidor respondeu pela "' + doServidor + '". Nenhuma nota foi pedida ao Bling. Recarregue a página (Ctrl+Shift+R) e tente de novo.'));
+      }
+      payload = Object.assign({}, payload, { empresa: daTela });
       return new Promise((resolve, reject) => {
         const requisicaoId = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
         let timeout;
