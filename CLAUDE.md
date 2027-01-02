@@ -3,6 +3,10 @@
 > **O que fazer agora?** `docs/ROTEIRO-LIQUIDACAO-2026-11.md` é o único roteiro: auditoria do
 > Codex (15/11) + o que já estava em processo, um item por PR, na ordem de lá. Não desviar.
 >
+> **A auditoria do GPT de 02/01/2027** (todos os pontos do Devoluções, com a resposta e o estado de
+> cada um): [`docs/NORTE-GPT-DEVOLUCOES.md`](docs/NORTE-GPT-DEVOLUCOES.md). Uma ficha por PR, e a
+> linha dela atualizada lá.
+>
 > **Mexendo no multiloja?** Leia
 > [`docs/ESTADO-MULTILOJA.md`](docs/ESTADO-MULTILOJA.md) — ele diz o que está
 > fechado, o que falta e, principalmente, **como medir** em vez de confiar na
