@@ -45,7 +45,13 @@ const json = (bytes) => Buffer.from('{"a":"' + 'x'.repeat(bytes - 8) + '"}');
     const depois = await mem();
     ok(v.every((x) => x.st === 413 || x.st === 0), '⚠️ 40 envios de 11 MB sem login: recusados (' + [...new Set(v.map((x) => x.st))].join(', ') + ')');
     ok(depois - antes < 150, '⚠️ e a memoria nao dispara: ' + antes + ' → ' + depois + ' MB (antes do conserto: 181 → 922)');
-    const fundo = Buffer.from('['.repeat(900000) + ']'.repeat(900000)); const t = Date.now(); await enviar(s.porta, fundo, null, '/x'); ok(Date.now() - t < 1500, '  JSON com 900 mil niveis: ' + (Date.now() - t) + ' ms');
+    // 02/01/2027 (auditoria do GPT GQ1) - o JSON com milhoes de niveis. Aqui se cobrava "menos de 1.500 ms", e a maquina ocupada reprovava PR bom (2.095 ms
+    // com a bateria inteira, 446 a 742 sozinho). O que protege e o TAMANHO: o JSON fundo de verdade e recusado sem ler, e o maior que ainda passa nao pode
+    // deixar o servico preso. Isso se cobra; a demora so e mostrada. O prazo e pra "nunca respondeu", nao pra "demorou".
+    const niveis = (n) => Buffer.from('['.repeat(n) + ']'.repeat(n)), prazo = (p) => Promise.race([p, new Promise((r) => { const t = setTimeout(() => r({ st: 'nunca respondeu' }), 60000); t.unref(); })]);
+    const f1 = await prazo(enviar(s.porta, niveis(5500000), null, '/x')); ok(f1.st === 413 || f1.st === 0, '⚠️ JSON com 5,5 milhoes de niveis (11 MB): recusado pelo tamanho, sem ler (' + f1.st + ')');
+    const t = Date.now(), f2 = await prazo(enviar(s.porta, niveis(900000), null, '/x')), ms = Date.now() - t;
+    ok(typeof f2.st === 'number' && (await prazo(s.pedir('/health', { timeoutMs: 60000 }))).status === 200, '⚠️ o mais fundo que cabe no limite (900 mil niveis): o servico respondeu e continua de pe (' + f2.st + '; levou ' + ms + ' ms, so pra saber)');
     const r = await enviar(s.porta, Buffer.from(JSON.stringify({ usuario: 'esto', senha: 's1' })), null, '/amb/api/auth/login'); ok(r.st === 200, '  o login normal segue funcionando');
   } catch (err) { falhas++; console.log('FALHA ' + ((err && err.stack) || err)); }
   s.matar(); await pg.parar();
